@@ -9,6 +9,7 @@ local ServerStorage = game:GetService("ServerStorage")
 
 local Tuning = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Tuning"))
 local KartParts = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("KartParts"))
+local KartModel = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("KartModel"))
 
 local remotes = Instance.new("Folder")
 remotes.Name = "Remotes"
@@ -68,72 +69,13 @@ local function buildKart(player: Player): Model
 			end
 		end
 	end)
-	local function weldTo(part: BasePart)
-		part.CanCollide = false
-		part.Massless = true
-		part.Parent = kart
-		local weld = Instance.new("WeldConstraint")
-		weld.Part0 = chassis
-		weld.Part1 = part
-		weld.Parent = chassis
-	end
-
-	local chassisPart = KartParts.byId[loadout.chassis]
-	if chassisPart then
-		chassis.Color = chassisPart.color
-	end
-
-	local wheelDef = KartParts.byId[loadout.wheels]
-	for _, off in { Vector3.new(-3.4, -0.6, -3), Vector3.new(3.4, -0.6, -3), Vector3.new(-3.4, -0.6, 3), Vector3.new(3.4, -0.6, 3) } do
-		local wheel = Instance.new("Part")
-		wheel.Shape = Enum.PartType.Cylinder
-		wheel.Size = Vector3.new(1.2, 3, 3)
-		wheel.Color = wheelDef and wheelDef.color or Color3.fromRGB(60, 60, 60)
-		wheel.Material = Enum.Material.SmoothPlastic
-		wheel.CFrame = chassis.CFrame * CFrame.new(off)
-		weldTo(wheel)
-	end
-
-	local nose = Instance.new("WedgePart")
-	nose.Size = Vector3.new(4, 2, 3)
-	local frontDef = KartParts.byId[loadout.front]
-	nose.Color = frontDef and loadout.front ~= "none_f" and frontDef.color or Color3.fromRGB(255, 200, 60)
-	nose.CFrame = chassis.CFrame * CFrame.new(0, 0, -Tuning.KartSize.Z / 2 - 1.5)
-	weldTo(nose)
-
-	if loadout.rear ~= "none_r" then
-		local rearDef = KartParts.byId[loadout.rear]
-		local fin = Instance.new("Part")
-		fin.Size = Vector3.new(5, 1, 1.5)
-		fin.Color = rearDef and rearDef.color or Color3.fromRGB(90, 90, 100)
-		fin.CFrame = chassis.CFrame * CFrame.new(0, 2.2, Tuning.KartSize.Z / 2 - 0.5)
-		weldTo(fin)
-	end
-
-	-- cosmetic shell + lights (docs/15 P4) — massless, weld to the chassis
-	local hood = Instance.new("Part")
-	hood.Size = Vector3.new(Tuning.KartSize.X - 1.2, 1.6, Tuning.KartSize.Z * 0.5)
-	hood.Color = chassis.Color
-	hood.Material = Enum.Material.SmoothPlastic
-	hood.CFrame = chassis.CFrame * CFrame.new(0, Tuning.KartSize.Y / 2 + 0.6, -1)
-	weldTo(hood)
-
-	for _, sx in { -1, 1 } do
-		local headlight = Instance.new("Part")
-		headlight.Shape = Enum.PartType.Ball
-		headlight.Size = Vector3.new(1.3, 1.3, 1.3)
-		headlight.Color = Color3.fromRGB(255, 245, 200)
-		headlight.Material = Enum.Material.Neon
-		headlight.CFrame = chassis.CFrame * CFrame.new(sx * 2, 0.2, -Tuning.KartSize.Z / 2 - 0.4)
-		weldTo(headlight)
-
-		local tail = Instance.new("Part")
-		tail.Size = Vector3.new(1, 0.8, 0.4)
-		tail.Color = Color3.fromRGB(220, 40, 40)
-		tail.Material = Enum.Material.Neon
-		tail.CFrame = chassis.CFrame * CFrame.new(sx * 2, 0.6, Tuning.KartSize.Z / 2 + 0.2)
-		weldTo(tail)
-	end
+	-- the kart's look, built from the garage loadout (docs/15 P15)
+	KartModel.Build(kart, chassis, {
+		chassis = loadout.chassis,
+		wheels = loadout.wheels,
+		front = loadout.front,
+		rear = loadout.rear,
+	}, true)
 
 	local seat = Instance.new("Seat")
 	seat.Size = Vector3.new(3, 1, 3)

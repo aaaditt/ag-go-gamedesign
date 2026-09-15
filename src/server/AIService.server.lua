@@ -9,6 +9,18 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local SplineUtil = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("SplineUtil"))
+local KartModel = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("KartModel"))
+
+-- varied garage loadouts so the grid doesn't look cloned (docs/15 P15)
+local BOT_LOOKS = {
+	{ chassis = "aero", wheels = "rubber", front = "beak", rear = "spoiler" },
+	{ chassis = "tub", wheels = "rubber", front = "none_f", rear = "rockets" },
+	{ chassis = "crate", wheels = "wood", front = "ram", rear = "none_r" },
+	{ chassis = "log", wheels = "monster", front = "ram", rear = "spoiler" },
+	{ chassis = "aero", wheels = "monster", front = "none_f", rear = "rockets" },
+	{ chassis = "tub", wheels = "wood", front = "beak", rear = "none_r" },
+	{ chassis = "crate", wheels = "rubber", front = "beak", rear = "spoiler" },
+}
 
 local BOT_COUNT = 7
 local BOT_COLORS = {
@@ -74,6 +86,7 @@ type Bot = {
 	place: number?,
 	frozenUntil: number,
 	baseColor: Color3,
+	paint: { BasePart }, -- body parts tinted when frozen
 }
 
 local botsFolder = Instance.new("Folder")
@@ -100,42 +113,15 @@ local function makeBot(i: number): Bot
 	chassis.Parent = model
 	model.PrimaryPart = chassis
 
-	local nose = Instance.new("WedgePart")
-	nose.Size = Vector3.new(4, 2, 3)
-	nose.Color = Color3.fromRGB(40, 40, 45)
-	nose.Anchored = true
-	nose.CanCollide = false
-	nose.Parent = model
-
-	-- cosmetic parity with the player kart (docs/15 P10). Created at offsets from
-	-- the origin (chassis is at origin here); model:PivotTo carries them along.
-	local hood = Instance.new("Part")
-	hood.Size = Vector3.new(4.8, 1.4, 4.5)
-	hood.Color = BOT_COLORS[i]
-	hood.Material = Enum.Material.SmoothPlastic
-	hood.Anchored = true
-	hood.CanCollide = false
-	hood.CFrame = CFrame.new(0, 1.5, -1)
-	hood.Parent = model
-	for _, sx in { -1, 1 } do
-		local hl = Instance.new("Part")
-		hl.Shape = Enum.PartType.Ball
-		hl.Size = Vector3.new(1.1, 1.1, 1.1)
-		hl.Color = Color3.fromRGB(255, 245, 200)
-		hl.Material = Enum.Material.Neon
-		hl.Anchored = true
-		hl.CanCollide = false
-		hl.CFrame = CFrame.new(sx * 1.8, 0.1, -4.8)
-		hl.Parent = model
-		local tl = Instance.new("Part")
-		tl.Size = Vector3.new(0.9, 0.7, 0.4)
-		tl.Color = Color3.fromRGB(220, 40, 40)
-		tl.Material = Enum.Material.Neon
-		tl.Anchored = true
-		tl.CanCollide = false
-		tl.CFrame = CFrame.new(sx * 1.8, 0.5, 4.7)
-		tl.Parent = model
-	end
+	local look = BOT_LOOKS[(i - 1) % #BOT_LOOKS + 1]
+	local paint = KartModel.Build(model, chassis, {
+		chassis = look.chassis,
+		wheels = look.wheels,
+		front = look.front,
+		rear = look.rear,
+		bodyColor = BOT_COLORS[i],
+		driver = true,
+	}, false)
 
 	model.Parent = botsFolder
 
@@ -149,7 +135,14 @@ local function makeBot(i: number): Bot
 		place = nil,
 		frozenUntil = 0,
 		baseColor = BOT_COLORS[i],
+		paint = paint,
 	}
+end
+
+local function paintBot(bot: Bot, color: Color3)
+	for _, part in bot.paint do
+		part.Color = color
+	end
 end
 
 local function poseBot(bot: Bot)
@@ -168,10 +161,6 @@ local function poseBot(bot: Bot)
 	local offsetPos = pos + right * bot.lateral + up
 	local cf = CFrame.lookAt(offsetPos, offsetPos + tangent * 10, up)
 	bot.model:PivotTo(cf)
-	local nose = bot.model:FindFirstChildOfClass("WedgePart")
-	if nose then
-		nose.CFrame = cf * CFrame.new(0, 0, -6)
-	end
 end
 
 local function resetBots()
@@ -182,7 +171,7 @@ local function resetBots()
 		bot.finished = false
 		bot.place = nil
 		bot.frozenUntil = 0
-		bot.chassis.Color = bot.baseColor
+		paintBot(bot, bot.baseColor)
 		local active = i <= activeBotCount
 		bot.model.Parent = active and botsFolder or nil
 		if active then
@@ -338,10 +327,10 @@ RunService.Heartbeat:Connect(function(dt)
 			continue
 		end
 		if now < bot.frozenUntil then
-			bot.chassis.Color = Color3.fromRGB(150, 220, 255)
+			paintBot(bot, Color3.fromRGB(150, 220, 255))
 			continue
-		elseif bot.chassis.Color ~= bot.baseColor then
-			bot.chassis.Color = bot.baseColor
+		elseif bot.paint[1] and bot.paint[1].Color ~= bot.baseColor then
+			paintBot(bot, bot.baseColor)
 		end
 		local gap = leadPlayerDist - bot.dist
 		local rubber = math.clamp(1 + (gap / RUBBERBAND_RANGE) * 0.35, RUBBERBAND_MIN, RUBBERBAND_MAX)

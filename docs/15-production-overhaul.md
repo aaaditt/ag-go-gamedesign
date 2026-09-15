@@ -152,6 +152,20 @@ Owner playtest: "track a bit wider"; "can't make the jumps, even holding the key
   construction* (ground sits 90 studs under the lowest road within 260 studs;
   mountains start 200 studs out; props 150+). Removed the floating roadside props
   and flat valley plane it replaces.
+- [x] **P14 — Track dressing** (TrackGen). Striped accent/white barriers; glowing
+  neon rails through loops; red/white curbs on bends; yellow turn-arrow signs on
+  the outside of every bend; flag poles; concrete support pillars (a clearance
+  pass skips any spot where another piece of road runs underneath, and none go
+  through spirals); a striped START gate with a checkered banner; a wide finish
+  pad with a checkered line and a FINISH arch. All decor is CanCollide/CanQuery off.
+- [x] **P15 — Kart design** (new `src/shared/KartModel.lua`, used by KartService
+  and AIService). One original kart built from the garage loadout: body tub with
+  side pods and trim, racing stripe, wedge nose, bumper + front wing, headlights,
+  cockpit seat back, headrest and steering wheel, engine bay with twin exhausts,
+  tail lights, tyres with coloured hubs and front fenders. Loadout changes the
+  look — beak cone / ram plank; spoiler / bottle rockets with flames / roll hoop;
+  wooden, rubber or fat monster tyres; wood or plastic body. Bots get seven varied
+  loadouts plus a helmeted driver, and freeze tints their paint.
 - **New tool: `tools/luacheck.py`** — structural Luau syntax check (blocks, brackets,
   strings, stray characters) with a self-test. `rojo build` never parses Lua, so
   this is the only pre-Studio syntax gate. Run it after every script edit.
