@@ -166,6 +166,13 @@ Owner playtest: "track a bit wider"; "can't make the jumps, even holding the key
   look — beak cone / ram plank; spoiler / bottle rockets with flames / roll hoop;
   wooden, rubber or fat monster tyres; wood or plastic body. Bots get seven varied
   loadouts plus a helmeted driver, and freeze tints their paint.
+- **Official Luau tools (installed 2026-09-15, owner-approved):** Luau **0.738**
+  (`luau-windows.zip` from github.com/luau-lang/luau) — `bin/luau-analyze.exe`
+  (gitignored with the rest of `bin/`). The release's `luau-ast.exe` is the real
+  parser: all 37 scripts parse with zero syntax errors. `luau-analyze` runs, but
+  without Roblox type definitions ~85% of its output is "unknown global game /
+  workspace / Vector3" noise; full type-checking needs luau-lsp + Roblox
+  definitions (not installed).
 - **New tool: `tools/luacheck.py`** — structural Luau syntax check (blocks, brackets,
   strings, stray characters) with a self-test. `rojo build` never parses Lua, so
   this is the only pre-Studio syntax gate. Run it after every script edit.
