@@ -6,3 +6,6 @@ build-test*.rbxl
 *.rbxl.lock
 
 # NOTE: place.rbxl IS committed — it holds the hand-edited track/world.
+
+# python tool caches
+__pycache__/
