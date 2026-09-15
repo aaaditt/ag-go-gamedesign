@@ -140,6 +140,21 @@ Owner playtest: "track a bit wider"; "can't make the jumps, even holding the key
   road. New recovery: respawn when airborne 70+ studs below the last checkpoint or
   resting on terrain/ocean for 1.2 s. Boost pads lie flush on sloped road; decor
   never registers as ground; ghost bots no longer lift you.
+- [x] **P13 — World around the track (terrain + scenery).** New
+  `src/server/SceneryGen.lua`, run by TrackService on every track load (async,
+  aborts if another track loads mid-build). Smooth Roblox **terrain**: a valley
+  following the course, mountains rising from 200 studs out (snow caps on
+  grassland/ice, sandstone mesas in the canyon), **chasms** dug under every jump
+  (TrackGen now drops an invisible `GapMarker`), a lake/frozen lake that shows in
+  basins, and the lobby kept clear. **Props** planted exactly on the terrain by
+  raycast: leafy trees, pines, boulders, bushes / hoodoos, saguaros / snowy pines,
+  ice crystals — plus clouds. Terrain can never poke through the road *by
+  construction* (ground sits 90 studs under the lowest road within 260 studs;
+  mountains start 200 studs out; props 150+). Removed the floating roadside props
+  and flat valley plane it replaces.
+- **New tool: `tools/luacheck.py`** — structural Luau syntax check (blocks, brackets,
+  strings, stray characters) with a self-test. `rojo build` never parses Lua, so
+  this is the only pre-Studio syntax gate. Run it after every script edit.
 - **New tool: `tools/tracklint.py`** — mirrors TrackGen in Python and checks every
   track for unclearable jumps, road crossing itself, too-low road and lap length.
   Run it after editing any track recipe. Keep its constants in sync with

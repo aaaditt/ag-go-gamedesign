@@ -10,6 +10,7 @@ local Lighting = game:GetService("Lighting")
 
 local Tracks = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Tracks"))
 local TrackGen = require(script.Parent:WaitForChild("TrackGen"))
+local SceneryGen = require(script.Parent:WaitForChild("SceneryGen"))
 
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
 local selectTrackRemote = Instance.new("RemoteEvent")
@@ -100,6 +101,7 @@ local function loadTrack(id: string)
 	activeId = id
 	workspace:SetAttribute("ActiveTrackId", id)
 	applyAtmosphere(def)
+	SceneryGen.Build(def, track) -- terrain + props around the course (async)
 	trackChangedBus:Fire(id)
 
 	-- respawn every player's kart at the new start pad
@@ -143,8 +145,12 @@ if not workspace:FindFirstChild("Track") then
 else
 	workspace:SetAttribute("ActiveTrackId", activeId)
 	local def = activeId and Tracks.byId[activeId]
+	local existingTrack = workspace:FindFirstChild("Track")
 	if def then
 		applyAtmosphere(def)
+		if existingTrack then
+			SceneryGen.Build(def, existingTrack)
+		end
 	end
 	trackChangedBus:Fire(activeId)
 end
