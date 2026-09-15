@@ -47,6 +47,17 @@ return {
 	-- Airborne (not gliding)
 	AirControlDeg = 25,
 	LevelOutRate = 2.5,
+	-- Jumps (docs/15 P12). The kart flies on its OWN gravity, not workspace's
+	-- 196 studs/s² (which made every gap unclearable). Values picked by sweeping
+	-- the generator geometry in tools/tracklint.py: every gap clears at every speed.
+	AirGravity = 80, -- studs/s² while airborne
+	AirMaxFallSpeed = 160, -- terminal fall speed
+	JumpLaunchSpeed = 70, -- leaving a ramp (Kicker road) you always carry at least this
+	JumpLift = 0, -- extra upward kick off ramps (the 16° ramp angle does the work)
+
+	-- Recovery (docs/15 P12)
+	FallBelowNode = 70, -- airborne this far below your last checkpoint = respawn there
+	OffTrackRespawnTime = 1.2, -- s resting on something that isn't the track = respawn
 
 	-- Hover suspension (docs/11; surface-relative since the Wild Geometry update)
 	RideHeight = 2.5,

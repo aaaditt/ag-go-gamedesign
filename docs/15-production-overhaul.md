@@ -127,6 +127,24 @@ vs **owner-only** (assets/account/publish — listed at the bottom).
   finished in ~8 s, so *no rewards ever paid out*; ≥60 s laps clear the floor.
   No new high-confidence bugs; deeper hunt is now playtest-driven (docs/16).
 
+### Playtest round 1 fixes (P12) — 2026-09-15
+Owner playtest: "track a bit wider"; "can't make the jumps, even holding the key".
+- [x] **P12 — Jump physics + wider road + recovery.** Root cause (reproduced
+  numerically before fixing): the kicker was capped at 1.5°/step so a 40-stud ramp
+  off a downhill only reached **+4.5°**, the far side of the gap sat **higher**
+  than the lip, and airborne karts used workspace gravity (196 studs/s²). Every
+  gap failed at every speed, gliding included. Fix: kicker ramps tilt 6°/step to
+  +16°, gaps drop 16 studs onto a −10° landing, karts fly on `Tuning.AirGravity`
+  (80) with `JumpLaunchSpeed` (70) guaranteed off ramps. Road 42→56 wide. Spirals
+  are sized by radius (75–85) — the old ones had ~35-stud radii, tighter than the
+  road. New recovery: respawn when airborne 70+ studs below the last checkpoint or
+  resting on terrain/ocean for 1.2 s. Boost pads lie flush on sloped road; decor
+  never registers as ground; ghost bots no longer lift you.
+- **New tool: `tools/tracklint.py`** — mirrors TrackGen in Python and checks every
+  track for unclearable jumps, road crossing itself, too-low road and lap length.
+  Run it after editing any track recipe. Keep its constants in sync with
+  TrackGen.lua / Tuning.lua.
+
 **Owner-only (cannot be completed in code):** original character/kart *meshes*,
 audio *files*, creating badge/product/pass *ids* on roblox.com, StreamingEnabled
 sign-off, and the publish/questionnaire (docs/13 M8 W8.1/8.3/8.8).

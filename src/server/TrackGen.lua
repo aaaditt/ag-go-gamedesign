@@ -5,13 +5,20 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TracksConfig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Tracks"))
 
-local ROAD_WIDTH = 42
+-- KEEP IN SYNC with tools/tracklint.py (GEN), which validates every track offline.
+local ROAD_WIDTH = 56 -- widened from 42 (playtest feedback)
 local ROAD_THICKNESS = 3
 local RAIL_HEIGHT = 4
 local STEP = 6
 local STEP_OVERLAP = 2.5
 local MAX_YAW_PER_STEP = 4
 local MAX_PITCH_DELTA_PER_STEP = 1.5
+-- Jumps (docs/15 P12). The old kicker was capped at 1.5°/step, so a 40-stud ramp
+-- off a downhill only reached ~+4° and the far side of the gap sat HIGHER than
+-- the lip — unclearable at any speed. Ramps now tilt fast, gaps drop, landings slope.
+local KICK_PITCH_DELTA_PER_STEP = 6
+local GAP_DROP = 16
+local LAND_PITCH = -10
 local NODE_EVERY = 50
 -- docs/15 P4: start high enough that even the long new tracks (which descend
 -- 500–800 studs) stay above Tuning.FallY (-120) for the whole lap.
@@ -60,12 +67,16 @@ function TrackGen.Build(def: TracksConfig.TrackDef): Folder
 		p.Shape = Enum.PartType.Ball
 		p.Material = material
 		p.CanCollide = false
+		p.CanQuery = false -- decor must never register as ground for the hover rays
+		p.CanTouch = false
 		return p
 	end
 	local function block(size: Vector3, cf: CFrame, color: Color3, material: Enum.Material): Part
 		local p = makePart(size, cf, color, "Prop")
 		p.Material = material
 		p.CanCollide = false
+		p.CanQuery = false
+		p.CanTouch = false
 		return p
 	end
 
@@ -177,7 +188,7 @@ function TrackGen.Build(def: TracksConfig.TrackDef): Folder
 	local sinceProp = 0
 	local dashToggle = false
 
-	local function placeStep(mid: CFrame, segIdx: number)
+	local function placeStep(mid: CFrame, segIdx: number, kicker: boolean?)
 		local road = makePart(
 			Vector3.new(ROAD_WIDTH, ROAD_THICKNESS, STEP + STEP_OVERLAP),
 			mid,
@@ -187,6 +198,9 @@ function TrackGen.Build(def: TracksConfig.TrackDef): Folder
 		road.Material = theme.roadMaterial
 		if theme.ice then
 			road:SetAttribute("Ice", true)
+		end
+		if kicker then
+			road:SetAttribute("Kicker", true) -- KartController guarantees launch speed off these
 		end
 		for _, side in { -1, 1 } do
 			makePart(
@@ -199,12 +213,14 @@ function TrackGen.Build(def: TracksConfig.TrackDef): Folder
 		-- dashed centre line (cosmetic): every other step, sits on the road surface
 		dashToggle = not dashToggle
 		if dashToggle then
-			makePart(
+			local dash = makePart(
 				Vector3.new(2.6, 0.25, (STEP + STEP_OVERLAP) * 0.55),
 				mid * CFrame.new(0, ROAD_THICKNESS / 2 + 0.15, 0),
 				Color3.fromRGB(245, 240, 220),
 				"Dash"
 			)
+			dash.CanCollide = false
+			dash.CanQuery = false
 		end
 	end
 
@@ -241,31 +257,46 @@ function TrackGen.Build(def: TracksConfig.TrackDef): Folder
 			continue
 		end
 
+		-- ============ GAP (docs/15 P12) ============
+		-- No road here: the (level) cursor jumps straight ahead and DROPS, and the
+		-- landing road starts as a downslope. tools/tracklint.py proves the arc clears.
+		if segDef.gap then
+			cursor = cursor * CFrame.new(0, -GAP_DROP, -segDef.length)
+			currentPitch = LAND_PITCH
+			sinceNode = 0
+			continue
+		end
+
 		local steps = math.max(1, math.ceil(segDef.length / STEP))
 		if math.abs(segDef.yawDeg) / steps > MAX_YAW_PER_STEP then
 			steps = math.ceil(math.abs(segDef.yawDeg) / MAX_YAW_PER_STEP)
 		end
 		local stepLen = segDef.length / steps
 		local yawPerStep = segDef.yawDeg / steps
+		local maxPitchDelta = segDef.kicker and KICK_PITCH_DELTA_PER_STEP or MAX_PITCH_DELTA_PER_STEP
 
-		if segDef.boostPad and not segDef.gap then
+		if segDef.boostPad then
+			-- lie flush on the road's current pitch (the old level pad floated or sank
+			-- on slopes); kicker pads sit at the ramp foot and span the road
+			local padAhead = segDef.kicker and -3 or -10
 			local bp = makePart(
-				Vector3.new(ROAD_WIDTH * 0.6, 0.4, 14),
-				cursor * CFrame.new(0, ROAD_THICKNESS / 2 + 0.2, -10),
+				Vector3.new(ROAD_WIDTH * (segDef.kicker and 0.92 or 0.6), 0.4, 14),
+				cursor * CFrame.Angles(math.rad(currentPitch), 0, 0) * CFrame.new(0, ROAD_THICKNESS / 2 + 0.2, padAhead),
 				Color3.fromRGB(255, 150, 30),
 				"BoostPad"
 			)
 			bp.Material = Enum.Material.Neon
+			bp.CanCollide = false -- the hover rays still see it (CanQuery stays on)
 		end
 
 		for _ = 1, steps do
-			local delta = math.clamp(segDef.pitchDeg - currentPitch, -MAX_PITCH_DELTA_PER_STEP, MAX_PITCH_DELTA_PER_STEP)
+			local delta = math.clamp(segDef.pitchDeg - currentPitch, -maxPitchDelta, maxPitchDelta)
 			currentPitch += delta
 			cursor = cursor * CFrame.Angles(0, math.rad(yawPerStep / 2), 0)
 			local stepped = cursor * CFrame.Angles(math.rad(currentPitch), 0, 0)
 			local mid = stepped * CFrame.new(0, 0, -stepLen / 2)
 			if not segDef.gap then
-				placeStep(mid, segIdx)
+				placeStep(mid, segIdx, segDef.kicker)
 				sinceProp += stepLen
 				if sinceProp >= PROP_EVERY then
 					placeProps(mid, theme.propStyle)

@@ -16,9 +16,10 @@ export type Segment = {
 	boostPad: boolean?,
 	loop: boolean?, -- full vertical loop (length ignored; uses radius)
 	radius: number?,
+	kicker: boolean?, -- jump ramp: pitch may change fast so the lip really points up
 }
 
-export type Opts = { gap: boolean?, boostPad: boolean?, loop: boolean?, radius: number? }
+export type Opts = { gap: boolean?, boostPad: boolean?, loop: boolean?, radius: number?, kicker: boolean? }
 
 -- docs/15 P4: per-episode atmosphere (applied to Lighting on track load) +
 -- procedural roadside prop styling.
@@ -123,6 +124,7 @@ local function seg(length: number, pitchDeg: number, yawDeg: number, opts: Opts?
 		s.boostPad = opts.boostPad
 		s.loop = opts.loop
 		s.radius = opts.radius
+		s.kicker = opts.kicker
 	end
 	return s
 end
@@ -181,9 +183,15 @@ local function switchback(pitchDeg: number, dir: number?): { Segment }
 	return { seg(72, pitchDeg, -70 * d), seg(72, pitchDeg, 70 * d) }
 end
 
--- kicker ramp + gap jump (boost into a flight over a gap)
+-- kicker ramp + gap jump + landing ramp (docs/15 P12). The kicker really points
+-- up (16°), the gap lands 16 studs LOWER, and the landing is a downslope, so
+-- tools/tracklint.py proves every gap clears at every speed. Keep gaps 40–54.
 local function jump(gapLen: number): { Segment }
-	return { seg(40, 13, 0, { boostPad = true }), seg(gapLen, 0, 0, { gap = true }) }
+	return {
+		seg(36, 16, 0, { boostPad = true, kicker = true }),
+		seg(gapLen, 0, 0, { gap = true }),
+		seg(60, -10, 0),
+	}
 end
 
 -- big vertical loop set-piece: flat lead-in (clean entry) + loop + boosted runout
@@ -191,9 +199,11 @@ local function loopSet(radius: number): { Segment }
 	return { seg(70, -2, 0), loop(radius), seg(54, -7, 0, { boostPad = true }) }
 end
 
--- descending corkscrew spiral (yaw accumulates over one long boosted arc)
-local function spiral(length: number, turns: number, pitchDeg: number?): { Segment }
-	return { seg(length, pitchDeg or -7, 360 * turns, { boostPad = true }) }
+-- descending corkscrew spiral, sized by RADIUS (docs/15 P12). The old
+-- length-based version produced ~35-stud radii — tighter than the road is wide.
+-- Radius 75–90 gives a steerable curve and ~50 studs between stacked levels.
+local function spiral(turns: number, radius: number, pitchDeg: number?): { Segment }
+	return { seg(2 * math.pi * radius * turns, pitchDeg or -6, 360 * turns, { boostPad = true }) }
 end
 
 -- gentle finishing runout into the FinishPad
@@ -223,11 +233,11 @@ local Tracks: { TrackDef } = {
 		segments = chain({
 			run(60, -10), sweep(70, -8, 40),
 			esses(2, 44), run(60, -16, { boostPad = true }),
-			spiral(220, 1),
+			spiral(1, 80),
 			sweep(64, -4, -56), rollers(3), run(70, -12),
 			esses(3, 48), switchback(-9),
 			run(80, -8, { boostPad = true }), jump(46),
-			esses(2, 50), spiral(180, 1),
+			esses(2, 50), spiral(1, 75),
 			rollers(2), switchback(-8, -1), run(84, -10),
 			esses(3, 46), sweep(70, -6, 30),
 			finishRun(),
@@ -265,10 +275,10 @@ local Tracks: { TrackDef } = {
 		segments = chain({
 			run(60, -11), sweep(50, -6, 70),
 			esses(2, 46), run(50, -16, { boostPad = true }),
-			spiral(300, 1.5), -- 1.5-turn corkscrew down the hoodoo
+			spiral(1.5, 85), -- 1.5-turn corkscrew down the hoodoo
 			run(50, -14), rollers(3), esses(3, 48), switchback(-9),
 			run(80, -10, { boostPad = true }), jump(48),
-			esses(2, 50), spiral(220, 1),
+			esses(2, 50), spiral(1, 80),
 			rollers(2), switchback(-8, -1), run(84, -12),
 			esses(3, 46), sweep(74, -6, -55), rollers(3),
 			run(80, -10, { boostPad = true }), esses(2, 50),
@@ -292,7 +302,7 @@ local Tracks: { TrackDef } = {
 		segments = chain({
 			run(50, -8), sweep(70, -14, 35),
 			esses(2, 46), run(50, -3, { boostPad = true }),
-			spiral(240, 1.25), -- icy corkscrew
+			spiral(1.25, 80), -- icy corkscrew
 			sweep(70, -14, -45), rollers(3), run(50, -10),
 			loopSet(95),
 			esses(3, 48), switchback(-9), run(80, -8, { boostPad = true }), jump(48),
@@ -319,7 +329,7 @@ local Tracks: { TrackDef } = {
 		segments = chain({
 			run(46, -8), run(86, -26, { boostPad = true }), -- monster dive
 			loopSet(120),
-			sweep(60, -8, -55), spiral(220, 1),
+			sweep(60, -8, -55), spiral(1, 80),
 			esses(3, 48), rollers(3), jump(54), switchback(-12),
 			run(80, -10, { boostPad = true }), esses(3, 50),
 			loopSet(110),

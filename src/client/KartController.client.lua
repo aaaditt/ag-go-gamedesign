@@ -42,6 +42,11 @@ local boostCap = 0 -- cap while boosting (pad or drift release)
 local frozenUntil = 0 -- boss freeze (Champion Chase)
 local prevOnBoostPad = false -- rising-edge detector for the boost-pad SFX
 local prevGrounded = false -- rising-edge detector for landing dust/shake
+-- flight + recovery state (docs/15 P12)
+local airVy = 0 -- the kart's own vertical velocity while airborne
+local lastOnKicker = false -- was the last road we touched a jump ramp?
+local lastNodeY: number? = nil -- height of the checkpoint we'd respawn at
+local offTrackTime = 0 -- seconds resting on scenery instead of the track
 
 local lastNodeIdx = 1
 
@@ -400,18 +405,26 @@ local CORNER_OFFSETS = {
 
 -- Surface-relative sampling (Wild Geometry update): rays follow the KART'S
 -- down, not world down — so loops, walls, and inverted road all register.
--- Returns grounded, average hit DISTANCE along the ray, normal, pad, ice.
-local function groundSample(): (boolean, number, Vector3, boolean, boolean)
+-- Returns grounded, average hit DISTANCE along the ray, normal, pad, ice,
+-- kicker (a jump ramp), sceneryOnly (resting on terrain/ocean, not the track).
+local function groundSample(): (boolean, number, Vector3, boolean, boolean, boolean, boolean)
 	if not chassis then
-		return false, 0, Vector3.yAxis, false, false
+		return false, 0, Vector3.yAxis, false, false, false, false
 	end
-	rayParams.FilterDescendantsInstances = { chassis.Parent :: Instance, player.Character :: Instance? }
+	-- ignore ourselves, and the ghost bots / mode props we drive through
+	local ignore: { Instance } = { chassis.Parent :: Instance }
+	for _, extra in { player.Character, workspace:FindFirstChild("Bots"), workspace:FindFirstChild("ModeProps") } do
+		if extra then
+			table.insert(ignore, extra)
+		end
+	end
+	rayParams.FilterDescendantsInstances = ignore
 	local halfY = Tuning.KartSize.Y / 2
 	local rayLen = halfY + Tuning.RideHeight + Tuning.GroundRayMargin
 	local down = -chassis.CFrame.UpVector
+	local track = workspace:FindFirstChild("Track")
 	local hits, sumDist, sumNormal = 0, 0, Vector3.zero
-	local onBoostPad = false
-	local onIce = false
+	local onBoostPad, onIce, onKicker, onTrack, onScenery = false, false, false, false, false
 	for _, off in CORNER_OFFSETS do
 		local origin = (chassis.CFrame * CFrame.new(off.X * Tuning.KartSize.X / 2, 0, off.Z * Tuning.KartSize.Z / 2)).Position
 		local result = workspace:Raycast(origin, down * rayLen, rayParams)
@@ -419,18 +432,27 @@ local function groundSample(): (boolean, number, Vector3, boolean, boolean)
 			hits += 1
 			sumDist += (result.Position - origin).Magnitude
 			sumNormal += result.Normal
-			if result.Instance.Name == "BoostPad" then
+			local inst = result.Instance
+			if inst.Name == "BoostPad" then
 				onBoostPad = true
 			end
-			if result.Instance:GetAttribute("Ice") then
+			if inst:GetAttribute("Ice") then
 				onIce = true
+			end
+			if inst:GetAttribute("Kicker") then
+				onKicker = true
+			end
+			if track and inst:IsDescendantOf(track) then
+				onTrack = true
+			elseif inst == workspace.Terrain or inst.Name == "Ocean" then
+				onScenery = true
 			end
 		end
 	end
 	if hits < 2 then
-		return false, 0, Vector3.yAxis, false, false
+		return false, 0, Vector3.yAxis, false, false, false, false
 	end
-	return true, sumDist / hits, sumNormal.Unit, onBoostPad, onIce
+	return true, sumDist / hits, sumNormal.Unit, onBoostPad, onIce, onKicker, onScenery and not onTrack
 end
 
 local function updateLastNode()
@@ -440,17 +462,18 @@ local function updateLastNode()
 	if not anchor or not chassis then
 		return
 	end
-	local bestDist, bestIdx = math.huge, lastNodeIdx
+	local bestDist, bestIdx, bestY = math.huge, lastNodeIdx, 0
 	for _, node in anchor:GetChildren() do
 		if node:IsA("Attachment") then
 			local d = (node.WorldPosition - chassis.Position).Magnitude
 			if d < bestDist then
-				bestDist, bestIdx = d, tonumber(node.Name:match("%d+")) or 1
+				bestDist, bestIdx, bestY = d, tonumber(node.Name:match("%d+")) or 1, node.WorldPosition.Y
 			end
 		end
 	end
-	if bestDist < 60 then
-		lastNodeIdx = math.max(lastNodeIdx, bestIdx)
+	if bestDist < 60 and bestIdx >= lastNodeIdx then
+		lastNodeIdx = bestIdx
+		lastNodeY = bestY -- height of the checkpoint we'd respawn at (fall detection)
 	end
 end
 
@@ -471,7 +494,7 @@ RunService.Heartbeat:Connect(function(dt)
 		return
 	end
 
-	local grounded, groundDist, groundNormal, onBoostPad, onIce = groundSample()
+	local grounded, groundDist, groundNormal, onBoostPad, onIce, onKicker, sceneryOnly = groundSample()
 
 	-- inverted-stick rule: too slow on a wall/ceiling = peel off and fall
 	if grounded and groundNormal.Y < 0.15 and speed < Tuning.InvertMinSpeed then
@@ -489,6 +512,20 @@ RunService.Heartbeat:Connect(function(dt)
 			end
 			Bus.fire("landed", impact)
 		end
+	end
+	-- take-off (docs/15 P12): seed our own vertical velocity from the road we just
+	-- left. Leaving a jump ramp guarantees enough speed to clear its gap.
+	if prevGrounded and not grounded then
+		if lastOnKicker then
+			speed = math.max(speed, Tuning.JumpLaunchSpeed)
+			airVy = surfFwd.Y * speed + Tuning.JumpLift
+		else
+			airVy = surfFwd.Y * speed
+		end
+	end
+	if grounded then
+		lastOnKicker = onKicker
+		offTrackTime = sceneryOnly and offTrackTime + dt or 0
 	end
 	prevGrounded = grounded
 
@@ -635,18 +672,15 @@ RunService.Heartbeat:Connect(function(dt)
 		velDir = Vector3.new(headingDir.X, 0, headingDir.Z).Unit -- landings re-project from this
 		surfFwd = velDir
 		mover.MaxForce = math.huge
+		-- flight on the kart's OWN gravity (docs/15 P12) — workspace gravity (196)
+		-- dropped karts like stones. Feeding back the real velocity lets collisions
+		-- (a rail, the landing lip) stop the fall instead of driving through them.
+		airVy = math.max(airVy - Tuning.AirGravity * dt, chassis.AssemblyLinearVelocity.Y - 5, -Tuning.AirMaxFallSpeed)
 		if gliding then
-			-- glide: integrate gravity manually, but never fall faster than glide speed
-			local vy = math.max(chassis.AssemblyLinearVelocity.Y - workspace.Gravity * dt, -Tuning.GlideFallSpeed)
-			mover.VelocityConstraintMode = Enum.VelocityConstraintMode.Vector
-			mover.VectorVelocity = Vector3.new(flat.X, vy, flat.Z)
-		else
-			-- free fall: gravity owns Y
-			mover.VelocityConstraintMode = Enum.VelocityConstraintMode.Plane
-			mover.PrimaryTangentAxis = Vector3.xAxis
-			mover.SecondaryTangentAxis = Vector3.zAxis
-			mover.PlaneVelocity = Vector2.new(flat.X, flat.Z)
+			airVy = math.max(airVy, -Tuning.GlideFallSpeed)
 		end
+		mover.VelocityConstraintMode = Enum.VelocityConstraintMode.Vector
+		mover.VectorVelocity = Vector3.new(flat.X, airVy, flat.Z)
 		local levelCF = CFrame.fromOrientation(0, heading, 0)
 		aligner.CFrame = aligner.CFrame:Lerp(levelCF, math.clamp(Tuning.LevelOutRate * dt, 0, 1))
 	end
@@ -671,7 +705,13 @@ RunService.Heartbeat:Connect(function(dt)
 		end
 	end
 
-	if chassis.Position.Y < Tuning.FallY then
+	-- recovery (docs/15 P12): fell well below the last checkpoint, or stuck resting
+	-- on scenery (terrain/ocean) instead of the track. FallY stays as a backstop.
+	local fellBelowCheckpoint = not grounded
+		and lastNodeY ~= nil
+		and chassis.Position.Y < (lastNodeY :: number) - Tuning.FallBelowNode
+	if chassis.Position.Y < Tuning.FallY or fellBelowCheckpoint or offTrackTime > Tuning.OffTrackRespawnTime then
+		offTrackTime = 0
 		fallRespawn()
 	end
 end)
