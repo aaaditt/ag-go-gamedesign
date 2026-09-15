@@ -67,7 +67,7 @@ local function rebuild()
 	activeId = nil
 
 	for i, def in ladder do
-		local locked = cc < def.ccRequired
+		local locked = cc < def.ccRequired and not player:GetAttribute("AdminUnlockAll") -- admin bypass (docs/15 P16)
 		local b = Instance.new("TextButton")
 		b.Size = UDim2.new(0.9, 0, 0.115, 0)
 		b.TextScaled = true
@@ -109,11 +109,13 @@ task.delay(1.5, rebuild)
 workspace:GetAttributeChangedSignal("ActiveTrackId"):Connect(function()
 	task.delay(0.3, rebuild)
 end)
-player:GetAttributeChangedSignal("CC"):Connect(function()
-	if panel.Visible then
-		rebuild()
-	end
-end)
+for _, attr in { "CC", "AdminUnlockAll" } do
+	player:GetAttributeChangedSignal(attr):Connect(function()
+		if panel.Visible then
+			rebuild()
+		end
+	end)
+end
 
 local inPlayMode = false
 Bus.on("playMode", function(active: boolean)

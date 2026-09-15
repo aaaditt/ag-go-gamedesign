@@ -49,6 +49,13 @@ return {
 		vipDoubleCoins = 0, -- doubles race coin rewards while owned
 	},
 
+	-- ===== Admin / test panel (docs/15 P16) =====
+	-- Everyone is an admin inside Roblox Studio playtests. In the live game, only
+	-- the place's creator and these user ids get the 🛠 ADMIN panel.
+	adminUserIds = {
+		-- 123456789,
+	} :: { number },
+
 	-- ===== Tunable economy multipliers (safe to tweak) =====
 	vipCoinMultiplier = 2,
 }

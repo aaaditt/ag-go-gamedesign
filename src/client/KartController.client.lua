@@ -241,6 +241,32 @@ end
 
 Bus.on("forceReset", resetToStart)
 
+-- admin panel (docs/15 P16): jump ahead a few checkpoints to preview a track
+Bus.on("adminSkip", function(count: number)
+	if not launched or respawning then
+		return
+	end
+	local track = workspace:FindFirstChild("Track")
+	local nodes = track and track:FindFirstChild("RespawnNodes")
+	local anchor = nodes and nodes:FindFirstChild("NodeAnchor")
+	if not anchor then
+		return
+	end
+	local total = 0
+	for _, node in anchor:GetChildren() do
+		if node:IsA("Attachment") then
+			total += 1
+		end
+	end
+	local target = math.clamp(lastNodeIdx + count, 1, total)
+	if target <= lastNodeIdx then
+		return
+	end
+	lastNodeIdx = target
+	respawnRemote:FireServer(target)
+	task.delay(0.2, syncHeadingFromChassis)
+end)
+
 -- self powers (boosts) arrive from PowerController via the bus
 Bus.on("powerBoost", function(cap: number, duration: number)
 	boostCap = cap

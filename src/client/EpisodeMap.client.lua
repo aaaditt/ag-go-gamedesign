@@ -42,7 +42,7 @@ pCorner.Parent = panel
 local EP_COLORS = { Color3.fromRGB(110, 190, 110), Color3.fromRGB(220, 170, 100), Color3.fromRGB(140, 190, 240) }
 
 local function isEpisodeUnlocked(ep: number): boolean
-	if ep <= 1 then
+	if ep <= 1 or player:GetAttribute("AdminUnlockAll") then -- admin bypass (docs/15 P16)
 		return true
 	end
 	local unlocked = "," .. ((player:GetAttribute("UnlockedChars") :: string?) or "") .. ","
@@ -108,6 +108,11 @@ toggle.Activated:Connect(function()
 	end
 end)
 workspace:GetAttributeChangedSignal("ActiveTrackId"):Connect(function()
+	if panel.Visible then
+		rebuild()
+	end
+end)
+player:GetAttributeChangedSignal("AdminUnlockAll"):Connect(function()
 	if panel.Visible then
 		rebuild()
 	end

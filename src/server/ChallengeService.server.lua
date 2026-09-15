@@ -155,7 +155,7 @@ setChallengeRemote.OnServerEvent:Connect(function(player, challengeId)
 	end
 	-- CC gate (docs/06): kart must be powerful enough
 	local cc = (player:GetAttribute("CC") :: number?) or 0
-	if cc < def.ccRequired then
+	if cc < def.ccRequired and not player:GetAttribute("AdminUnlockAll") then -- admin bypass (docs/15 P16)
 		return
 	end
 	-- challenge must belong to the loaded track

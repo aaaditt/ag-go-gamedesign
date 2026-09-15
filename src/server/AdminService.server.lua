@@ -1,0 +1,69 @@
+--!strict
+-- docs/15 P16: admin / test-panel backend.
+--
+-- Who is an admin: EVERYONE inside Roblox Studio playtests; in the live game, the
+-- place's creator plus any user ids listed in GameConfig.adminUserIds.
+--
+-- Admins get two server-set player attributes (clients can't forge attributes):
+--   IsAdmin         shows the 🛠 ADMIN panel (AdminPanel.client.lua)
+--   AdminUnlockAll  every lock (episodes, CC challenges, characters) is bypassed.
+-- Unlock-all is a *bypass*, not a change to the saved profile, so turning it off
+-- restores normal progression exactly.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local ServerStorage = game:GetService("ServerStorage")
+
+local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("GameConfig"))
+
+local remotes = ReplicatedStorage:WaitForChild("Remotes")
+local adminRemote = Instance.new("RemoteEvent")
+adminRemote.Name = "AdminCommand"
+adminRemote.Parent = remotes
+
+local MAX_COIN_GRANT = 100000
+
+local function isAdmin(player: Player): boolean
+	if RunService:IsStudio() then
+		return true
+	end
+	if game.CreatorType == Enum.CreatorType.User and player.UserId == game.CreatorId then
+		return true
+	end
+	for _, id in Config.adminUserIds do
+		if id == player.UserId then
+			return true
+		end
+	end
+	return false
+end
+
+local function onJoin(player: Player)
+	if isAdmin(player) then
+		player:SetAttribute("IsAdmin", true)
+		player:SetAttribute("AdminUnlockAll", true) -- see everything by default; toggle in the panel
+	end
+end
+Players.PlayerAdded:Connect(onJoin)
+for _, player in Players:GetPlayers() do
+	onJoin(player)
+end
+
+adminRemote.OnServerEvent:Connect(function(player: Player, action: any, value: any)
+	-- re-check on every command: never trust the client's say-so
+	if not isAdmin(player) or typeof(action) ~= "string" then
+		return
+	end
+	if action == "setUnlockAll" and typeof(value) == "boolean" then
+		player:SetAttribute("AdminUnlockAll", value)
+	elseif action == "giveCoins" and typeof(value) == "number" then
+		local bus = ServerStorage:FindFirstChild("AdminCoinsBus") :: BindableEvent?
+		if bus then
+			bus:Fire(player, math.clamp(math.floor(value), 1, MAX_COIN_GRANT))
+		end
+	elseif action == "markSkipped" then
+		-- skipped ahead this run: DataService won't post a leaderboard time for it
+		player:SetAttribute("RunTainted", true)
+	end
+end)

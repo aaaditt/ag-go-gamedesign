@@ -166,6 +166,16 @@ Owner playtest: "track a bit wider"; "can't make the jumps, even holding the key
   look — beak cone / ram plank; spoiler / bottle rockets with flames / roll hoop;
   wooden, rubber or fat monster tyres; wood or plastic body. Bots get seven varied
   loadouts plus a helmeted driver, and freeze tints their paint.
+- [x] **P16 — Admin / test panel.** New `AdminService.server.lua` +
+  `AdminPanel.client.lua`. Admins = everyone in Studio playtests; live = the place
+  creator + `GameConfig.adminUserIds`. Server-set attributes `IsAdmin` and
+  `AdminUnlockAll`; all six locks honour the bypass (TrackService + EpisodeMap
+  episodes, ChallengeService + ChallengeSelect CC gates, PowerService characters).
+  It's a bypass, not a profile change — toggle it off to test normal progression.
+  Panel: unlock-all toggle, one-click Play for all 9 tracks, +10,000 coins
+  (AdminCoinsBus, not logged as a purchase), skip ahead 5/20 checkpoints mid-race
+  (marks the run `RunTainted` so it never posts a leaderboard time). Every command
+  is re-validated server-side.
 - **Official Luau tools (installed 2026-09-15, owner-approved):** Luau **0.738**
   (`luau-windows.zip` from github.com/luau-lang/luau) — `bin/luau-analyze.exe`
   (gitignored with the rest of `bin/`). The release's `luau-ast.exe` is the real

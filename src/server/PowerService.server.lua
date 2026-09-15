@@ -60,7 +60,7 @@ selectRemote.OnServerEvent:Connect(function(player, id)
 		return
 	end
 	-- recruitment gating: starter is always allowed; others must be recruited
-	if id ~= Characters.DEFAULT then
+	if id ~= Characters.DEFAULT and not player:GetAttribute("AdminUnlockAll") then -- admin bypass (docs/15 P16)
 		local unlocked = (player:GetAttribute("UnlockedChars") :: string?) or ""
 		if not string.find("," .. unlocked .. ",", "," .. id .. ",", 1, true) then
 			return

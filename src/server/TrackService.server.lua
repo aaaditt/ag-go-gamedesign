@@ -116,7 +116,7 @@ end
 
 -- episode gating (server-side mirror of the UI rule)
 local function episodeUnlockedFor(player: Player, episode: number): boolean
-	if episode <= 1 then
+	if episode <= 1 or player:GetAttribute("AdminUnlockAll") then -- admin bypass (docs/15 P16)
 		return true
 	end
 	local unlocked = "," .. (((player:GetAttribute("UnlockedChars") :: string?) or "")) .. ","

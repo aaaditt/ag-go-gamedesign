@@ -61,6 +61,11 @@ local grantCoinsBus = Instance.new("BindableEvent")
 grantCoinsBus.Name = "GrantCoinsBus"
 grantCoinsBus.Parent = ServerStorage
 
+-- admin/test coins from AdminService (docs/15 P16) — not logged as a purchase
+local adminCoinsBus = Instance.new("BindableEvent")
+adminCoinsBus.Name = "AdminCoinsBus"
+adminCoinsBus.Parent = ServerStorage
+
 local store = nil
 pcall(function()
 	store = DataStoreService:GetDataStore("PlayerProfiles_v1")
@@ -270,10 +275,20 @@ grantCoinsBus.Event:Connect(function(player: Player, coins: number)
 	end
 end)
 
+adminCoinsBus.Event:Connect(function(player: Player, coins: number)
+	local p = profiles[player]
+	if not p or typeof(coins) ~= "number" or coins <= 0 then
+		return
+	end
+	p.coins += math.floor(coins)
+	publish(player)
+end)
+
 -- ============ finish validation → rewards (docs/06 lean) ============
 local remotesLaunch = remotes:WaitForChild("RequestLaunch") :: RemoteEvent
 remotesLaunch.OnServerEvent:Connect(function(player)
 	launchTimes[player] = os.clock()
+	player:SetAttribute("RunTainted", nil) -- a fresh run; admin skips re-taint it
 end)
 
 local function starsFor(def, success: boolean, t: number, place: number?): number
@@ -370,8 +385,9 @@ reportFinishRemote.OnServerEvent:Connect(function(player, success, timeTaken)
 	publish(player)
 	rewardFxRemote:FireClient(player, { coins = coins, stars = stars })
 
-	-- per-challenge best-time leaderboard (validated runs only, docs/13 W7.4)
-	if success then
+	-- per-challenge best-time leaderboard (validated runs only, docs/13 W7.4);
+	-- runs where an admin skipped ahead never post a time (docs/15 P16)
+	if success and not player:GetAttribute("RunTainted") then
 		task.spawn(function()
 			pcall(function()
 				local board = DataStoreService:GetOrderedDataStore("TT1_" .. def.id)
