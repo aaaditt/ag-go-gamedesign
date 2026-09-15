@@ -23,6 +23,16 @@ local NODE_EVERY = 50
 -- docs/15 P4: start high enough that even the long new tracks (which descend
 -- 500–800 studs) stay above Tuning.FallY (-120) for the whole lap.
 local START_CF = CFrame.new(0, 1100, 0)
+-- track dressing (docs/15 P14)
+local PILLAR_EVERY = 10 -- road steps between support pillars
+local PILLAR_LENGTH = 120
+local SIGN_EVERY = 8 -- steps between turn-arrow signs along a bend
+local FLAG_EVERY = 26 -- steps between flag poles
+local CURB_YAW = 0.9 -- deg per step: bends at least this sharp get red/white curbs
+local WHITE = Color3.fromRGB(245, 245, 240)
+local CHECKER_DARK = Color3.fromRGB(24, 24, 28)
+
+type PillarSpot = { cf: CFrame, index: number }
 
 local TrackGen = {}
 
@@ -57,6 +67,59 @@ function TrackGen.Build(def: TracksConfig.TrackDef): Folder
 		return p
 	end
 
+	-- decor never collides and never counts as ground for the hover rays
+	local function decorPart(size: Vector3, cf: CFrame, color: Color3, name: string, material: Enum.Material?): Part
+		local p = makePart(size, cf, color, name)
+		p.CanCollide = false
+		p.CanQuery = false
+		p.CanTouch = false
+		if material then
+			p.Material = material
+		end
+		return p
+	end
+
+	local function label(target: BasePart, face: Enum.NormalId, text: string, textColor: Color3)
+		local gui = Instance.new("SurfaceGui")
+		gui.Face = face
+		local t = Instance.new("TextLabel")
+		t.Size = UDim2.fromScale(1, 1)
+		t.BackgroundTransparency = 1
+		t.TextScaled = true
+		t.Font = Enum.Font.GothamBlack
+		t.Text = text
+		t.TextColor3 = textColor
+		t.Parent = gui
+		gui.Parent = target
+	end
+
+	-- a pair of black/white-or-accent striped towers joined by a banner beam
+	local function archway(at: CFrame, accent: Color3, text: string, name: string)
+		for _, side in { -1, 1 } do
+			for i = 0, 5 do
+				decorPart(
+					Vector3.new(4, 4, 4),
+					at * CFrame.new(side * (ROAD_WIDTH / 2 + 3), 3.5 + i * 4, 0),
+					i % 2 == 0 and accent or WHITE,
+					"GateTower"
+				)
+			end
+		end
+		local beam = decorPart(Vector3.new(ROAD_WIDTH + 10, 6, 2), at * CFrame.new(0, 26, 0), CHECKER_DARK, name)
+		label(beam, Enum.NormalId.Back, text, WHITE)
+		label(beam, Enum.NormalId.Front, text, WHITE)
+		local tiles = 14
+		local tileW = (ROAD_WIDTH + 10) / tiles
+		for i = 0, tiles - 1 do
+			decorPart(
+				Vector3.new(tileW, 2, 2.2),
+				at * CFrame.new(-(ROAD_WIDTH + 10) / 2 + (i + 0.5) * tileW, 22, 0),
+				i % 2 == 0 and CHECKER_DARK or WHITE,
+				"Checker"
+			)
+		end
+	end
+
 	local nodeIndex = 0
 	local function dropNode(cf: CFrame)
 		nodeIndex += 1
@@ -71,6 +134,7 @@ function TrackGen.Build(def: TracksConfig.TrackDef): Folder
 	local forkCF = START_CF * CFrame.new(0, 0, -8)
 	makePart(Vector3.new(2, 14, 2), forkCF * CFrame.new(-8, 8, 0), Color3.fromRGB(110, 70, 40), "SlingPostL")
 	makePart(Vector3.new(2, 14, 2), forkCF * CFrame.new(8, 8, 0), Color3.fromRGB(110, 70, 40), "SlingPostR")
+	archway(START_CF * CFrame.new(0, 0, -16), theme.railColor, "START", "StartBeam")
 
 	local kartSpawn = Instance.new("Attachment")
 	kartSpawn.Name = "KartSpawn"
@@ -85,8 +149,11 @@ function TrackGen.Build(def: TracksConfig.TrackDef): Folder
 	local currentPitch = 0
 	local sinceNode = 0
 	local dashToggle = false
+	local stepCount = 0
+	local roadMids: { CFrame } = {} -- every road step, for the pillar clearance pass
+	local pillarSpots: { PillarSpot } = {}
 
-	local function placeStep(mid: CFrame, segIdx: number, kicker: boolean?)
+	local function placeStep(mid: CFrame, segIdx: number, kicker: boolean?, inLoop: boolean?, curb: boolean?)
 		local road = makePart(
 			Vector3.new(ROAD_WIDTH, ROAD_THICKNESS, STEP + STEP_OVERLAP),
 			mid,
@@ -100,25 +167,72 @@ function TrackGen.Build(def: TracksConfig.TrackDef): Folder
 		if kicker then
 			road:SetAttribute("Kicker", true) -- KartController guarantees launch speed off these
 		end
+		dashToggle = not dashToggle
+		table.insert(roadMids, mid)
 		for _, side in { -1, 1 } do
-			makePart(
+			-- barrier stripes alternate accent/white; inside loops they glow
+			local rail = makePart(
 				Vector3.new(1.5, RAIL_HEIGHT, STEP + 3),
 				mid * CFrame.new(side * (ROAD_WIDTH / 2 + 0.75), RAIL_HEIGHT / 2 + ROAD_THICKNESS / 2, 0),
-				theme.railColor,
+				dashToggle and theme.railColor or WHITE,
 				"Rail"
 			)
+			if inLoop then
+				rail.Material = Enum.Material.Neon
+				rail.Color = dashToggle and theme.railColor or theme.padColor
+			end
+			if curb then
+				decorPart(
+					Vector3.new(3, 0.3, STEP + STEP_OVERLAP),
+					mid * CFrame.new(side * (ROAD_WIDTH / 2 - 1.5), ROAD_THICKNESS / 2 + 0.15, 0),
+					dashToggle and Color3.fromRGB(215, 40, 40) or WHITE,
+					"Curb"
+				)
+			end
 		end
 		-- dashed centre line (cosmetic): every other step, sits on the road surface
-		dashToggle = not dashToggle
 		if dashToggle then
-			local dash = makePart(
+			decorPart(
 				Vector3.new(2.6, 0.25, (STEP + STEP_OVERLAP) * 0.55),
 				mid * CFrame.new(0, ROAD_THICKNESS / 2 + 0.15, 0),
 				Color3.fromRGB(245, 240, 220),
 				"Dash"
 			)
-			dash.CanCollide = false
-			dash.CanQuery = false
+		end
+	end
+
+	-- per-step roadside dressing on normal (non-loop) road
+	local function dressStep(mid: CFrame, segDef: TracksConfig.Segment, yawPerStep: number)
+		stepCount += 1
+		local upright = mid.UpVector.Y > 0.9
+		if not upright then
+			return
+		end
+		local spiralLike = math.abs(segDef.yawDeg) >= 300 -- stacked levels: no pillars/flags through them
+		if not spiralLike and stepCount % PILLAR_EVERY == 0 then
+			table.insert(pillarSpots, { cf = mid, index = #roadMids })
+		end
+		if math.abs(yawPerStep) >= CURB_YAW and stepCount % SIGN_EVERY == 0 then
+			-- yaw > 0 turns left, so the sign stands on the outside (right) edge
+			local outer = yawPerStep > 0 and 1 or -1
+			local signX = outer * (ROAD_WIDTH / 2 + 5)
+			decorPart(Vector3.new(0.8, RAIL_HEIGHT + 5, 0.8), mid * CFrame.new(signX, (RAIL_HEIGHT + 5) / 2, 0), Color3.fromRGB(60, 60, 66), "SignPost", Enum.Material.Metal)
+			local board = decorPart(Vector3.new(9, 5, 0.6), mid * CFrame.new(signX, RAIL_HEIGHT + 6, 0), Color3.fromRGB(255, 205, 40), "TurnSign")
+			label(board, Enum.NormalId.Back, yawPerStep > 0 and "<<<" or ">>>", CHECKER_DARK)
+		end
+		if not spiralLike and stepCount % FLAG_EVERY == 0 then
+			local side = (stepCount // FLAG_EVERY) % 2 == 0 and 1 or -1
+			local base = (mid * CFrame.new(side * (ROAD_WIDTH / 2 + 8), 0, 0)).Position
+			local _, heading, _ = mid:ToOrientation()
+			local poleBase = CFrame.new(base) * CFrame.fromOrientation(0, heading, 0)
+			decorPart(Vector3.new(0.8, 24, 0.8), poleBase * CFrame.new(0, 12, 0), Color3.fromRGB(230, 230, 235), "FlagPole", Enum.Material.Metal)
+			decorPart(
+				Vector3.new(0.2, 5, 8),
+				poleBase * CFrame.new(0, 21, 4),
+				(stepCount // FLAG_EVERY) % 3 == 0 and theme.padColor or theme.railColor,
+				"Flag",
+				Enum.Material.Fabric
+			)
 		end
 	end
 
@@ -141,7 +255,7 @@ function TrackGen.Build(def: TracksConfig.TrackDef): Folder
 				cursor = cursor * CFrame.new(sidePerStep, 0, 0) -- uniform sideways drift
 				local stepped = cursor * CFrame.Angles(math.rad(currentPitch), 0, 0)
 				local mid = stepped * CFrame.new(0, 0, -stepLen / 2)
-				placeStep(mid, segIdx)
+				placeStep(mid, segIdx, false, true, false)
 				cursor = stepped * CFrame.new(0, 0, -stepLen) * CFrame.Angles(math.rad(-currentPitch), 0, 0)
 				sinceNode += stepLen
 				-- respawn nodes only on the right-side-up (bottom) part of the loop
@@ -199,7 +313,8 @@ function TrackGen.Build(def: TracksConfig.TrackDef): Folder
 			local stepped = cursor * CFrame.Angles(math.rad(currentPitch), 0, 0)
 			local mid = stepped * CFrame.new(0, 0, -stepLen / 2)
 			if not segDef.gap then
-				placeStep(mid, segIdx, segDef.kicker)
+				placeStep(mid, segIdx, segDef.kicker, false, math.abs(yawPerStep) >= CURB_YAW)
+				dressStep(mid, segDef, yawPerStep)
 			end
 			cursor = stepped * CFrame.new(0, 0, -stepLen) * CFrame.Angles(math.rad(-currentPitch), 0, 0)
 				* CFrame.Angles(0, math.rad(yawPerStep / 2), 0)
@@ -211,19 +326,49 @@ function TrackGen.Build(def: TracksConfig.TrackDef): Folder
 		end
 	end
 
-	-- finish
-	makePart(Vector3.new(ROAD_WIDTH + 20, ROAD_THICKNESS, 50), cursor * CFrame.new(0, 0, -25), Color3.fromRGB(240, 220, 100), "FinishPad")
-	local banner = makePart(Vector3.new(ROAD_WIDTH, 8, 1), cursor * CFrame.new(0, 12, -25), Color3.fromRGB(60, 60, 200), "FinishBanner")
-	local gui = Instance.new("SurfaceGui")
-	gui.Face = Enum.NormalId.Front
-	local label = Instance.new("TextLabel")
-	label.Size = UDim2.fromScale(1, 1)
-	label.BackgroundTransparency = 1
-	label.TextScaled = true
-	label.Text = "FINISH — " .. def.name
-	label.TextColor3 = Color3.new(1, 1, 1)
-	label.Parent = gui
-	gui.Parent = banner
+	-- support pillars, skipping any spot where another piece of road runs underneath
+	for _, spot in pillarSpots do
+		local top = (spot.cf * CFrame.new(0, -ROAD_THICKNESS / 2, 0)).Position
+		local blocked = false
+		for j, other in roadMids do
+			if math.abs(j - spot.index) > 12 then
+				local o = other.Position
+				local dx, dz = o.X - top.X, o.Z - top.Z
+				if dx * dx + dz * dz < 44 * 44 and o.Y < top.Y and o.Y > top.Y - PILLAR_LENGTH - 10 then
+					blocked = true
+					break
+				end
+			end
+		end
+		if not blocked then
+			local _, heading, _ = spot.cf:ToOrientation()
+			decorPart(Vector3.new(6, PILLAR_LENGTH, 6), CFrame.new(top - Vector3.new(0, PILLAR_LENGTH / 2, 0)), Color3.fromRGB(150, 148, 142), "Pillar", Enum.Material.Concrete)
+			decorPart(
+				Vector3.new(ROAD_WIDTH * 0.7, 2.5, 7),
+				CFrame.new(top - Vector3.new(0, 1.25, 0)) * CFrame.fromOrientation(0, heading, 0),
+				Color3.fromRGB(130, 128, 122),
+				"PillarCap",
+				Enum.Material.Concrete
+			)
+		end
+	end
+
+	-- FINISH: wide pad, checkered line and a checkered arch
+	local finishCF = cursor * CFrame.new(0, 0, -25)
+	makePart(Vector3.new(ROAD_WIDTH + 20, ROAD_THICKNESS, 50), finishCF, Color3.fromRGB(240, 220, 100), "FinishPad")
+	local lineTiles = 16
+	local lineW = (ROAD_WIDTH + 20) / lineTiles
+	for row = 0, 1 do
+		for i = 0, lineTiles - 1 do
+			decorPart(
+				Vector3.new(lineW, 0.3, 4),
+				finishCF * CFrame.new(-(ROAD_WIDTH + 20) / 2 + (i + 0.5) * lineW, ROAD_THICKNESS / 2 + 0.15, 19 + row * 4),
+				(i + row) % 2 == 0 and CHECKER_DARK or WHITE,
+				"FinishLine"
+			)
+		end
+	end
+	archway(finishCF * CFrame.new(0, 0, 20), theme.railColor, "FINISH — " .. def.name, "FinishBanner")
 	dropNode(cursor * CFrame.new(0, 0, -25))
 
 	return trackFolder
