@@ -40,7 +40,7 @@ local RUBBERBAND_MIN, RUBBERBAND_MAX = 0.85, 1.25
 local SLOPE_SPEED_BONUS = 1.4 -- downhill tangent multiplier cap
 
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
-local launchRemote = remotes:WaitForChild("RequestLaunch") :: RemoteEvent
+local RaceState = require(script.Parent:WaitForChild("RaceState"))
 local respawnRemote = remotes:WaitForChild("RequestRespawn") :: RemoteEvent
 
 -- ============ racing line ============
@@ -188,7 +188,7 @@ Players.PlayerRemoving:Connect(function(p)
 end)
 
 -- ============ race control ============
-launchRemote.OnServerEvent:Connect(function()
+RaceState.onLaunch(function()
 	if not raceActive then
 		raceActive = true
 	end
@@ -196,8 +196,8 @@ end)
 
 respawnRemote.OnServerEvent:Connect(function(player, nodeIdx)
 	if (tonumber(nodeIdx) or 1) <= 1 then
-		if not player:GetAttribute("InGroupRace") then
-			resetBots() -- one player restarting must not restart everyone's race
+		if not RaceState.groupActive() then
+			resetBots() -- nobody restarting, racer or bystander, may restart a group race
 		end
 		local prog = playerProgress[player]
 		if prog then

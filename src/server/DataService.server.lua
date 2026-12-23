@@ -12,6 +12,7 @@ local RunService = game:GetService("RunService")
 
 local KartParts = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("KartParts"))
 local Challenges = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Challenges"))
+local RaceState = require(script.Parent:WaitForChild("RaceState"))
 local Gadgets = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Gadgets"))
 local Tracks = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Tracks"))
 local Rivals = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Rivals"))
@@ -121,7 +122,6 @@ local function defaultProfile(): Profile
 end
 
 local profiles: { [Player]: Profile } = {}
-local launchTimes: { [Player]: number } = {}
 
 -- ============ attribute publishing ============
 local function totalStars(p: Profile): number
@@ -249,7 +249,6 @@ end
 Players.PlayerRemoving:Connect(function(pl)
 	save(pl)
 	profiles[pl] = nil
-	launchTimes[pl] = nil
 	readFailed[pl] = nil
 end)
 -- autosave, so a server crash costs minutes rather than a session
@@ -336,7 +335,7 @@ end)
 selectGadgetRemote.OnServerEvent:Connect(function(player, id)
 	local p = profiles[player]
 	local g = typeof(id) == "string" and Gadgets.byId[id]
-	if not (p and g) then
+	if not (p and g) or RaceState.isRacing(player) then -- no swapping mid-race
 		return
 	end
 	if totalStars(p) < g.starsNeeded and not player:GetAttribute("AdminUnlockAll") then
@@ -395,9 +394,7 @@ adminCoinsBus.Event:Connect(function(player: Player, coins: number)
 end)
 
 -- ============ finish validation → rewards (docs/06 lean) ============
-local remotesLaunch = remotes:WaitForChild("RequestLaunch") :: RemoteEvent
-remotesLaunch.OnServerEvent:Connect(function(player)
-	launchTimes[player] = os.clock()
+RaceState.onLaunch(function(player)
 	player:SetAttribute("RunTainted", nil) -- a fresh run; admin skips re-taint it
 end)
 
@@ -424,18 +421,28 @@ local function starsFor(def, success: boolean, t: number, place: number?, cogs: 
 	return 1
 end
 
-reportFinishRemote.OnServerEvent:Connect(function(player, success, timeTaken)
+-- The client only says "I'm done, and I think I made it". Time, place, cogs, gates and
+-- whether the rig really got there all come from the server.
+local TIME_GRACE = 1 -- seconds of network delay that must not turn a win into a loss
+reportFinishRemote.OnServerEvent:Connect(function(player, success)
 	local p = profiles[player]
-	local def = Challenges.byId[(player:GetAttribute("ChallengeId") :: string?) or ""]
-	if not (p and def) or typeof(success) ~= "boolean" or typeof(timeTaken) ~= "number" then
+	local run = RaceState.get(player)
+	local def = run and Challenges.byId[run.challengeId]
+	if not (p and run and run.racing and def) or typeof(success) ~= "boolean" then
 		return
 	end
-	-- sanity: a real run takes time, and must follow an actual launch
-	local launched = launchTimes[player]
-	if not launched or timeTaken < 15 or math.abs((os.clock() - launched) - timeTaken) > 8 then
-		return
+	local timeTaken = RaceState.elapsed(player)
+	local missed = def.mode == "GateRun" and math.max(run.gateCount - run.gatesPassed, 0) or 0
+	timeTaken += missed * (def.gatePenalty or 0)
+	if not RaceState.atFinish(player) then
+		-- running out of time is the only honest way to end a race anywhere else
+		if success or not def.timeLimit or timeTaken < def.timeLimit - 2 then
+			return
+		end
+	elseif def.timeLimit then
+		success = success and timeTaken <= def.timeLimit + TIME_GRACE
 	end
-	launchTimes[player] = nil
+	RaceState.finish(player)
 
 	if def.mode == "GrandRace" then
 		milestoneBus:Fire(player, "race")
@@ -512,7 +519,7 @@ reportFinishRemote.OnServerEvent:Connect(function(player, success, timeTaken)
 			newWorld = i
 		end
 	end
-	rewardFxRemote:FireClient(player, { finish = true, success = success, coins = coins, stars = stars, gadget = newGadget, world = newWorld, paint = wonPaint })
+	rewardFxRemote:FireClient(player, { finish = true, success = success, time = timeTaken, missed = missed, coins = coins, stars = stars, gadget = newGadget, world = newWorld, paint = wonPaint })
 
 	-- per-challenge best-time leaderboard (validated runs only, docs/13 W7.4);
 	-- runs where an admin skipped ahead never post a time (docs/15 P16)

@@ -133,7 +133,7 @@ end
 -- mode has to end too, or PLAY would stay a no-op and the race HUD would stick.
 local function watchCharacter(player: Player)
 	player.CharacterAdded:Connect(function()
-		if inPlayMode[player] then
+		if inPlayMode[player] or player:GetAttribute("InGroupRace") then
 			inPlayMode[player] = nil
 			player:SetAttribute("InGroupRace", nil)
 			lobbyUiRemote:FireClient(player, { action = "enteredLobby" })

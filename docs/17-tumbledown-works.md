@@ -31,7 +31,11 @@ between parts still matters at max level. Stats act on the real driving model
   Bots, positions, progress, props and the autopilot all use it through `RaceLine`.
 - **A new kart is a new start line.** `KartController` fires `reset` whenever a kart appears.
 - **Seating is confirmed.** `Seat:Sit()` can be ignored; `KartService.seatRider` retries.
-- **The server owns rewards.** Clients report; the server validates pickups and pays out.
+- **The server owns races.** `RaceState` records who launched, when, on which event and how
+  far they got. Rewards, gadgets, respawns and gates check it, never the client's claim.
+  Rig physics still run on the player's machine, so a modified client can fake a fast drive,
+  but not skip checkpoints or beat a physically possible time.
+- **A group race owns the course.** Until it ends, nobody can switch course or reset bots.
 - Bots warn 1.3 s before they hit a player, so there is time to raise a Glass Dome.
 
 ## Owner to do

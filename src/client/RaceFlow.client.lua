@@ -204,7 +204,7 @@ local function finishRace(success: boolean, failReason: string?)
 	hideHud()
 	local report = ReplicatedStorage.Remotes:FindFirstChild("ReportFinish")
 	if report and report:IsA("RemoteEvent") then
-		report:FireServer(success, t)
+		report:FireServer(success) -- the server times the run itself
 	end
 	Bus.fire("finished", t, place, good)
 end
@@ -221,12 +221,16 @@ task.spawn(function()
 			return
 		end
 		coinLabel.Text = ("+%s coins"):format(K.comma(data.coins or 0))
+		timeLabel.Text = ("Time  %.2f s"):format(data.time)
 		for i = 1, data.stars or 0 do
 			task.wait(0.25)
 			starRow.Text = K.stars(i, 3)
 			Bus.fire("star")
 		end
 		local news = {}
+		if (data.missed or 0) > 0 then
+			table.insert(news, ("Missed gates: %d."):format(data.missed))
+		end
 		if data.paint then
 			table.insert(news, ("%s hands over their paint: %s."):format(Rivals.byId[data.paint].name, Rivals.byId[data.paint].paintName))
 		end

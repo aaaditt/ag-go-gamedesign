@@ -460,7 +460,8 @@ local function readInputs(): (boolean, boolean, boolean, boolean)
 	end
 	prevDriftHeld = driftHeld
 	-- launch charge edges (locked during multiplayer countdowns)
-	if not launched and not launchLocked then
+	local bystander = workspace:GetAttribute("GroupRaceActive") and not player:GetAttribute("InGroupRace")
+	if not launched and not launchLocked and not bystander then
 		if launchHeld and not prevLaunchHeld then
 			charging = true
 			charge = 0

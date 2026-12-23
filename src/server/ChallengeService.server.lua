@@ -4,6 +4,7 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local ServerStorage = game:GetService("ServerStorage")
 
 local Challenges = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Challenges"))
@@ -11,7 +12,7 @@ local SplineUtil = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild
 local RaceLine = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("RaceLine"))
 
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
-local launchRemote = remotes:WaitForChild("RequestLaunch") :: RemoteEvent
+local RaceState = require(script.Parent:WaitForChild("RaceState"))
 
 local setChallengeRemote = Instance.new("RemoteEvent")
 setChallengeRemote.Name = "SetChallenge"
@@ -40,7 +41,14 @@ propsFolder.Parent = workspace
 
 local propAlive: { [string]: BasePart } = {}
 
+-- gates, for the server's own judging (the client's verdict is only for show)
+local gates: { { pos: Vector3, right: Vector3, ahead: Vector3 } } = {}
+local passed: { [Player]: { [number]: boolean } } = {}
+local lastSeen: { [Player]: Vector3 } = {}
+local GATE_GRACE = 3 -- studs wider than drawn: the server sees a slightly late rig
+
 local function clearProps()
+	table.clear(gates)
 	propsFolder:ClearAllChildren()
 	table.clear(propAlive)
 end
@@ -137,9 +145,11 @@ local function spawnGates(count: number)
 	for i = 1, count do
 		local d = upright(line, from + span * (i - 1) / math.max(count - 1, 1))
 		local pos = line:PosAt(d)
-		local right = RaceLine.frameAt(line, d).RightVector
-		local lateral = (i % 2 == 0) and 9 or -9 -- alternate sides
+		local frame = RaceLine.frameAt(line, d)
+		local right = frame.RightVector
+		local lateral = (i % 2 == 0) and 15 or -15 -- alternate sides, clear of the centre line
 		local gateCenter = pos + right * lateral + Vector3.new(0, 1, 0)
+		gates[i] = { pos = gateCenter, right = right, ahead = frame.LookVector }
 		for _, side in { -1, 1 } do
 			local post = Instance.new("Part")
 			post.Size = Vector3.new(1.5, 9, 1.5)
@@ -168,9 +178,21 @@ end
 -- ============ challenge selection ============
 local activeChallenge: { [Player]: string } = {}
 
-setChallengeRemote.OnServerEvent:Connect(function(player, challengeId)
-	local def = Challenges.byId[challengeId]
-	if not def then
+local pending: { [Player]: string } = {} -- picked during someone else's group race
+
+local function choose(player: Player, challengeId: any)
+	local def = typeof(challengeId) == "string" and Challenges.byId[challengeId]
+	if not def or RaceState.isRacing(player) then -- the event is fixed once you launch
+		return
+	end
+	if RaceState.groupActive() then -- bots and props belong to the racers for now
+		if not player:GetAttribute("InGroupRace") then
+			pending[player] = def.id
+			local ui = remotes:FindFirstChild("LobbyUi") :: RemoteEvent?
+			if ui then
+				ui:FireClient(player, { action = "toast", text = "A group race is on. You can launch when it ends." })
+			end
+		end
 		return
 	end
 	-- rating gate: the rig must be built up enough
@@ -201,17 +223,60 @@ setChallengeRemote.OnServerEvent:Connect(function(player, challengeId)
 		cruiseOverride = def.rivalCruise,
 		rivalId = def.rivalId,
 	})
+end
+setChallengeRemote.OnServerEvent:Connect(choose)
+
+RaceState.onGroupEnd(function()
+	local waiting = table.clone(pending)
+	table.clear(pending)
+	for player, id in waiting do
+		if player.Parent then
+			choose(player, id)
+		end
+	end
+end)
+
+-- a gate counts when the rig's path crosses its plane between the posts
+RunService.Heartbeat:Connect(function()
+	if #gates == 0 then
+		return
+	end
+	for player, done in passed do
+		local run = RaceState.get(player)
+		local kart = workspace:FindFirstChild(player.Name .. "_Kart")
+		local chassis = kart and kart:FindFirstChild("Chassis")
+		if not (run and run.racing and chassis and chassis:IsA("BasePart")) then
+			lastSeen[player] = nil
+			continue
+		end
+		local now, before = chassis.Position, lastSeen[player]
+		lastSeen[player] = now
+		if not before or (now - before).Magnitude > 60 then -- a respawn, not driving
+			continue
+		end
+		for i, gate in gates do
+			local a, b = (before - gate.pos):Dot(gate.ahead), (now - gate.pos):Dot(gate.ahead)
+			if not done[i] and a < 0 and b >= 0 then
+				local off = before:Lerp(now, a / (a - b)) - gate.pos
+				if math.abs(off:Dot(gate.right)) <= 7 + GATE_GRACE and math.abs(off.Y) < 20 then
+					done[i] = true
+					run.gatesPassed += 1
+				end
+			end
+		end
+	end
 end)
 
 Players.PlayerRemoving:Connect(function(p)
 	activeChallenge[p] = nil
+	pending[p], passed[p], lastSeen[p] = nil, nil, nil
 end)
 
 -- ============ pickups (client reports, server validates distance) ============
 local CRATE_RESPAWN = 4
 collectRemote.OnServerEvent:Connect(function(player, propName)
 	local prop = typeof(propName) == "string" and propAlive[propName]
-	if not prop then
+	if not prop or not RaceState.isRacing(player) then
 		return
 	end
 	local kart = workspace:FindFirstChild(player.Name .. "_Kart")
@@ -239,7 +304,13 @@ collectRemote.OnServerEvent:Connect(function(player, propName)
 end)
 
 -- a retry restores the cogs that were already collected
-launchRemote.OnServerEvent:Connect(function(player)
+RaceState.onLaunch(function(player)
+	local run = RaceState.get(player)
+	if run then
+		run.gateCount = #gates
+	end
+	passed[player] = {}
+	lastSeen[player] = nil
 	local def = Challenges.byId[activeChallenge[player] or ""]
 	if def and def.mode == "CogRush" and ((player:GetAttribute("CogCount") :: number?) or 0) > 0 then
 		clearProps()

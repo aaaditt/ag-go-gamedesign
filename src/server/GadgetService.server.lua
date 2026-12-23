@@ -10,7 +10,7 @@ local ServerStorage = game:GetService("ServerStorage")
 local Gadgets = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Gadgets"))
 
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
-local launchRemote = remotes:WaitForChild("RequestLaunch") :: RemoteEvent
+local RaceState = require(script.Parent:WaitForChild("RaceState"))
 
 local useRemote = Instance.new("RemoteEvent")
 useRemote.Name = "UseGadget"
@@ -40,7 +40,7 @@ local function setCharges(player: Player, n: number)
 	player:SetAttribute("GadgetCharges", charges[player])
 end
 
-launchRemote.OnServerEvent:Connect(function(player)
+RaceState.onLaunch(function(player)
 	setCharges(player, gadgetOf(player).charges)
 end)
 
@@ -50,7 +50,7 @@ end)
 
 useRemote.OnServerEvent:Connect(function(player)
 	local now = os.clock()
-	if (charges[player] or 0) <= 0 or now < (readyAt[player] or 0) then
+	if not RaceState.isRacing(player) or (charges[player] or 0) <= 0 or now < (readyAt[player] or 0) then
 		return
 	end
 	readyAt[player] = now + COOLDOWN

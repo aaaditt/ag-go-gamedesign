@@ -289,3 +289,9 @@ centre-line dashes, or reduce `BOT_COUNT`.
   buttons; bots skipping every loop; camera outside the road in loops; rigs driving off
   the end after the finish. Not tested: touch layout, group races with 2+ players, saving
   between sessions, Gate Run / Duel / Showdown through the menu.
+- 2026-12-23 — **P18: server-checked races.** Security review follow-up: new `RaceState`;
+  finish time, place, cogs and gates come from the server; no gadget refill or event swap
+  mid-race; respawns limited to checkpoints reached; group races protected from other
+  players. Gate Run counts misses towards stars, and gates sit off the centre line.
+  Tested by running the exploits in Studio; the bystander side of the group-race guard
+  needs a second player and is untested.

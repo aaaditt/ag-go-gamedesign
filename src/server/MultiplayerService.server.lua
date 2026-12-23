@@ -8,6 +8,8 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerStorage = game:GetService("ServerStorage")
 
+local RaceState = require(script.Parent:WaitForChild("RaceState"))
+
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
 local lobbyUiRemote = remotes:WaitForChild("LobbyUi") :: RemoteEvent
 local setChallengeRemote = remotes:WaitForChild("SetChallenge") :: RemoteEvent
@@ -27,7 +29,17 @@ local QUEUE_WINDOW = 12 -- seconds after first joiner before the race starts
 local queue: { Player } = {}
 local queueTimer: thread? = nil
 
+local starting = false
+
 local function startGroupRace()
+	if starting then
+		return
+	end
+	starting = true
+	while RaceState.groupActive() do -- one at a time: there is only one course
+		task.wait(1)
+	end
+	starting = false
 	local racers = {}
 	for _, p in queue do
 		if p.Parent then
@@ -45,10 +57,12 @@ local function startGroupRace()
 	botConfigBus:Fire({ count = math.max(0, 8 - #racers) })
 	for _, p in racers do
 		p:SetAttribute("ChallengeId", trackId .. "_race")
+		RaceState.clear(p)
 		p:SetAttribute("InGroupRace", true)
 		spawnKartBus:Fire(p)
 		lobbyUiRemote:FireClient(p, { action = "enteredPlay" })
 	end
+	RaceState.startGroup(racers)
 	-- synchronized countdown: clients hold the launcher until GO
 	task.wait(0.5)
 	for _, p in racers do
@@ -68,7 +82,7 @@ joinQueueRemote.OnServerEvent:Connect(function(player)
 		})
 	end
 	if #queue >= 8 then
-		if queueTimer then
+		if queueTimer and not starting then
 			task.cancel(queueTimer)
 		end
 		startGroupRace()

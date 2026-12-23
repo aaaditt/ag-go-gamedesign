@@ -11,6 +11,7 @@ local Lighting = game:GetService("Lighting")
 local Tracks = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Tracks"))
 local TrackGen = require(script.Parent:WaitForChild("TrackGen"))
 local SceneryGen = require(script.Parent:WaitForChild("SceneryGen"))
+local RaceState = require(script.Parent:WaitForChild("RaceState"))
 
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
 local selectTrackRemote = Instance.new("RemoteEvent")
@@ -122,6 +123,13 @@ selectTrackRemote.OnServerEvent:Connect(function(player, trackId)
 	end
 	local stars = (player:GetAttribute("TotalStars") :: number?) or 0
 	if not Tracks.worldUnlocked(def.world, stars) and not player:GetAttribute("AdminUnlockAll") then
+		return
+	end
+	if RaceState.groupActive() then -- would pull the road out from under the racers
+		local ui = remotes:FindFirstChild("LobbyUi") :: RemoteEvent?
+		if ui then
+			ui:FireClient(player, { action = "toast", text = "A group race is on. Courses can change when it ends." })
+		end
 		return
 	end
 	loadTrack(def.id)

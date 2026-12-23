@@ -10,6 +10,7 @@ local ServerStorage = game:GetService("ServerStorage")
 local Tuning = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Tuning"))
 local Rivals = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Rivals"))
 local KartModel = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("KartModel"))
+local RaceState = require(script.Parent:WaitForChild("RaceState"))
 
 local remotes = Instance.new("Folder")
 remotes.Name = "Remotes"
@@ -155,6 +156,7 @@ local function seatRider(player: Player, kart: Model, character: Model)
 end
 
 local function spawnKartFor(player: Player, character: Model)
+	RaceState.clear(player)
 	local old = kartsByPlayer[player]
 	if old then
 		old:Destroy()
@@ -172,6 +174,7 @@ end
 
 -- Lobby-first flow (docs/14): karts spawn only when LobbyService says so.
 local function despawnKart(player: Player)
+	RaceState.clear(player)
 	local kart = kartsByPlayer[player]
 	if kart then
 		kart:Destroy()
@@ -228,7 +231,9 @@ end)
 launchRemote.OnServerEvent:Connect(function(player)
 	local kart = kartsByPlayer[player]
 	local chassis = kart and kart.PrimaryPart
-	if not chassis then
+	-- only a rig still held at the start line can launch: otherwise repeating the
+	-- request mid-race would refill gadgets and restart the clock
+	if not chassis or not chassis.Anchored or RaceState.isRacing(player) or not RaceState.mayUseCourse(player) then
 		return
 	end
 	chassis.Anchored = false
@@ -237,12 +242,28 @@ launchRemote.OnServerEvent:Connect(function(player)
 			part:SetNetworkOwner(player)
 		end
 	end
+	RaceState.begin(player) -- everything else that happens at launch hangs off this
 end)
 
 -- Respawn: client asks with the node index it last passed; server validates range.
 respawnRemote.OnServerEvent:Connect(function(player, nodeIdx)
 	local nodes = getNodes()
-	local idx = math.clamp(tonumber(nodeIdx) or 1, 1, #nodes)
+	local wanted = tonumber(nodeIdx) or 1
+	if wanted ~= wanted or #nodes == 0 then -- NaN
+		return
+	end
+	local idx = math.clamp(math.floor(wanted), 1, #nodes)
+	if idx > RaceState.allowedNode(player) then
+		if player:GetAttribute("IsAdmin") then
+			RaceState.skipTo(player, idx)
+			player:SetAttribute("RunTainted", true) -- no leaderboard time for this run
+		else
+			idx = RaceState.allowedNode(player)
+		end
+	end
+	if idx == 1 then
+		RaceState.clear(player)
+	end
 	placeKart(player, nodes[idx].WorldCFrame, idx == 1) -- node 1 = start pad, re-anchor for launch
 	local character = player.Character
 	local kart = kartsByPlayer[player]
