@@ -18,7 +18,7 @@ local SceneryGen = require(script.Parent:WaitForChild("SceneryGen"))
 local SPACING = 6500
 local UNLOAD_AFTER = 60
 
-type Loaded = { track: Instance, line: SplineUtil.Spline?, nodes: { CFrame }, lastUsed: number }
+type Loaded = { track: Instance, line: SplineUtil.Spline?, nodes: { CFrame }, nodeDists: { number }, lastUsed: number }
 
 local Courses = {}
 
@@ -78,6 +78,20 @@ local function nodesOf(track: Instance): { CFrame }
 	return out
 end
 
+-- how far along the driving line each checkpoint is
+local function distsOf(nodes: { CFrame }, line: SplineUtil.Spline?): { number }
+	local out: { number } = {}
+	local hint = 1
+	for i, node in nodes do
+		if line then
+			out[i], hint = line:NearestDist(node.Position, hint, #line.samples)
+		else
+			out[i] = math.huge
+		end
+	end
+	return out
+end
+
 function Courses.ensure(id: string): Loaded
 	local entry = loaded[id]
 	if not entry then
@@ -85,7 +99,8 @@ function Courses.ensure(id: string): Loaded
 		local track = build(def)
 		track.Name = id
 		track.Parent = folder
-		entry = { track = track, line = RaceLine.fromTrack(track), nodes = nodesOf(track), lastUsed = 0 }
+		local line, nodes = RaceLine.fromTrack(track), nodesOf(track)
+		entry = { track = track, line = line, nodes = nodes, nodeDists = distsOf(nodes, line), lastUsed = 0 }
 		loaded[id] = entry
 		SceneryGen.Build(def, track) -- terrain and props around it (async)
 	end

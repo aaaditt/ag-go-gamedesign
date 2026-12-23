@@ -271,8 +271,9 @@ local function follow(player: Player, line: SplineUtil.Spline)
 	end
 	local prog = progressOf(player)
 	local d, hint = line:NearestDist(chassis.Position, prog.hint)
-	-- only accept forward-ish movement (avoids snapping across switchbacks)
-	if d > prog.dist - 80 then
+	-- only forward-ish movement (avoids snapping across switchbacks), and no further than
+	-- anyone could have driven: others' places and the bots' pace depend on this
+	if d > prog.dist - 80 and d <= RaceState.reach(player) then
 		prog.dist = math.max(prog.dist, d)
 		prog.hint = hint
 	end
@@ -301,9 +302,12 @@ local function moveBots(heat: RaceState.Heat, grid: Grid, lead: number, now: num
 end
 
 -- Everyone already home is ahead, wherever they stopped; the rest go by distance.
--- `slack`: how much further along a rival must be to count.
-local function placeOf(heat: RaceState.Heat, grid: Grid, player: Player, slack: number): number
-	local mine = progressOf(player).dist + slack
+-- `final` is the place that pays: a rival then has to be clearly further along (the server
+-- may see an honest finisher a little behind), and another player has to have really driven
+-- there, not just say so.
+local FINISH_SLACK = 10
+local function placeOf(heat: RaceState.Heat, grid: Grid, player: Player, final: boolean): number
+	local mine = progressOf(player).dist + (final and FINISH_SLACK or 0)
 	local ahead = 0
 	for racer in grid.home do
 		ahead += racer ~= player and 1 or 0
@@ -312,7 +316,8 @@ local function placeOf(heat: RaceState.Heat, grid: Grid, player: Player, slack: 
 		ahead += not grid.home[bot] and bot.dist > mine and 1 or 0
 	end
 	for other in heat.members do
-		ahead += other ~= player and not grid.home[other] and progressOf(other).dist > math.max(mine, 5) and 1 or 0
+		local further = other ~= player and not grid.home[other] and progressOf(other).dist > math.max(mine, 5)
+		ahead += further and (not final or RaceState.nearFinish(other)) and 1 or 0
 	end
 	return ahead + 1
 end
@@ -320,7 +325,6 @@ end
 -- The place that pays is fixed here, the moment the server accepts the finish. It accepts
 -- one a little before the line, to allow for network delay, so rivals who are ahead but
 -- not home yet count too: reporting early can't jump anyone.
-local FINISH_SLACK = 10 -- studs the server may see an honest finisher behind
 RaceState.onFinish(function(player)
 	local heat = RaceState.currentHeat(player)
 	local grid = heat and grids[heat]
@@ -328,7 +332,7 @@ RaceState.onFinish(function(player)
 		return
 	end
 	follow(player, grid.line)
-	local place = placeOf(heat, grid, player, FINISH_SLACK)
+	local place = placeOf(heat, grid, player, true)
 	grid.home[player] = true
 	progressOf(player).place = place
 	player:SetAttribute("RacePosition", place)
@@ -340,7 +344,7 @@ local function publishPlaces(heat: RaceState.Heat, grid: Grid)
 		started += progressOf(player).dist > 5 and 1 or 0
 	end
 	for player in heat.members do
-		player:SetAttribute("RacePosition", progressOf(player).place or placeOf(heat, grid, player, 0))
+		player:SetAttribute("RacePosition", progressOf(player).place or placeOf(heat, grid, player, false))
 		player:SetAttribute("RacersTotal", #grid.bots + math.max(started, 1))
 	end
 end

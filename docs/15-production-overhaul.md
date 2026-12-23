@@ -312,3 +312,8 @@ centre-line dashes, or reduce `BOT_COUNT`.
 - 2026-12-23 — **P20.2: no early finishes.** The server accepts a finish slightly before the
   line (network delay), so rivals who are ahead but not home yet now count when the place is
   fixed. Tested with the exploit, a solo win, and three real clients finishing 0.2 s apart.
+- 2026-12-23 — **P20.3: a jumped rig can't hurt others.** Rig positions come from players'
+  machines, and bots pace themselves off the furthest player, so jumping a rig to the finish
+  cost honest racers places. Progress now stops just past the last checkpoint the server saw,
+  and another player only counts as ahead at the finish if they really drove there. Tested
+  with the exploit, three honest clients, a full e4t3 lap and checkpoint order on 12 courses.

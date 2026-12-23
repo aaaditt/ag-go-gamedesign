@@ -34,6 +34,7 @@ export type Run = {
 	challengeId: string,
 	maxNode: number,
 	nodes: { CFrame },
+	nodeDists: { number },
 	minTime: number,
 	gatesPassed: number,
 	gateCount: number,
@@ -215,6 +216,7 @@ function RaceState.begin(player: Player): (boolean, string?)
 		challengeId = def.id,
 		maxNode = 1,
 		nodes = course.nodes,
+		nodeDists = course.nodeDists,
 		minTime = course.line and course.line.total / MAX_AVERAGE_SPEED or 15,
 		gatesPassed = 0,
 		gateCount = def.mode == "GateRun" and (def.gates or 0) or 0,
@@ -233,10 +235,10 @@ end
 function RaceState.finish(player: Player)
 	local run = runs[player]
 	if run and run.racing then
-		run.racing = false
 		for _, fn in finishListeners do
 			fn(player)
 		end
+		run.racing = false -- last: fixing the place still needs the run
 	end
 end
 
@@ -285,14 +287,32 @@ function RaceState.skipTo(player: Player, node: number)
 	end
 end
 
+-- How far down the course this player can possibly be: just past the last checkpoint the
+-- server saw them reach. Their position comes from their own machine, so anything beyond
+-- this is a jump, not driving.
+function RaceState.reach(player: Player): number
+	local run = runs[player]
+	if not (run and run.racing) then
+		return 0
+	end
+	return run.nodeDists[run.maxNode + 2] or math.huge
+end
+
+-- has the server seen this player drive (nearly) the whole course, in a possible time?
+function RaceState.nearFinish(player: Player): boolean
+	local run = runs[player]
+	if not (run and run.racing) then
+		return false
+	end
+	sample(player, run)
+	return run.maxNode >= #run.nodes - 4 and os.clock() - run.startedAt >= run.minTime
+end
+
 function RaceState.atFinish(player: Player): boolean
 	local run = runs[player]
 	local heat = heats[player]
 	local chassis = chassisOf(player)
-	if not (run and heat and chassis) then
-		return false
-	end
-	if run.maxNode < #run.nodes - 4 or os.clock() - run.startedAt < run.minTime then
+	if not (run and heat and chassis and RaceState.nearFinish(player)) then
 		return false
 	end
 	local pad = Courses.ensure(heat.courseId).track:FindFirstChild("FinishPad")
