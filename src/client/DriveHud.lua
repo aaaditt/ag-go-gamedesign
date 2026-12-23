@@ -1,11 +1,13 @@
 --!strict
 -- The driver's instruments: a brass speedometer, a boiler gauge for the launch and a
--- three-lamp skid meter, plus the short messages that go with them. Reads DriveState.
+-- three-lamp skid meter. Reads DriveState; its short messages go through the Director.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Director = require(Shared:WaitForChild("Director"))
+local HudKit = require(Shared:WaitForChild("HudKit"))
 local K = require(Shared:WaitForChild("UIKit"))
 local Prompts = require(Shared:WaitForChild("Prompts"))
 local State = require(Shared:WaitForChild("DriveState"))
@@ -80,8 +82,8 @@ end
 local DIAL, DIAL_MAX, SWEEP = 164, 100, 125
 local corner = K.frame(gui, UDim2.fromOffset(DIAL, DIAL), UDim2.new(), nil)
 corner.AnchorPoint = Vector2.new(1, 1)
-corner.Visible = false
 K.fit(corner)
+local cornerGlide = HudKit.glide(corner, UDim2.fromOffset(0, 300))
 local dial = face(corner, DIAL, UDim2.new())
 local dialRim = rim(dial, 6)
 local mid = Vector2.new(DIAL / 2, DIAL / 2)
@@ -100,14 +102,14 @@ end
 local speedNeedle = needle(dial, mid, 64)
 local speedLabel = K.text(dial, "0", 36, { Size = UDim2.fromOffset(80, 36), Position = UDim2.fromOffset(DIAL / 2 - 40, 101), FontFace = K.DISPLAY, TextXAlignment = CENTER })
 K.text(dial, "mph", 14, { Size = UDim2.fromOffset(60, 16), Position = UDim2.fromOffset(DIAL / 2 - 30, 136), TextXAlignment = CENTER, TextColor3 = K.SAND })
-local recover = K.text(corner, "", 16, { AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(0, -20, 1, 0), Size = UDim2.fromOffset(330, 24), TextXAlignment = Enum.TextXAlignment.Right, TextStrokeTransparency = 0.5 })
+local recover = K.text(corner, "", 16, { AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(0, -20, 1, 0), Size = UDim2.fromOffset(330, 24), TextXAlignment = Enum.TextXAlignment.Right, TextStrokeTransparency = 1, TextTransparency = 1 })
 
 local function placeDial()
-	if Prompts.onTouch() then
-		corner.Position = UDim2.new(0.39, 0, 1, -14)
+	if Prompts.onTouch() then -- low enough to stay off the road ahead
+		cornerGlide.moveTo(UDim2.new(0.39, 0, 1, -8))
 	else -- clear of the gadget button, which grows with the screen
 		local fit = corner:FindFirstChildOfClass("UIScale")
-		corner.Position = UDim2.new(1, -46 - 112 * (fit and fit.Scale or 1), 1, -18)
+		cornerGlide.moveTo(UDim2.new(1, -46 - 112 * (fit and fit.Scale or 1), 1, -18))
 	end
 end
 local fitScale = corner:FindFirstChildOfClass("UIScale")
@@ -118,8 +120,8 @@ end
 -- ============ boiler gauge ============
 local launch = K.frame(gui, UDim2.fromOffset(700, 180), UDim2.new(0.5, 0, 1, -64), nil)
 launch.AnchorPoint = Vector2.new(0.5, 1)
-launch.Visible = false
 K.fit(launch)
+local launchGlide = HudKit.glide(launch, UDim2.fromOffset(0, 320))
 local launchHint = K.text(launch, "", 26, { Size = UDim2.new(1, 0, 0, 40), FontFace = K.DISPLAY, TextXAlignment = CENTER, TextStrokeTransparency = 0.35 })
 local STEAM = 226
 local boiler = K.frame(launch, UDim2.fromOffset(STEAM + 16, 132), UDim2.new(0.5, 0, 0, 48), nil)
@@ -150,8 +152,8 @@ local boilerRest = boiler.Position
 -- ============ skid meter ============
 local skid = K.frame(gui, UDim2.fromOffset(270, 20), UDim2.new(0.5, 0, 1, -40), K.INK, 10)
 skid.AnchorPoint = Vector2.new(0.5, 1)
-skid.Visible = false
 K.fit(skid)
+local skidGlide = HudKit.glide(skid, UDim2.fromOffset(0, 90))
 rim(skid, 3)
 local lamps: { Frame } = {}
 local lampGlow: { UIStroke } = {}
@@ -162,24 +164,9 @@ for i = 1, 3 do
 end
 
 -- ============ messages ============
-local flash = K.text(gui, "", 30, { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -100), Size = UDim2.fromOffset(700, 44), FontFace = K.DISPLAY, TextXAlignment = CENTER, TextStrokeTransparency = 0.3 })
-K.fit(flash)
-local flashToken = 0
 function Hud.flash(text: string, seconds: number, color: Color3?)
-	flashToken += 1
-	local mine = flashToken
-	flash.Text = text
-	flash.TextColor3 = color or K.CREAM
-	K.pop(flash)
-	task.delay(seconds, function()
-		if flashToken == mine then
-			flash.Text = ""
-		end
-	end)
+	Director.say({ kind = "callout", key = "drive", text = text, seconds = seconds, color = color, low = true })
 end
-
-local wrongWay = K.text(gui, "WRONG WAY!", 54, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromScale(0.5, 0.3), Size = UDim2.fromOffset(600, 70), FontFace = K.DISPLAY, TextColor3 = K.BAD, TextXAlignment = CENTER, TextStrokeTransparency = 0.2, Visible = false })
-K.fit(wrongWay)
 
 Prompts.watch(function()
 	recover.Text = Prompts.get("recover")
@@ -190,22 +177,36 @@ end)
 -- ============ every frame ============
 local shownSpeed, shownCharge = 0, 0
 local lastPhase, lastWhole, lastStage, wasBoosting = "", -1, 0, false
+local wasWrong, stuckFor, helping = false, 0, false
 RunService.RenderStepped:Connect(function(dt)
 	local phase = State.phase
 	if phase ~= lastPhase then
 		lastPhase = phase
-		launch.Visible = phase == "ready"
-		corner.Visible = phase == "rolling"
-		if phase ~= "rolling" then
-			flashToken += 1
-			flash.Text = ""
-		end
+		launchGlide.show(phase == "ready")
+		cornerGlide.show(phase == "rolling")
+		stuckFor = 0
 		if phase == "ready" then
 			shownSpeed = 0
 		end
 	end
-	wrongWay.Visible = phase == "rolling" and State.wrongWay
-	skid.Visible = phase == "rolling" and State.drifting and State.grounded
+	local wrong = phase == "rolling" and State.wrongWay
+	if wrong ~= wasWrong then
+		wasWrong = wrong
+		if wrong then
+			Director.say({ kind = "wrongWay", key = "wrongWay", text = "WRONG WAY", icon = "back", color = RED })
+		else
+			Director.cancel("wrongWay")
+		end
+	end
+	local skidding = phase == "rolling" and State.drifting and State.grounded
+	skidGlide.show(skidding)
+	-- the way back is only worth reading when you are going nowhere
+	stuckFor = phase == "rolling" and State.speed < 8 and stuckFor + dt or 0
+	local help = wrong or stuckFor > 1.2
+	if help ~= helping then
+		helping = help
+		K.tween(recover, HudKit.T.enter, { TextTransparency = help and 0 or 1, TextStrokeTransparency = help and 0.5 or 1 })
+	end
 
 	if phase == "ready" then
 		local charge = State.charging and State.charge or 0
@@ -237,10 +238,10 @@ RunService.RenderStepped:Connect(function(dt)
 		end
 		if boosting ~= wasBoosting then
 			wasBoosting = boosting
-			speedLabel.TextColor3 = boosting and K.BRASS or K.CREAM
-			dialRim.Thickness = boosting and 9 or 6
+			K.tween(speedLabel, HudKit.T.quick, { TextColor3 = boosting and K.BRASS or K.CREAM })
+			K.tween(dialRim, HudKit.T.quick, { Thickness = boosting and 9 or 6 })
 		end
-		if skid.Visible then
+		if skidding then
 			local from = 0
 			for i, t in Tuning.DriftStageTimes do
 				lamps[i].Size = UDim2.fromScale(math.clamp((State.driftTime - from) / (t - from), 0, 1), 1)

@@ -5,7 +5,7 @@
 --
 -- A rival is a distance along the road plus a mood (stalled, boosting, slipping...). Where
 -- it sits across the road, how it leans, what it shouts and how it takes a hit are all
--- made up here, from its character.
+-- made up here, from its character. RigMotion does the acting: this only sets `Mood`.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -54,33 +54,36 @@ type Character = {
 	pass: string, -- said when it gets past you
 	passed: string, -- when you get past it
 	hit: string,
+	gloats: string, -- the mood for getting past you
+	takes: string, -- and for being passed
 }
-local function character(weave: number, sway: number, cut: number, slide: number, horn: number, pass: string, passed: string, hit: string): Character
-	return { weave = weave, sway = sway, cut = cut, slide = slide, horn = horn, pass = pass, passed = passed, hit = hit }
+local function character(weave: number, sway: number, cut: number, slide: number, horn: number, pass: string, passed: string, hit: string, gloats: string, takes: string): Character
+	return { weave = weave, sway = sway, cut = cut, slide = slide, horn = horn, pass = pass, passed = passed, hit = hit, gloats = gloats, takes = takes }
 end
 local CHARACTERS: { [string]: Character } = {
-	odette = character(2.5, 1, 8, 0.4, 1, "Excuse me, dear!", "Well driven!", "Oh, my hat!"),
-	bram = character(4.5, 0.7, 5, 0.3, 0.85, "Buzz off!", "Hey, wait!", "My bees!"),
-	junia = character(1, 1.2, 12, 0.2, 1.2, "Right on time.", "You're early!", "My springs!"),
-	corvin = character(3.5, 0.8, 8, 0.6, 0.95, "Mind the pots!", "Steady on!", "That'll crack!"),
-	sabela = character(4, 1.6, 13, 0.7, 1.25, "Watch my line!", "Nice line!", "Whoa, balance!"),
-	dunstan = character(1.5, 0.5, 4, 0.2, 0.7, "Coming through!", "You little pebble!", "Hmph!"),
-	ingrid = character(2.5, 1.1, 9, 0.4, 1.1, "Follow my light!", "Bright spark!", "Lights out!"),
-	tobias = character(3, 0.7, 7, 0.9, 0.8, "Cool runnings!", "Brr, quick!", "Slipping!"),
-	maren = character(2, 0.6, 11, 0.3, 1.05, "It was in the stars.", "A shooting star!", "I saw stars!"),
-	calla = character(3, 1.3, 10, 0.5, 1.2, "Handle with care!", "Smooth!", "Don't shatter me!"),
-	ferro = character(5, 1.8, 13, 1, 1.15, "Like lightning!", "Ha! Again!", "What a jolt!"),
-	wren = character(0.8, 0.8, 13, 0.4, 0.9, "Keep up.", "Impressive.", "How dare you!"),
+	odette = character(2.5, 1, 8, 0.4, 1, "Excuse me, dear!", "Well driven!", "Oh, my hat!", "wave", "wave"),
+	bram = character(4.5, 0.7, 5, 0.3, 0.85, "Buzz off!", "Hey, wait!", "My bees!", "punch", "anger"),
+	junia = character(1, 1.2, 12, 0.2, 1.2, "Right on time.", "You're early!", "My springs!", "glee", "shock"),
+	corvin = character(3.5, 0.8, 8, 0.6, 0.95, "Mind the pots!", "Steady on!", "That'll crack!", "punch", "wave"),
+	sabela = character(4, 1.6, 13, 0.7, 1.25, "Watch my line!", "Nice line!", "Whoa, balance!", "punch", "glee"),
+	dunstan = character(1.5, 0.5, 4, 0.2, 0.7, "Coming through!", "You little pebble!", "Hmph!", "punch", "anger"),
+	ingrid = character(2.5, 1.1, 9, 0.4, 1.1, "Follow my light!", "Bright spark!", "Lights out!", "wave", "shock"),
+	tobias = character(3, 0.7, 7, 0.9, 0.8, "Cool runnings!", "Brr, quick!", "Slipping!", "glee", "shock"),
+	maren = character(2, 0.6, 11, 0.3, 1.05, "It was in the stars.", "A shooting star!", "I saw stars!", "glee", "wave"),
+	calla = character(3, 1.3, 10, 0.5, 1.2, "Handle with care!", "Smooth!", "Don't shatter me!", "punch", "glee"),
+	ferro = character(5, 1.8, 13, 1, 1.15, "Like lightning!", "Ha! Again!", "What a jolt!", "punch", "anger"),
+	wren = character(0.8, 0.8, 13, 0.4, 0.9, "Keep up.", "Impressive.", "How dare you!", "wave", "anger"),
 }
 
 -- ============ name plates ============
 type Fading = { item: any, prop: string, base: number }
 local TAG_FULL, TAG_GONE = 80, 230 -- studs: solid up to one, invisible from the other
+local TAG_W, TAG_H, PLATE_H = 176, 78, 38 -- pixels; a plate needs PLATE_H to itself
 
 local function makeTag(name: string, color: Color3, root: BasePart): (BillboardGui, { Fading }, Frame, TextLabel)
 	local tag = K.new("BillboardGui", {
 		Name = "Tag",
-		Size = UDim2.fromOffset(176, 78),
+		Size = UDim2.fromOffset(TAG_W, TAG_H),
 		StudsOffsetWorldSpace = Vector3.new(0, 11.5, 0),
 		LightInfluence = 0,
 		MaxDistance = TAG_GONE + 20,
@@ -151,6 +154,18 @@ type Rival = {
 	speed: number,
 	ahead: boolean?, -- of us
 	passedAt: number,
+	nose: number, -- pitch, eased
+	feeling: string?, -- the Mood its rig is showing
+	feltUntil: number, -- a passing mood lasts to here
+	idleUntil: number, -- on the grid: until it does something else
+	home: number, -- its place at the finish; 0 = still driving
+	away: number, -- studs from the camera
+	rank: number, -- how it sorts for a name plate
+	plate: boolean, -- has one of the few
+	screenX: number,
+	screenY: number, -- where its plate goes, in pixels
+	lift: number, -- how far it is pushed up to clear a nearer one
+	lifted: number,
 }
 local bots: { Rival } = {}
 local heatId = 0
@@ -158,6 +173,8 @@ local gridKey = ""
 local line: SplineUtil.Spline? = nil
 local lastStamp, lastArrival = 0, 0
 local gridToken = 0
+local PAD_HALF = 25 -- the server counts them home at the finish pad's near edge
+local homeCount = 0 -- how many are over the line
 
 local function makeBody(name: string, color: Color3, detail: boolean): Model
 	local model = Instance.new("Model")
@@ -181,6 +198,8 @@ local function lineUp(bot: Rival, slot: Vector3)
 	bot.mood, bot.hitAt, bot.spun = 0, 0, false
 	bot.shown, bot.target, bot.speed = -slot.Z, -slot.Z, 0
 	bot.ahead, bot.passedAt = nil, 0
+	bot.nose, bot.feltUntil, bot.idleUntil, bot.home = 0, 0, 0, 0
+	homeCount = 0
 	bot.bubble.Visible = false
 end
 
@@ -212,6 +231,18 @@ local function makeBot(i: number, count: number, slot: Vector3, name: string, co
 		fading = fading,
 		tag = tag,
 		tagClear = 0,
+		nose = 0,
+		feeling = nil,
+		feltUntil = 0,
+		idleUntil = 0,
+		home = 0,
+		away = 0,
+		rank = 0,
+		plate = false,
+		screenX = 0,
+		screenY = 0,
+		lift = 0,
+		lifted = 0,
 		bubble = bubble,
 		words = words,
 		horn = nil,
@@ -236,6 +267,49 @@ end
 
 local function has(bot: Rival, mood: number): boolean
 	return bit32.band(bot.mood, mood) ~= 0
+end
+
+-- ============ moods ============
+local function show(bot: Rival, mood: string?)
+	if bot.feeling ~= mood then
+		bot.feeling = mood
+		bot.shownBody:SetAttribute("Mood", mood)
+	end
+end
+-- a mood that passes; what the race is doing to it takes over again afterwards
+local function feel(bot: Rival, mood: string, seconds: number)
+	bot.feltUntil = os.clock() + seconds
+	show(bot, mood)
+end
+
+local function moodNow(bot: Rival, now: number): string?
+	local l = line
+	if has(bot, STALLED) then
+		return "dizzy"
+	elseif now < bot.feltUntil then
+		return bot.feeling
+	elseif bot.home > 0 then
+		return bot.home <= 3 and "cheer" or "sad"
+	elseif bot.shown <= 0 and bot.speed < 1 then -- on the grid: wave, rev, wait
+		if now > bot.idleUntil then
+			local roll = math.random()
+			bot.idleUntil = now + 1.2 + math.random() * 1.6
+			if bot.feeling == "wave" or bot.feeling == "rev" or roll > 0.75 then
+				return nil
+			end
+			return roll < 0.35 and "wave" or "rev"
+		end
+		return bot.feeling
+	elseif has(bot, SLIPPING) then
+		return "shock"
+	elseif has(bot, SLOWED) then
+		return "effort"
+	elseif has(bot, BOOSTING) then
+		return "glee"
+	elseif l and bot.shown > l.total * 0.85 then
+		return "effort"
+	end
+	return nil -- RigMotion's own idea: calm, or working at a bend
 end
 
 local EDGE = 21 -- studs from the centre line a rival keeps within
@@ -292,7 +366,8 @@ local function pose(bot: Rival, i: number, dt: number, now: number, mine: Vector
 			yaw += (1 - (1 - since / 0.8) ^ 2) * 2 * math.pi
 		end
 	end
-	local cf = road * CFrame.new(bot.across + shake, 1 + hop, math.max(-bot.shown, 0)) * CFrame.Angles(pitch, yaw, roll)
+	bot.nose += (pitch - bot.nose) * (1 - math.exp(-9 * dt))
+	local cf = road * CFrame.new(bot.across + shake, 1 + hop, math.max(-bot.shown, 0)) * CFrame.Angles(bot.nose, yaw, roll)
 	bot.root.CFrame = cf
 	bot.shownBody:PivotTo(cf)
 end
@@ -367,7 +442,9 @@ stateRemote.OnClientEvent:Connect(function(id: number, stamp: number, dists: { n
 end)
 
 -- ============ what they say ============
+-- mostly RigMotion's marks and a honk: words are the exception, so they stay funny
 local SPEAK_WITHIN = 150
+local WORDY = 0.35
 local quietUntil = 0
 local function say(bot: Rival, text: string, honk: boolean)
 	local cam = workspace.CurrentCamera
@@ -376,13 +453,15 @@ local function say(bot: Rival, text: string, honk: boolean)
 		return
 	end
 	quietUntil = now + 2.5
-	bot.words.Text = text
-	bot.bubble.Visible = true
-	task.delay(2, function()
-		if bot.words.Text == text then
-			bot.bubble.Visible = false
-		end
-	end)
+	if math.random() < WORDY then
+		bot.words.Text = text
+		bot.bubble.Visible = true
+		task.delay(1.6, function()
+			if bot.words.Text == text then
+				bot.bubble.Visible = false
+			end
+		end)
+	end
 	if honk then
 		local s = bot.horn
 		if not s then
@@ -408,6 +487,7 @@ fxRemote.OnClientEvent:Connect(function(fx: { [string]: any })
 		if bot then
 			bot.hitAt = os.clock()
 			bot.spun = SHOVES[fx.gadgetId] == true
+			feel(bot, bot.spun and "dizzy" or "shock", bot.spun and 1.5 or 0.8)
 			say(bot, bot.who.hit, false)
 		end
 	end
@@ -425,6 +505,9 @@ for _, event in { "reset", "finished" } do
 		racing = false
 	end)
 end
+Bus.on("finished", function()
+	homeCount += 1
+end)
 
 local CLEAR = 6 -- studs in front before it counts, so running level doesn't flicker
 local SAME_AGAIN, ANYONE = 6, 1.5 -- seconds before the same rival, or any, is news again
@@ -452,9 +535,11 @@ local function watchPasses(l: SplineUtil.Spline, at: Vector3, now: number)
 		bot.passedAt, newsAt = now, now
 		if ahead then
 			Bus.fire("overtaken", bot.name)
+			feel(bot, bot.who.gloats, 1.8)
 			say(bot, bot.who.pass, true)
 		else
 			Bus.fire("overtook", bot.name)
+			feel(bot, bot.who.takes, 1.8)
 			say(bot, bot.who.passed, math.random() < 0.4)
 		end
 	end
@@ -586,6 +671,7 @@ local function fade(model: Instance?, amount: number)
 end
 
 local faded: { [Player]: number } = {}
+local fadedAt: { [Player]: number } = {}
 task.spawn(function()
 	while true do
 		task.wait(0.2)
@@ -601,8 +687,10 @@ task.spawn(function()
 				local near = cam and (cam.CFrame.Position - kart:GetPivot().Position).Magnitude < HIDE_WITHIN
 				amount = near and 1 or GHOST
 			end
-			if amount ~= 0 or (faded[other] or 0) ~= 0 then
-				faded[other] = amount
+			-- again now and then, for a new rig or avatar: walking every piece is not cheap
+			local now = os.clock()
+			if amount ~= (faded[other] or 0) or (amount ~= 0 and now - (fadedAt[other] or 0) > 1) then
+				faded[other], fadedAt[other] = amount, now
 				fade(kart, amount)
 				fade(other.Character, amount)
 			end
@@ -610,7 +698,7 @@ task.spawn(function()
 	end
 end)
 Players.PlayerRemoving:Connect(function(p)
-	faded[p] = nil
+	faded[p], fadedAt[p] = nil, nil
 end)
 
 -- a rival right in front of the camera, or between it and our rig, turns to glass
@@ -629,12 +717,13 @@ local function swapBody(bot: Rival, body: Model)
 	end
 	bot.shownBody.Parent = nil
 	bot.shownBody = body
+	body:SetAttribute("Mood", bot.feeling)
 	body:PivotTo(bot.root.CFrame)
 	body.Parent = bodiesFolder
 	fade(body, bot.hidden and 0.85 or 0)
 end
-local function lookAfter(bot: Rival, eye: Vector3, now: number)
-	local away = (eye - bot.root.Position).Magnitude
+local function lookAfter(bot: Rival, now: number)
+	local away = bot.away
 	local detailed = bot.shownBody ~= bot.light
 	if fancy and away < (detailed and FULL_OUT or FULL_IN) then
 		-- one new rig at a time: each is a hundred parts
@@ -649,16 +738,61 @@ local function lookAfter(bot: Rival, eye: Vector3, now: number)
 		swapBody(bot, bot.light)
 	end
 
-	local clear = math.clamp((away - TAG_FULL) / (TAG_GONE - TAG_FULL), 0, 1)
+	local clear = 1
+	if bot.plate then
+		clear = math.clamp((away - TAG_FULL) / (TAG_GONE - TAG_FULL), 0, 1)
+	end
 	if bot.hidden then
 		clear = math.max(clear, 0.7)
 	end
+	clear = math.clamp(clear, bot.tagClear - 0.25, bot.tagClear + 0.25) -- fades, never blinks
 	if math.abs(clear - bot.tagClear) > 0.03 or (clear ~= bot.tagClear and (clear == 0 or clear == 1)) then
 		bot.tagClear = clear
 		bot.tag.Enabled = clear < 1
 		for _, f in bot.fading do
 			f.item[f.prop] = f.base + (1 - f.base) * clear
 		end
+	end
+end
+
+-- Only the nearest few on screen get a name plate, and where two would overlap the further
+-- one moves up out of the way.
+local order: { Rival } = {} -- the same table every time
+local function nearerFirst(a: Rival, b: Rival): boolean
+	return a.rank < b.rank
+end
+local function sharePlates(cam: Camera)
+	local view = cam.ViewportSize
+	local most = view.X < 900 and 2 or 3
+	table.clear(order)
+	for _, bot in bots do
+		local at, onScreen = cam:WorldToViewportPoint(bot.root.Position + Vector3.new(0, 11.5, 0))
+		bot.screenX, bot.screenY = at.X, at.Y
+		-- whoever has one keeps it unless somebody is clearly nearer
+		bot.rank = bot.away * (bot.plate and 0.85 or 1)
+		if onScreen and bot.away < TAG_GONE then
+			table.insert(order, bot)
+		else
+			bot.plate = false
+		end
+	end
+	table.sort(order, nearerFirst)
+	for i, bot in order do
+		bot.plate = i <= most
+		if not bot.plate then
+			continue
+		end
+		local y = bot.screenY
+		for _ = 1, i - 1 do -- moving clear of one can run into another
+			for j = 1, i - 1 do
+				local other = order[j]
+				if math.abs(other.screenX - bot.screenX) < TAG_W + 6 and math.abs(other.screenY - y) < PLATE_H then
+					y = other.screenY - PLATE_H
+				end
+			end
+		end
+		bot.lift = (bot.screenY - y) / TAG_H
+		bot.screenY = y
 	end
 end
 
@@ -679,7 +813,14 @@ RunService.RenderStepped:Connect(function(dt)
 	local care = now >= nextCare
 	if care then
 		nextCare = now + 0.1
+		for _, bot in bots do
+			bot.away = (eye - bot.root.Position).Magnitude
+		end
+		if cam then
+			sharePlates(cam)
+		end
 	end
+	local slide = 1 - math.exp(-9 * dt)
 	frame += 1
 	for i, bot in bots do
 		local stalled = has(bot, STALLED)
@@ -696,8 +837,17 @@ RunService.RenderStepped:Connect(function(dt)
 			bot.hidden = hide
 			fade(bot.shownBody, hide and 0.85 or 0)
 		end
+		if bot.plate and math.abs(bot.lift - bot.lifted) > 0.004 then
+			bot.lifted += (bot.lift - bot.lifted) * slide
+			bot.tag.SizeOffset = Vector2.new(0, bot.lifted)
+		end
 		if care then
-			lookAfter(bot, eye, now)
+			if bot.home == 0 and line and bot.shown > 0 and bot.target >= line.total - PAD_HALF then
+				homeCount += 1
+				bot.home = homeCount
+			end
+			show(bot, moodNow(bot, now))
+			lookAfter(bot, now)
 		end
 	end
 	if care and racing and mine and line then

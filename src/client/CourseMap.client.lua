@@ -171,11 +171,27 @@ local function curve(a: Vector2, b: Vector2, c: Vector2, d: Vector2, t: number):
 end
 
 type Node = { button: TextButton, tag: Frame, stars: TextLabel, here: Frame, beaten: Frame, medals: { Frame }, ring: UIStroke, weekly: Frame }
-type Veil = { frame: Frame, need: TextLabel }
+-- down: the sheet is over the land; seen: drawn at least once
+type Veil = { frame: Frame, need: TextLabel, down: boolean, seen: boolean }
 local nodes: { [string]: Node } = {}
 local veils: { Veil } = {}
+-- which lands were shut when the save arrived, so one that opened since can be unveiled
+local closedAtStart: { [number]: boolean } = {}
+task.spawn(function()
+	while player:GetAttribute("CardsJson") == nil do
+		task.wait(0.5)
+	end
+	for w, world in Tracks.WORLDS do
+		closedAtStart[w] = ((player:GetAttribute("TotalStars") :: number?) or 0) < world.stars
+	end
+end)
 local chosen: string = Tracks.DEFAULT
+local inPlay = false
+Bus.on("playMode", function(on: boolean)
+	inPlay = on
+end)
 local refresh: () -> ()
+local turnTicket: () -> ()
 
 local function build()
 	for w, world in Tracks.WORLDS do
@@ -211,7 +227,14 @@ local function build()
 		K.icon(disc, "lock", 48, UDim2.fromOffset(22, 20), K.BRASS)
 		local need = K.text(veil, "", 29, { Position = UDim2.fromOffset(0, 236), Size = UDim2.new(1, 0, 0, 38), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center })
 		K.text(veil, "to open this world", 21, { Position = UDim2.fromOffset(0, 270), Size = UDim2.new(1, 0, 0, 28), TextXAlignment = Enum.TextXAlignment.Center })
-		veils[w] = { frame = veil, need = need }
+		veil.Active = true
+		veil.InputBegan:Connect(function(input)
+			if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+				K.shake(disc) -- "locked", said twice
+				K.shake(need)
+			end
+		end)
+		veils[w] = { frame = veil, need = need, down = closedAtStart[w] == true, seen = false }
 	end
 
 	for w, world in Tracks.WORLDS do
@@ -226,6 +249,7 @@ local function build()
 		local b = K.new("TextButton", { Name = t.id, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(at.X, at.Y), Size = UDim2.fromOffset(76, 76), BackgroundColor3 = color, Text = tostring(i), TextSize = 34, FontFace = K.DISPLAY, TextColor3 = K.CREAM, ZIndex = 5 }, map) :: TextButton
 		K.corner(b, 38)
 		K.dress(b, 38)
+		K.new("UIScale", {}, b) -- to pop with
 		local ring = K.new("UIStroke", { Color = K.CREAM, Thickness = 4, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, b) :: UIStroke
 		-- the rival's colours, ticked once they are beaten
 		local face = K.shape(b, 68, 62, 28, 28, rival.color, 14)
@@ -257,6 +281,8 @@ local function build()
 			if chosen ~= t.id then
 				chosen = t.id
 				refresh()
+				K.pop(b)
+				turnTicket()
 			end
 		end
 		b.SelectionGained:Connect(choose)
@@ -271,6 +297,12 @@ end
 -- ============ the ticket ============
 local ticket = K.ticket(panel, UDim2.fromOffset(W, 152), UDim2.fromOffset(0, H - 152), shade.BackgroundColor3)
 local band = K.frame(ticket, UDim2.new(0, 104, 1, -16), UDim2.fromOffset(18, 8), K.TEAL, 6)
+K.new("UIScale", {}, band)
+turnTicket = function() -- the ticket is swapped for the next one
+	ticket.Position = UDim2.fromOffset(0, H - 152 + 22)
+	K.spring(ticket, 0.26, { Position = UDim2.fromOffset(0, H - 152) })
+	K.pop(band)
+end
 local bandNumber = K.text(band, "", 58, { Size = UDim2.new(1, 0, 1, -4), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center })
 local tName = K.text(ticket, "", 36, { Position = UDim2.fromOffset(142, 8), Size = UDim2.fromOffset(410, 44), FontFace = K.DISPLAY, TextColor3 = K.INK })
 local tWorld = K.text(ticket, "", 21, { Position = UDim2.fromOffset(142, 52), Size = UDim2.fromOffset(410, 28), TextColor3 = K.PAPER_INK, TextTruncate = Enum.TextTruncate.AtEnd })
@@ -292,11 +324,18 @@ local tBest, tMedal = fact(762, 216, "Best Grand Race")
 K.dashes(ticket, 988, 6, 140, true, rgb(196, 176, 140))
 local go = K.button(ticket, "RACE", UDim2.fromOffset(212, 84), UDim2.fromOffset(1006, 14), K.CORAL, function()
 	local id = chosen
-	selectTrackRemote:FireServer(id)
 	close()
-	task.delay(0.3, function()
-		enterPlayRemote:FireServer() -- no-op if already at the start line
-	end)
+	if inPlay and id == Course.idOf(player) then
+		return -- already on its start line
+	end
+	-- a course nobody has loaded takes the server a moment to build
+	Bus.fire("travel", "course", id, player:GetAttribute("InGroupRace") and 1.2 or 3)
+	if inPlay then
+		task.wait(0.26) -- behind the shutters
+	end
+	selectTrackRemote:FireServer(id)
+	task.wait(0.3)
+	enterPlayRemote:FireServer() -- no-op if already at the start line
 end)
 go.Name = "Go"
 go.TextSize = 42
@@ -341,7 +380,22 @@ refresh = function()
 
 	for w, world in Tracks.WORLDS do
 		local veil = veils[w]
-		veil.frame.Visible = not isOpen(w)
+		local open = isOpen(w)
+		if open and veil.frame.Visible and veil.down then -- opened since you last looked
+			veil.down = false
+			K.burst(map, UDim2.fromOffset((w - 0.5) * LAND_W, 176), 26)
+			K.leave(veil.frame, 0.7, { Position = UDim2.fromOffset((w - 1) * LAND_W, -MAP_H - 10) })
+			task.delay(0.75, function()
+				veil.frame.Visible = veil.down
+			end)
+		elseif not open then
+			veil.down = true
+			veil.frame.Visible = true
+			veil.frame.Position = UDim2.fromOffset((w - 1) * LAND_W, 0)
+		elseif not veil.seen then
+			veil.frame.Visible = false
+		end
+		veil.seen = true
 		local need = world.stars - total
 		veil.need.Text = ("%d more %s"):format(need, need == 1 and "star" or "stars")
 	end

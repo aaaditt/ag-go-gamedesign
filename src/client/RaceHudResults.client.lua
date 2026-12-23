@@ -1,20 +1,25 @@
 --!strict
--- After the line: your result, told in stages (place, stars, coins, rank, news) on the
--- right; podium, finish order and best times on the left. The buttons work from the first
--- moment, and pressing one drops whatever was still being told.
+-- After the line: your result, told in beats (place, stars, coins, rank, news) on the
+-- right, and then the finish order and best times on the left. Until then the left of the
+-- screen belongs to the scene behind. The buttons work from the first moment; a tap
+-- anywhere else skips to the end.
 
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Bus = require(Shared:WaitForChild("ClientBus"))
 local Challenges = require(Shared:WaitForChild("Challenges"))
 local Course = require(Shared:WaitForChild("Course"))
+local Director = require(Shared:WaitForChild("Director"))
 local Gadgets = require(Shared:WaitForChild("Gadgets"))
 local Goals = require(Shared:WaitForChild("Goals"))
 local HudKit = require(Shared:WaitForChild("HudKit"))
 local K = require(Shared:WaitForChild("UIKit"))
+local Quality = require(Shared:WaitForChild("Quality"))
 local Rivals = require(Shared:WaitForChild("Rivals"))
 local Tracks = require(Shared:WaitForChild("Tracks"))
 
@@ -22,16 +27,18 @@ local player = Players.LocalPlayer
 
 local challenge: { [string]: any }? = nil
 local token = 0 -- changes whenever the card closes or a new result opens
+local open = false -- a result is on screen
 local finishedAt = 0
 local bestBefore: number? = nil -- as things stood when this race began
 local rankBefore = 0
 
 -- ============ the card ============
 local gui = K.screen("Results", 15)
-local card = K.frame(gui, UDim2.fromOffset(540, 468), UDim2.new(1, -30, 0.5, 8), K.INK, 20)
+local CARD_AT = UDim2.new(1, -30, 0.5, 8)
+local card = K.frame(gui, UDim2.fromOffset(540, 468), CARD_AT, K.INK, 20)
 card.AnchorPoint = Vector2.new(1, 0.5)
-card.Visible = false
 HudKit.fit(card, 280)
+local cardGlide = HudKit.glide(card, UDim2.fromScale(0.75, 0))
 local band = K.frame(card, UDim2.new(1, 0, 0, 94), UDim2.new(), K.TEAL, 20)
 local title = K.text(band, "", 48, { AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.new(1, -40, 0, 58), Position = UDim2.new(0.5, 0, 0, 35), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center })
 local titleScale = HudKit.scaler(title)
@@ -67,6 +74,7 @@ local medalWord = K.text(medal, "", 15, { Size = UDim2.new(1, 0, 0, 18), Positio
 
 local timeLabel = K.text(card, "", 24, { Size = UDim2.fromOffset(230, 32), Position = UDim2.fromOffset(24, 162), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center })
 local coinIcon = K.icon(card, "coin", 26, UDim2.fromOffset(299, 165))
+local coinScale = HudKit.scaler(coinIcon)
 local double = K.text(card, "x2", 18, { Size = UDim2.fromOffset(36, 26), Position = UDim2.fromOffset(257, 165), BackgroundTransparency = 0, BackgroundColor3 = K.CORAL, FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center, Visible = false })
 K.corner(double, 6)
 local doubleScale = HudKit.scaler(double)
@@ -89,8 +97,8 @@ local partFill = K.frame(partTrack, UDim2.fromScale(0, 1), UDim2.new(), K.BRASS,
 local board = K.frame(gui, UDim2.fromOffset(290, 468), UDim2.new(0, 24, 0.5, 8), K.INK, 16)
 board.AnchorPoint = Vector2.new(0, 0.5)
 board.BackgroundTransparency = 0.05
-board.Visible = false
 HudKit.fit(board, 440)
+local boardGlide = HudKit.glide(board, UDim2.fromScale(-0.6, 0))
 local boardRows = K.frame(board, UDim2.new(1, -28, 1, -16), UDim2.fromOffset(14, 8))
 K.list(boardRows, 1)
 
@@ -101,53 +109,32 @@ local function boardRow(n: number, left: string, right: string, color: Color3, h
 	K.text(row, right, 16, { Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Right, TextColor3 = color })
 end
 
--- the first three, on blocks that rise from the ground: second, first, third
-local PODIUM = {
-	{ x = 1, height = 66, color = K.BRASS },
-	{ x = 0, height = 48, color = Color3.fromRGB(176, 188, 204) },
-	{ x = 2, height = 34, color = Color3.fromRGB(198, 124, 78) },
-}
-local function podium(names: { string })
-	local stage = K.frame(boardRows, UDim2.new(1, 0, 0, 104), UDim2.new())
-	stage.LayoutOrder = 1
-	for i, spot in PODIUM do
-		local name = names[i]
-		local x = spot.x * 88
-		local block = K.frame(stage, UDim2.fromOffset(84, 0), UDim2.new(0, x, 1, 0), spot.color, 6)
-		block.AnchorPoint = Vector2.new(0, 1)
-		K.text(block, tostring(i), 28, { Size = UDim2.new(1, 0, 0, 34), FontFace = K.DISPLAY, TextColor3 = K.INK, TextXAlignment = Enum.TextXAlignment.Center })
-		K.text(stage, name, 14, {
-			AnchorPoint = Vector2.new(0, 1),
-			Position = UDim2.new(0, x, 1, -spot.height - 2),
-			Size = UDim2.fromOffset(84, 34),
-			FontFace = K.BODY_BOLD,
-			TextWrapped = true,
-			TextTruncate = Enum.TextTruncate.AtEnd,
-			TextXAlignment = Enum.TextXAlignment.Center,
-			TextYAlignment = Enum.TextYAlignment.Bottom,
-			TextColor3 = name == player.DisplayName and K.GOOD or K.CREAM,
-		})
-		K.tween(block, 0.25 + 0.15 * (4 - i), { Size = UDim2.fromOffset(84, spot.height) })
+-- the board is only as tall as its news, so the scene behind stays in view
+local function fitBoard()
+	local tall, rows = 0, 0
+	for _, row in boardRows:GetChildren() do
+		if row:IsA("Frame") then
+			tall += row.Size.Y.Offset
+			rows += 1
+		end
 	end
+	K.tween(board, HudKit.T.settle, { Size = UDim2.fromOffset(290, math.min(tall + rows + 18, 468)) })
 end
 
-local function showBoard(order: { string }?, id: string, best: number?)
+-- Fetched while the result is still being told; the board itself comes out afterwards.
+local function fillBoard(order: { string }?, id: string, best: number?)
 	local mine = token
 	K.clear(boardRows)
 	if order and #order > 1 then
 		boardRow(0, "FINISH ORDER", "", K.BRASS, true)
-		local from = 1
-		if #order >= 3 then
-			podium(order)
-			from = 4
-		end
-		for i = from, #order do
-			boardRow(i, ("%d  %s"):format(i, order[i]), "", order[i] == player.DisplayName and K.GOOD or K.CREAM)
+		for i, name in order do
+			local color = i <= 3 and HudKit.MEDALS[4 - i] or K.CREAM
+			boardRow(i, ("%d  %s"):format(i, name), name == player.DisplayName and "you" or "", name == player.DisplayName and K.GOOD or color)
 		end
 	end
 	boardRow(20, "BEST TIMES", "", K.BRASS, true)
 	boardRow(21, "You", best and ("%.2f s"):format(best) or "none yet", K.GOOD)
-	board.Visible = true
+	fitBoard()
 	local ask = ReplicatedStorage.Remotes:FindFirstChild("GetLeaderboard")
 	if ask and ask:IsA("RemoteFunction") then
 		local ok, top = pcall(ask.InvokeServer, ask, id)
@@ -155,6 +142,7 @@ local function showBoard(order: { string }?, id: string, best: number?)
 			for i = 1, math.min(#top, 5) do
 				boardRow(21 + i, ("%d  %s"):format(top[i].rank, top[i].name), ("%.2f s"):format(top[i].ms / 1000), K.CREAM)
 			end
+			fitBoard()
 		end
 	end
 end
@@ -162,7 +150,12 @@ end
 -- ============ buttons ============
 local function hide()
 	token += 1
-	card.Visible, board.Visible = false, false
+	cardGlide.show(false)
+	boardGlide.show(false)
+	if open then
+		open = false
+		Bus.fire("resultsTold")
+	end
 	local selected = GuiService.SelectedObject
 	if selected and selected:IsDescendantOf(card) then
 		GuiService.SelectedObject = nil
@@ -179,12 +172,15 @@ local nextButton = K.button(card, "", UDim2.new(1, -48, 0, 58), UDim2.fromOffset
 		if def.trackId ~= Course.idOf(player) then
 			local select = ReplicatedStorage.Remotes:FindFirstChild("SelectTrack")
 			if select and select:IsA("RemoteEvent") then
+				Bus.fire("travel", "course", def.trackId, 3)
+				task.wait(0.26) -- behind the shutters
 				select:FireServer(def.trackId)
 			end
 		end
 	end
 end)
 nextButton.TextSize = 25
+HudKit.squash(nextButton)
 nextButton.TextTruncate = Enum.TextTruncate.AtEnd
 local function drawNext()
 	nextDef = challenge and Goals.nextEvent(player, challenge.id)
@@ -212,6 +208,7 @@ local function resultButton(text: string, x: number, event: string?): TextButton
 		end
 	end)
 	b.TextSize = 20
+	HudKit.squash(b)
 	return b
 end
 local again = resultButton("RACE AGAIN", 24)
@@ -277,6 +274,36 @@ local function drawRank()
 	end
 end
 
+-- waits, then says whether this result is still the one on screen; a tap ends every wait
+local hurry = false
+local function still(mine: number, seconds: number): boolean
+	local till = os.clock() + seconds
+	while token == mine and not hurry and os.clock() < till do
+		task.wait()
+	end
+	return token == mine
+end
+
+-- something heavy comes down on the card: it falls, the card gives, scraps fly
+local FALL = 0.13
+local function slam(mine: number, scale: UIScale, at: UDim2?): boolean
+	if hurry then
+		HudKit.punch(scale, 1.12) -- also ends a fall that was cut short
+		return token == mine
+	end
+	scale.Scale = 2.8
+	HudKit.ease(scale, FALL, Enum.EasingStyle.Quad, Enum.EasingDirection.In, { Scale = 0.86 })
+	if not still(mine, FALL) then
+		return false
+	end
+	HudKit.punch(scale, 0.86)
+	TweenService:Create(card, TweenInfo.new(0.06, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, 0, true), { Position = CARD_AT + UDim2.fromOffset(0, 7) }):Play()
+	if at and Quality.fancy() then
+		K.burst(card, at, 7)
+	end
+	return true
+end
+
 Bus.on("challenge", function(def)
 	challenge = def
 end)
@@ -295,6 +322,7 @@ Bus.on("finished", function(t: number, place: number?, good: boolean, success: b
 	band.BackgroundColor3 = good and K.TEAL or K.INK3
 	for _, star in stars do
 		star.label.TextColor3 = K.INK2
+		star.scale.Scale = 1
 	end
 	stamp.Visible = false
 	timeLabel.Text = ("Time  %.2f s"):format(t)
@@ -303,11 +331,18 @@ Bus.on("finished", function(t: number, place: number?, good: boolean, success: b
 	drawRank()
 	rankFill.Size = UDim2.fromScale(rankBefore, 1)
 	drawNext()
-	card.Visible = true
-	HudKit.punch(titleScale, 1.7, 0.35)
+	open, hurry = true, false
+	cardGlide.show(true)
 	K.select(nextButton.Visible and nextButton or again)
 	if good then
 		confetti()
+	end
+	-- the place comes down once the card is there to take it
+	local mine = token
+	title.TextTransparency = 1
+	if still(mine, HudKit.T.enter) then
+		title.TextTransparency = 0
+		slam(mine, titleScale, good and band.Position + UDim2.new(0.5, 0, 0, 35) or nil)
 	end
 end)
 
@@ -331,10 +366,36 @@ local function newsOf(data: any): { string }
 	return news
 end
 
--- waits, then says whether this result is still the one on screen
-local function still(mine: number, seconds: number): boolean
-	task.wait(seconds)
-	return token == mine
+-- coins leave the stars and drop into the counter, which counts each one in
+local COINS = 8
+local FLIGHT = 0.34
+local function payOut(mine: number, coins: number): boolean
+	coinIcon.Visible = true
+	HudKit.punch(coinScale, 0.3)
+	coinLabel.Text = "+0"
+	if coins <= 0 then
+		return true
+	end
+	local landed = 0
+	for i = 1, COINS do
+		if hurry or token ~= mine then
+			break
+		end
+		local coin = K.icon(card, "coin", 24, UDim2.new(0.5, math.random(-80, 60), 0, math.random(100, 128)))
+		coin.ZIndex = 20
+		HudKit.ease(coin, FLIGHT, Enum.EasingStyle.Back, Enum.EasingDirection.In, { Position = coinIcon.Position })
+		task.delay(FLIGHT, function()
+			coin:Destroy()
+			if token == mine and not hurry then
+				landed += 1
+				coinLabel.Text = "+" .. K.comma(coins * landed / COINS)
+				HudKit.punch(coinScale, 1.25, HudKit.T.quick)
+				Bus.fire("coinLand", landed)
+			end
+		end)
+		still(mine, 0.055)
+	end
+	return still(mine, FLIGHT + 0.05)
 end
 
 local function tell(data: any)
@@ -356,16 +417,20 @@ local function tell(data: any)
 	end
 	timeLabel.Text = ("Time  %.2f s"):format(data.time)
 	drawNext()
-	task.spawn(showBoard, order, data.id, data.best)
+	task.spawn(fillBoard, order, data.id, data.best)
 
 	-- let the place land first
-	if not still(mine, math.max(0.45 - (os.clock() - finishedAt), 0)) then
+	if not still(mine, math.max(0.95 - (os.clock() - finishedAt), 0)) then
 		return
 	end
 	for i = 1, math.min(data.stars or 0, 3) do
-		stars[i].label.TextColor3 = K.BRASS
-		HudKit.punch(stars[i].scale, 1.9)
-		Bus.fire("star")
+		local star = stars[i]
+		star.label.TextColor3 = K.BRASS
+		star.label.TextTransparency = 0
+		if not slam(mine, star.scale, star.label.Position) then
+			return
+		end
+		Bus.fire("star", i)
 		if not still(mine, 0.24) then
 			return
 		end
@@ -374,8 +439,7 @@ local function tell(data: any)
 	if data.success and bestBefore and data.time < bestBefore - 0.005 and data.best == data.time then
 		stampBy.Text = ("%.2f s faster"):format(bestBefore - data.time)
 		stamp.Visible = true
-		HudKit.punch(stampScale, 2.6, 0.22)
-		if not still(mine, 0.25) then
+		if not slam(mine, stampScale) or not still(mine, 0.25) then
 			return
 		end
 	end
@@ -384,7 +448,9 @@ local function tell(data: any)
 		medalWord.Text = Challenges.MEDAL_NAMES[data.medal]:upper() .. " MEDAL"
 		medalDisc.BackgroundColor3 = HudKit.MEDALS[data.medal]
 		medal.Visible = true
-		HudKit.punch(medalScale, 2.2, 0.24)
+		if not slam(mine, medalScale, medal.Position) then
+			return
+		end
 		Bus.fire("star")
 		if not still(mine, 0.25) then
 			return
@@ -392,12 +458,8 @@ local function tell(data: any)
 	end
 
 	local coins = data.coins or 0
-	coinIcon.Visible = true
-	for step = 1, 14 do
-		coinLabel.Text = "+" .. K.comma(coins * step / 14)
-		if not still(mine, 0.035) then
-			return
-		end
+	if not payOut(mine, coins) then
+		return
 	end
 	if data.weekly then -- the course of the week: already counted in `coins`
 		double.Visible = true
@@ -408,8 +470,8 @@ local function tell(data: any)
 	if type(data.xp) == "number" and player:GetAttribute("Rank") then
 		xpLabel.Text = ("+%d XP"):format(data.xp)
 		if data.rankUp then
-			K.tween(rankFill, 0.35, { Size = UDim2.fromScale(1, 1) })
-			if not still(mine, 0.4) then
+			K.tween(rankFill, HudKit.T.settle, { Size = UDim2.fromScale(1, 1) })
+			if not still(mine, HudKit.T.settle) then
 				return
 			end
 			drawRank()
@@ -417,26 +479,48 @@ local function tell(data: any)
 			rankLabel.TextColor3 = K.BRASS
 			HudKit.punch(rankScale, 1.3)
 			Bus.fire("star")
-			rankFill.Size = UDim2.fromScale(0, 1)
+			-- a zero-length tween, or the one above would go on filling it
+			K.tween(rankFill, 0, { Size = UDim2.fromScale(0, 1) })
+			task.wait()
 		else
 			drawRank()
 		end
-		K.tween(rankFill, 0.4, { Size = UDim2.fromScale(rankShare(), 1) })
+		K.tween(rankFill, HudKit.T.settle, { Size = UDim2.fromScale(rankShare(), 1) })
 		if not still(mine, 0.3) then
 			return
 		end
 	end
 
 	newsLabel.Text = table.concat(newsOf(data), " ")
+	newsLabel.TextTransparency = 1
+	K.tween(newsLabel, HudKit.T.enter, { TextTransparency = 0 })
+	if token == mine then
+		boardGlide.show(true)
+		Bus.fire("resultsTold")
+	end
 end
+
+-- a tap anywhere but on a button shows the rest at once
+UserInputService.InputBegan:Connect(function(input, processed)
+	if not open or processed or os.clock() - finishedAt < 0.5 then
+		return -- the first half second still belongs to the thumbs that were driving
+	end
+	local kind, key = input.UserInputType, input.KeyCode
+	if kind == Enum.UserInputType.Touch or kind == Enum.UserInputType.MouseButton1 or key == Enum.KeyCode.Return or key == Enum.KeyCode.Space then
+		hurry = true
+	end
+end)
 
 local rewardRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("RewardFx") :: RemoteEvent
 rewardRemote.OnClientEvent:Connect(function(data)
 	if data.finish then
-		if card.Visible then -- not if they have already gone again
+		if open then -- not if they have already gone again
 			tell(data)
 		end
 	else
-		Bus.fire("toast", data.daily and ("Day %d: +%d coins"):format(data.daily, data.coins) or ("+%d coins"):format(data.coins or 0))
+		local text = data.daily and ("Day %d: +%d coins"):format(data.daily, data.coins) or ("+%d coins"):format(data.coins or 0)
+		if not Director.toast(text) then
+			Bus.fire("toast", text)
+		end
 	end
 end)

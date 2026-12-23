@@ -12,6 +12,7 @@ local RaceLine = require(Shared:WaitForChild("RaceLine"))
 local SplineUtil = require(Shared:WaitForChild("SplineUtil"))
 local TrackGen = require(script.Parent:WaitForChild("TrackGen"))
 local SceneryGen = require(script.Parent:WaitForChild("SceneryGen"))
+local LodChunks = require(script.Parent:WaitForChild("LodChunks"))
 
 -- Courses reach about 3000 studs from their start and scenery another 650; the fog
 -- ends at 3400, so a neighbour is never visible.
@@ -123,7 +124,10 @@ function Courses.sweep(inUse: { [string]: boolean })
 			entry.lastUsed = now
 		elseif now - entry.lastUsed > UNLOAD_AFTER then
 			loaded[id] = nil
-			entry.track:Destroy()
+			-- it goes piece by piece, so it must not be found under its name any more: somebody
+			-- may pick the same course again meanwhile and get a new one
+			entry.track.Name = id .. "_leaving"
+			task.spawn(LodChunks.remove, entry.track)
 			SceneryGen.Remove(id)
 		end
 	end

@@ -336,9 +336,7 @@ local engines: { [string]: Builder } = {
 		k.add(v(0.4, 3.2, 3.2), at(0, 2.9, 6.5) * ALONG_Z, k.trim, M.Metal, CYL)
 		local hot, hotM = k.hot(GLOW, M.Neon)
 		k.add(v(0.3, 2, 2), at(0, 2.9, 6.7) * ALONG_Z, hot, hotM, CYL)
-		for _, s in { -1, 1 } do
-			k.fine(v(0.5, 1.4, 3), at(s * 1, 1.4, 4.4), INK, M.Metal) -- cradle
-		end
+		k.fine(v(2.4, 1.4, 3), at(0, 1.4, 4.4), INK, M.Metal) -- cradle
 		k.puff(v(0, 2.9, 7), "steam")
 	end,
 	coil = function(k, c)
@@ -381,7 +379,9 @@ local function buildWheels(k: Kit, id: string, c: Color3, layout: Layout)
 		local r = spec.r * (front and layout.frontScale or layout.rearScale)
 		local half = front and layout.halfFront or layout.halfRear
 		local z = front and layout.front or layout.rear
-		k.add(v(half * 2 + 0.8, 0.5, 0.5), at(0, -3.5 + r, z), INK, M.Metal, CYL)
+		if front or half > 3 or not k.lite then -- from afar only the wide ones are missed
+			k.add(v(half * 2 + 0.8, 0.5, 0.5), at(0, -3.5 + r, z), INK, M.Metal, CYL)
+		end
 		for _, s in { -1, 1 } do
 			local pivot = at(s * (half + w / 2), -3.5 + r, z)
 			if id == "casters" then -- the fork stays still while the wheel turns
@@ -392,6 +392,10 @@ local function buildWheels(k: Kit, id: string, c: Color3, layout: Layout)
 				hub.Shape = CYL -- the hub cap is the piece everything turns on
 				hub.Size = v(w + 0.5, r * 0.45, r * 0.45)
 				hub.Color, hub.Material = k.trim, M.Metal
+				if id == "casters" then -- a cross bar for a cap, to see it turn by
+					hub.Shape = Enum.PartType.Block
+					hub.Size = v(w + 0.5, r * 1.1, r * 0.34)
+				end
 				if id == "spools" then
 					k.add(v(w * 0.7, r * 1.4, r * 1.4), CFrame.new(), Color3.fromRGB(196, 160, 104), M.Fabric, CYL) -- rope
 					if k.lite then
@@ -401,32 +405,27 @@ local function buildWheels(k: Kit, id: string, c: Color3, layout: Layout)
 					for _, e in { -1, 1 } do
 						k.add(v(0.32, r * 2, r * 2), at(e * w * 0.45, 0, 0), c, M.Wood, CYL)
 					end
-					for i = 0, 1 do
-						k.add(v(w * 0.9 + 0.45, r * 1.7, 0.42), rot(i * 90, 0, 0), i == 0 and rim or CREAM, i == 0 and rimM or M.Wood)
-					end
+					k.add(v(w * 0.9 + 0.45, r * 1.7, 0.5), CFrame.new(), k.level >= 5 and rim or CREAM, k.level >= 5 and rimM or M.Wood)
 				elseif id == "tractor" then
 					k.add(v(w, r * 1.84, r * 1.84), CFrame.new(), INK, M.Rubber, CYL)
-					for i = 0, 2 do
-						k.fine(v(w + 0.1, r * 1.98, 0.7), rot(i * 60, 0, 0), INK, M.Rubber)
+					for i = 0, 1 do
+						k.fine(v(w + 0.1, r * 1.98, 0.8), rot(i * 90, 0, 0), INK, M.Rubber)
 					end
 					k.add(v(w + 0.2, r * 1.1, r * 1.1), CFrame.new(), rim, rimM, CYL)
 				elseif id == "wire" then
 					k.add(v(w, r * 2, r * 2), CFrame.new(), INK, M.Rubber, CYL)
 					k.add(v(w + 0.1, r * 1.62, r * 1.62), CFrame.new(), CREAM, M.SmoothPlastic, CYL)
-					for i = 0, 2 do
-						k.fine(v(w + 0.25, r * 1.62, 0.18), rot(i * 60, 0, 0), rim, rimM)
+					for i = 0, 1 do
+						k.fine(v(w + 0.25, r * 1.62, 0.22), rot(i * 90, 0, 0), rim, rimM)
 					end
 				elseif id == "casters" then
 					k.add(v(w, r * 2, r * 2), CFrame.new(), INK, M.Rubber, CYL)
 					k.add(v(w + 0.08, r * 1.4, r * 1.4), CFrame.new(), rim, rimM, CYL)
-					k.fine(v(w + 0.16, r * 1.3, 0.4), CFrame.new(), INK, M.Metal)
 				else
 					k.add(v(w, r * 2, r * 2), CFrame.new(), INK, M.Rubber, CYL)
 					k.fine(v(w + 0.05, r * 1.62, r * 1.62), CFrame.new(), CREAM, M.SmoothPlastic, CYL) -- whitewall
 					k.add(v(w + 0.1, r * 1.35, r * 1.35), CFrame.new(), rim, rimM, CYL)
-					for i = 0, 1 do
-						k.fine(v(w + 0.18, r * 1.2, 0.35), rot(i * 90, 0, 0), INK, M.Metal)
-					end
+					k.fine(v(w + 0.18, r * 1.2, 0.42), CFrame.new(), INK, M.Metal)
 				end
 			end, r, front)
 		end
@@ -604,15 +603,23 @@ function KartModel.seat(loadout: { [string]: string }): Vector3
 	return LAYOUT[KartParts.sanitize(loadout).frame].seat
 end
 
-local function cockpit(k: Kit)
+-- `taken`: somebody made of parts sits here and hides most of it, so those pieces are saved
+local function cockpit(k: Kit, taken: boolean)
+	if taken and k.lite then
+		return
+	end
 	k.add(v(2.8, 2.6, 0.6), at(0, 1.4, 1.4) * rot(8, 0, 0), LEATHER, M.Leather)
-	k.fine(v(2.7, 0.5, 2.5), at(0, 0.1, 0.1), LEATHER, M.Leather)
+	if not taken then
+		k.fine(v(2.7, 0.5, 2.5), at(0, 0.1, 0.1), LEATHER, M.Leather)
+	end
 	local tilt = rot(-35, 0, 0)
 	k.mover("helm", at(0, 1.3, -1.8) * tilt * ALONG_Z, function(wheel)
 		wheel.Shape = CYL
 		wheel.Size = v(0.3, 1.9, 1.9)
 		wheel.Color, wheel.Material = WOOD, M.Wood
-		k.fine(v(0.4, 1.5, 0.35), at(0, 0, 0), k.trim, M.Metal)
+		if not taken then
+			k.fine(v(0.4, 1.5, 0.35), at(0, 0, 0), k.trim, M.Metal)
+		end
 	end)
 end
 
@@ -680,7 +687,7 @@ function KartModel.Build(model: Model, root: BasePart, look: Look, welded: boole
 		end)
 
 		fit("frame", layout.seat, function()
-			cockpit(k)
+			cockpit(k, look.driver == true)
 			if look.driver then
 				DriverModel.build(k, rival and rival.look or DriverModel.random(seed, look.paint))
 			end

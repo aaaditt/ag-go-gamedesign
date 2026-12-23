@@ -13,6 +13,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local KartModel = require(Shared:WaitForChild("KartModel"))
 local Rivals = require(Shared:WaitForChild("Rivals"))
 local LobbyGen = require(script.Parent:WaitForChild("LobbyGen"))
+local LodChunks = require(script.Parent:WaitForChild("LodChunks"))
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
 local lobby = workspace:WaitForChild("Lobby")
 
@@ -41,6 +42,11 @@ local function rigModel(name: string, player: Player, card: any, at: CFrame, win
 	root.Parent = model
 	model.PrimaryPart = root
 	KartModel.Build(model, root, { loadout = card.loadout, paint = Rivals.paintColor(card.paint), driver = winner, detail = winner, levels = levels, who = player.Name }, false)
+	for _, p in model:GetDescendants() do
+		if p:IsA("BasePart") then
+			LodChunks.trimShadow(p, 2.6) -- eight rigs of a hundred parts each: only their bodies cast
+		end
+	end
 	return model
 end
 

@@ -8,7 +8,11 @@ local SocialService = game:GetService("SocialService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Bus = require(Shared:WaitForChild("ClientBus"))
+local Director = require(Shared:WaitForChild("Director"))
+local Gadgets = require(Shared:WaitForChild("Gadgets"))
+local KartParts = require(Shared:WaitForChild("KartParts"))
 local Prompts = require(Shared:WaitForChild("Prompts"))
+local Tracks = require(Shared:WaitForChild("Tracks"))
 local K = require(Shared:WaitForChild("UIKit"))
 
 local player = Players.LocalPlayer
@@ -42,10 +46,14 @@ local gui = K.screen("Dock", 3)
 local DOCK_W = 226
 local dock = K.frame(gui, UDim2.fromOffset(DOCK_W, 390), UDim2.new(0, 18, 0.5, 36))
 K.fit(dock)
+local dockAt = dock.Position
+local docked = false -- wanted on the screen
+local AWAY = UDim2.fromOffset(-DOCK_W * 1.6 - 40, 0)
 Prompts.watch(function() -- on a phone, up in the corner: the thumbstick needs the space below
 	local touch = Prompts.onTouch()
 	dock.AnchorPoint = Vector2.new(0, touch and 0 or 0.5)
-	dock.Position = touch and UDim2.fromOffset(12, 6) or UDim2.new(0, 18, 0.5, 40)
+	dockAt = touch and UDim2.fromOffset(12, 6) or UDim2.new(0, 18, 0.5, 40)
+	dock.Position = docked and dockAt or dockAt + AWAY
 end)
 K.list(dock, 8)
 
@@ -61,14 +69,105 @@ local xpTrack = K.frame(rankRow, UDim2.new(1, -66, 0, 12), UDim2.fromOffset(64, 
 local xpFill = K.frame(xpTrack, UDim2.fromScale(0, 1), UDim2.new(), K.BRASS, 6)
 
 local money = K.frame(wallet, UDim2.new(1, -28, 0, 68), UDim2.fromOffset(14, 10))
-K.icon(money, "coin", 28, UDim2.fromOffset(0, 2))
+local purse = K.icon(money, "coin", 28, UDim2.fromOffset(0, 2))
 local coins = K.text(money, "", 27, { Position = UDim2.fromOffset(38, 0), Size = UDim2.new(1, -38, 0, 32), FontFace = K.DISPLAY, TextColor3 = K.BRASS })
 local stars = K.text(money, "", 24, { Position = UDim2.fromOffset(1, 35), Size = UDim2.fromOffset(90, 30), FontFace = K.DISPLAY })
 local rating = K.text(money, "", 22, { Position = UDim2.new(1, -100, 0, 35), Size = UDim2.fromOffset(100, 30), FontFace = K.DISPLAY, TextColor3 = K.SAND, TextXAlignment = Enum.TextXAlignment.Right })
 
+-- Coins earned while nobody can see the wallet (a race, the title) wait until it is back,
+-- and then fly in.
+coins.Text = "0"
+local shownCoins: number? = nil
+local function purseAt(): Vector2
+	return purse.AbsolutePosition + purse.AbsoluteSize / 2
+end
+local function dropIn(from: Vector2, count: number)
+	K.coins(gui, from, purseAt(), count, function()
+		K.wiggle(purse)
+	end)
+end
+local function drawCoins()
+	local now = player:GetAttribute("Coins") :: number?
+	if not now or now == shownCoins or not docked or player:GetAttribute("Covered") then
+		return
+	end
+	local gain = now - (shownCoins or now)
+	shownCoins = now
+	if gain <= 0 then
+		K.count(coins, now)
+		return
+	end
+	local middle = gui.AbsolutePosition + gui.AbsoluteSize * Vector2.new(0.5, 0.6)
+	dropIn(middle, math.clamp(math.ceil(gain / 60), 3, 8))
+	task.delay(0.65, function() -- when the first one lands
+		if shownCoins == now then
+			K.count(coins, now)
+		end
+	end)
+end
+Bus.on("jobDone", function(at: Vector2)
+	dropIn(at, 5)
+end)
+
+-- ============ "something new" dots ============
+type News = { dot: Frame?, count: () -> number, seen: number? }
+local function starsNow(): number
+	return (player:GetAttribute("TotalStars") :: number?) or 0
+end
+local news: { [string]: News } = {
+	openMap = { count = function() -- worlds
+		local n = 0
+		for i in Tracks.WORLDS do
+			n += Tracks.worldUnlocked(i, starsNow()) and 1 or 0
+		end
+		return n
+	end },
+	openGadgets = { count = function()
+		local n = 0
+		for _, g in Gadgets.list do
+			n += starsNow() >= g.starsNeeded and 1 or 0
+		end
+		return n
+	end },
+	openGarage = { seen = 0, count = function() -- parts you could buy right now
+		local owned, have, n = K.json(player:GetAttribute("OwnedJson")), (player:GetAttribute("Coins") :: number?) or 0, 0
+		for _, slot in KartParts.SLOTS do
+			for _, part in KartParts.bySlot[slot] do
+				n += not owned[part.id] and part.cost <= have and 1 or 0
+			end
+		end
+		return n
+	end },
+}
+local function drawNews()
+	if player:GetAttribute("CardsJson") == nil then
+		return -- the save isn't here yet: nothing to compare with
+	end
+	for _, item in news do
+		local n = item.count()
+		item.seen = math.min(item.seen or n, n)
+		local dot = item.dot
+		if dot then
+			local fresh = n > (item.seen :: number)
+			if fresh and not dot.Visible then
+				dot.Size = UDim2.fromOffset(2, 2)
+				K.spring(dot, 0.4, { Size = UDim2.fromOffset(20, 20) })
+			end
+			dot.Visible = fresh
+		end
+	end
+end
+for event, item in news do
+	Bus.on(event, function()
+		item.seen = nil
+		drawNews()
+	end)
+end
+
 local shownRank: number? = nil
 local function drawWallet()
-	K.count(coins, (player:GetAttribute("Coins") :: number?) or 0)
+	drawCoins()
+	drawNews()
 	stars.Text = ("★ %d"):format((player:GetAttribute("TotalStars") :: number?) or 0)
 	rating.Text = ("Rig %d"):format((player:GetAttribute("Rating") :: number?) or 0)
 	local rank = player:GetAttribute("Rank") :: number?
@@ -88,7 +187,7 @@ local function drawWallet()
 	end
 end
 local walletQueued = false
-for _, a in { "Coins", "TotalStars", "Rating", "Rank", "RankTitle", "RankXp", "RankNeed" } do
+for _, a in { "Coins", "CardsJson", "OwnedJson", "TotalStars", "Rating", "Rank", "RankTitle", "RankXp", "RankNeed" } do
 	player:GetAttributeChangedSignal(a):Connect(function()
 		if walletQueued then
 			return -- the server sets all of these together
@@ -108,18 +207,22 @@ local function dockButton(order: number, icon: string, text: string, color: Colo
 	b.LayoutOrder = order
 	return b
 end
-dockButton(1, "map", "COURSES", K.TEAL, function()
-	Bus.fire("openMap")
-end)
-dockButton(2, "wrench", "WORKSHOP", K.BRASS:Lerp(K.INK, 0.35), function()
-	Bus.fire("openGarage")
-end)
-dockButton(3, "bolt", "GADGETS", K.INK3, function()
-	Bus.fire("openGadgets")
-end)
-local leave = dockButton(4, "exit", "LEAVE", K.INK2, function()
+local function leaveCourse()
+	Bus.fire("travel", "yard")
+	task.wait(0.26) -- behind the shutters
 	exitToLobbyRemote:FireServer()
-end)
+end
+news.openMap.dot = K.dot(dockButton(1, "map", "COURSES", K.TEAL, function()
+	Bus.fire("openMap")
+end))
+news.openGarage.dot = K.dot(dockButton(2, "wrench", "WORKSHOP", K.BRASS:Lerp(K.INK, 0.35), function()
+	Bus.fire("openGarage")
+end))
+news.openGadgets.dot = K.dot(dockButton(3, "bolt", "GADGETS", K.INK3, function()
+	Bus.fire("openGadgets")
+end))
+drawNews()
+local leave = dockButton(4, "exit", "LEAVE", K.INK2, leaveCourse)
 leave.Visible = false
 local invite = dockButton(5, "people", "INVITE +10%", K.INK2, function()
 	pcall(function()
@@ -141,9 +244,7 @@ task.spawn(function() -- only where Roblox lets this player invite people
 end)
 
 -- while racing, only a small way out remains
-local quit = K.button(gui, "LEAVE", UDim2.fromOffset(92, 40), UDim2.new(1, -66, 0, 10), K.INK2, function()
-	exitToLobbyRemote:FireServer()
-end)
+local quit = K.button(gui, "LEAVE", UDim2.fromOffset(92, 40), UDim2.new(1, -66, 0, 10), K.INK2, leaveCourse)
 quit.AnchorPoint = Vector2.new(1, 0)
 quit.TextSize = 18
 quit.Visible = false
@@ -158,6 +259,9 @@ K.new("UIPadding", { PaddingTop = UDim.new(0, 12), PaddingBottom = UDim.new(0, 1
 K.fit(toast)
 local token = 0
 local function showToast(text: string)
+	if Director.toast(text) then -- mid-race: it waits its turn with the other messages
+		return
+	end
 	token += 1
 	local mine = token
 	toast.Text = text
@@ -166,6 +270,11 @@ local function showToast(text: string)
 	K.tween(toast, 0.18, { Position = TOAST_AT })
 	K.pop(toast)
 	task.delay(math.clamp(1.6 + #text * 0.035, 2.6, 6), function() -- long news stays longer
+		if token ~= mine then
+			return
+		end
+		K.leave(toast, 0.25, { Position = UDim2.new(0.5, 0, 0, -toast.AbsoluteSize.Y - 80) })
+		task.wait(0.26)
 		if token == mine then
 			toast.Visible = false
 		end
@@ -213,11 +322,44 @@ lobbyUiRemote.OnClientEvent:Connect(function(data: { action: string, text: strin
 		showToast(data.text or "")
 	end
 end)
+-- ============ the dock comes and goes ============
+local racing = false
+local dockRun = 0
+local function placeDock()
+	local want = not racing and not player:GetAttribute("Arriving")
+	if want ~= docked then
+		docked = want
+		dockRun += 1
+		local mine = dockRun
+		if want then
+			dock.Visible = true
+			K.spring(dock, 0.42, { Position = dockAt })
+		else
+			K.leave(dock, 0.25, { Position = dockAt + AWAY })
+			task.delay(0.26, function()
+				if dockRun == mine then
+					dock.Visible = false
+				end
+			end)
+		end
+	end
+	if docked and not player:GetAttribute("Covered") then
+		task.delay(0.45, drawCoins) -- once the wallet has settled
+	end
+end
+for _, attr in { "Arriving", "Covered" } do
+	player:GetAttributeChangedSignal(attr):Connect(placeDock)
+end
 Bus.on("launch", function()
-	dock.Visible = false
+	racing = true
 	quit.Visible = true
+	placeDock()
 end)
 Bus.on("reset", function()
-	dock.Visible = true
+	racing = false
 	quit.Visible = false
+	placeDock()
 end)
+dock.Position = dockAt + AWAY
+dock.Visible = false
+placeDock()

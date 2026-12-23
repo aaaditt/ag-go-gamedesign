@@ -4,6 +4,9 @@
 
 local CollectionService = game:GetService("CollectionService")
 
+local LodChunks = require(script.Parent:WaitForChild("LodChunks"))
+
+local SHADOW_GIRTH = 4 -- thinner things don't earn a shadow
 local LOBBY_CF = CFrame.new(0, 1300, 700)
 local M = Enum.Material
 
@@ -32,11 +35,11 @@ local function dress(p: BasePart, parent: Instance, name: string, size: Vector3,
 	p.CanCollide = false
 	p.CanQuery = false
 	p.CanTouch = false
-	p.CastShadow = size.X * size.Y * size.Z > 30 -- small things don't earn a shadow
 	p.Size = size
 	p.CFrame = LOBBY_CF * cf
 	p.Color = color
 	p.Material = material or M.SmoothPlastic
+	LodChunks.trimShadow(p, SHADOW_GIRTH)
 	p.TopSurface = Enum.SurfaceType.Smooth
 	p.BottomSurface = Enum.SurfaceType.Smooth
 	p.Parent = parent

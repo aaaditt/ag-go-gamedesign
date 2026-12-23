@@ -3,6 +3,7 @@
 -- airships and floating islands. All of it keeps well away from the road.
 
 local Kit = require(script.Parent:WaitForChild("SceneryKit"))
+local LodChunks = require(script.Parent:WaitForChild("LodChunks"))
 
 local decor, ellipsoid = Kit.decor, Kit.ellipsoid
 local rgb = Color3.fromRGB
@@ -111,6 +112,7 @@ end
 
 local SceneryHorizon = {}
 
+-- `parent` is where the finished horizon goes, as one chunk (see LodChunks)
 function SceneryHorizon.Build(parent: Folder, area: Area, look: Look, rng: Random)
 	-- one model that is always sent whole: scenery this far off would otherwise be
 	-- the first thing streaming leaves out
@@ -135,8 +137,7 @@ function SceneryHorizon.Build(parent: Folder, area: Area, look: Look, rng: Rando
 	for x = -1, 1 do
 		for z = -1, 1 do
 			if x ~= 0 or z ~= 0 then -- the middle one is the Ocean part
-				local tile = decor(folder, Vector3.new(TILE, 4, TILE), CFrame.new(mid + Vector3.new(x * TILE, FLOOR_Y, z * TILE)), look.ground:Lerp(look.far, 0.35), PLASTIC)
-				tile.CastShadow = false
+				decor(folder, Vector3.new(TILE, 4, TILE), CFrame.new(mid + Vector3.new(x * TILE, FLOOR_Y, z * TILE)), look.ground:Lerp(look.far, 0.35), PLASTIC)
 			end
 		end
 	end
@@ -148,10 +149,6 @@ function SceneryHorizon.Build(parent: Folder, area: Area, look: Look, rng: Rando
 			ridge(folder, CFrame.lookAt(at, Vector3.new(mid.X, at.Y, mid.Z)), rng, look)
 		end
 	end
-	for _, child in folder:GetChildren() do
-		(child :: BasePart).CastShadow = false
-	end
-
 	local centres: { Vector3 } = {}
 	for _ = 1, 60 do
 		if #centres >= CRAFTS or #area.perches == 0 then
@@ -197,7 +194,12 @@ function SceneryHorizon.Build(parent: Folder, area: Area, look: Look, rng: Rando
 		end
 	end
 
-	model.Parent = parent
+	for _, p in model:GetDescendants() do
+		if p:IsA("BasePart") then
+			p.CastShadow = false -- far beyond the reach of shadows
+		end
+	end
+	LodChunks.send(parent, model, "Far")
 end
 
 return SceneryHorizon

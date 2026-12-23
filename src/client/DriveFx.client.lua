@@ -4,6 +4,10 @@
 --
 -- All of it hangs on one invisible part that we slide along the road under the rig, made
 -- once. Nothing is created while driving; effects are only switched on, off or emitted.
+--
+-- The chase camera follows 26 studs behind. Puffs left standing in the world would fly
+-- through it and fill the screen, so they travel with the rig, stay small and low, and
+-- are gone within about ten studs.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -94,8 +98,22 @@ local function sparks(parent: Instance, props: { [string]: any }): ParticleEmitt
 	return e
 end
 
+-- Writing to an emitter disturbs it even when nothing changes, so only write what is new
+local function put(item: any, key: string, value: any)
+	if item[key] ~= value then
+		item[key] = value
+	end
+end
+-- a rate in steps of 4, so that it doesn't change every frame, and never above `most`
+local function setRate(list: { ParticleEmitter }, rate: number, most: number)
+	local stepped = math.floor(math.min(rate, most) / 4 + 0.5) * 4
+	for _, e in list do
+		put(e, "Rate", stepped)
+	end
+end
+
 -- ============ our rig's effects ============
-local BACK_UP = CFrame.Angles(math.rad(-35), 0, 0) -- emitters fire along their Back (+Z), tipped up
+local BACK_UP = CFrame.Angles(math.rad(-12), 0, 0) -- emitters fire along their Back (+Z), tipped up
 local function trail(a: Attachment, b: Attachment, props: { [string]: any }): Trail
 	local t = K.new("Trail", { Attachment0 = a, Attachment1 = b, Enabled = false }, nil)
 	for k, v in props do
@@ -134,21 +152,22 @@ for _, side in { -1, 1 } do
 	local wheel = point(side * 3.4, 0.4, 3.4, BACK_UP)
 	table.insert(dust, puffs(wheel, {
 		EmissionDirection = Enum.NormalId.Back,
-		Speed = NumberRange.new(5, 12),
-		SpreadAngle = Vector2.new(25, 25),
-		Lifetime = NumberRange.new(0.4, 0.9),
-		Size = NumberSequence.new(0.8, 3.6),
-		Transparency = fadeFrom(0.6),
+		Speed = NumberRange.new(9, 17),
+		SpreadAngle = Vector2.new(22, 14),
+		Lifetime = NumberRange.new(0.25, 0.5),
+		Size = NumberSequence.new(0.5, 1.8),
+		Transparency = fadeFrom(0.76),
+		LockedToPart = true,
 	}))
 	table.insert(smoke, puffs(wheel, {
 		EmissionDirection = Enum.NormalId.Back,
-		Speed = NumberRange.new(4, 9),
-		SpreadAngle = Vector2.new(30, 30),
-		Lifetime = NumberRange.new(0.6, 1.2),
-		Size = NumberSequence.new(1.4, 6),
-		Transparency = fadeFrom(0.45),
-		LightInfluence = 0.6,
-		Rate = 34,
+		Speed = NumberRange.new(9, 16),
+		SpreadAngle = Vector2.new(26, 16),
+		Lifetime = NumberRange.new(0.35, 0.65),
+		Size = NumberSequence.new(0.8, 2.6),
+		Transparency = fadeFrom(0.64),
+		LightInfluence = 0.8,
+		LockedToPart = true,
 	}))
 	table.insert(skidSparks, sparks(wheel, {
 		EmissionDirection = Enum.NormalId.Back,
@@ -164,26 +183,26 @@ for _, side in { -1, 1 } do
 		EmissionDirection = Enum.NormalId.Back,
 		Speed = NumberRange.new(8, 16),
 		SpreadAngle = Vector2.new(9, 9),
-		Lifetime = NumberRange.new(0.12, 0.28),
-		Size = NumberSequence.new(2.6, 0.4),
-		Transparency = NumberSequence.new(0.15, 1),
-		LightEmission = 0.9,
+		Lifetime = NumberRange.new(0.1, 0.2),
+		Size = NumberSequence.new(1.5, 0.2),
+		Transparency = NumberSequence.new(0.3, 1),
+		LightEmission = 0.6,
 		LightInfluence = 0,
-		Brightness = 2,
+		Brightness = 1.4,
 		LockedToPart = true, -- at 80 mph free flames are left behind before you see them
-		Rate = 55,
+		Rate = 40,
 	}))
-	table.insert(flameTrails, trail(point(side * 1.5 - 0.6, 2.6, 5.2), point(side * 1.5 + 0.6, 2.6, 5.2), {
-		LightEmission = 1,
+	table.insert(flameTrails, trail(point(side * 1.5 - 0.35, 2.6, 5.2), point(side * 1.5 + 0.35, 2.6, 5.2), {
+		LightEmission = 0.7,
 		LightInfluence = 0,
-		Brightness = 2,
-		Transparency = NumberSequence.new(0.25, 1),
+		Brightness = 1.4,
+		Transparency = NumberSequence.new(0.45, 1),
 		WidthScale = NumberSequence.new(1, 0.1),
-		Lifetime = 0.35,
+		Lifetime = 0.12, -- at top speed still ends well short of the camera
 		FaceCamera = true,
 	}))
 end
-local glow = K.new("PointLight", { Range = 18, Brightness = 2.5, Shadows = false, Enabled = false }, point(0, 3, 6)) :: PointLight
+local glow = K.new("PointLight", { Range = 8, Brightness = 1, Shadows = false, Enabled = false }, point(0, 3.4, 5.4)) :: PointLight -- warms the tail, not the road
 
 local railPoint = point(3.8, 1.4, 0)
 local railSparks = sparks(railPoint, {
@@ -191,18 +210,18 @@ local railSparks = sparks(railPoint, {
 	Speed = NumberRange.new(20, 46),
 	SpreadAngle = Vector2.new(24, 24),
 	Color = ColorSequence.new(Color3.fromRGB(255, 226, 150), Color3.fromRGB(255, 120, 40)),
-	Rate = 90,
 })
 
 local boilerSteam = puffs(point(0, 2.4, 6), {
 	EmissionDirection = Enum.NormalId.Back,
-	Speed = NumberRange.new(10, 34),
-	SpreadAngle = Vector2.new(50, 40),
-	Lifetime = NumberRange.new(0.8, 2),
-	Size = NumberSequence.new(3, 13),
-	Transparency = fadeFrom(0.3),
+	Speed = NumberRange.new(10, 26),
+	SpreadAngle = Vector2.new(60, 22),
+	Lifetime = NumberRange.new(0.3, 0.55), -- the camera is there soon after
+	Size = NumberSequence.new(1.6, 5),
+	Transparency = fadeFrom(0.55),
 	Acceleration = Vector3.new(0, 7, 0),
 })
+local boiler = { boilerSteam }
 local leaks: { ParticleEmitter } = {} -- thin jets from both sides as the boiler fills
 for _, side in { -1, 1 } do
 	table.insert(leaks, puffs(point(side * 2.4, 2.4, 3.4, CFrame.Angles(0, math.rad(side * 65), 0)), {
@@ -210,8 +229,8 @@ for _, side in { -1, 1 } do
 		Speed = NumberRange.new(9, 16),
 		SpreadAngle = Vector2.new(8, 8),
 		Lifetime = NumberRange.new(0.3, 0.7),
-		Size = NumberSequence.new(0.5, 3),
-		Transparency = fadeFrom(0.4),
+		Size = NumberSequence.new(0.4, 1.8),
+		Transparency = fadeFrom(0.55),
 	}))
 end
 
@@ -222,11 +241,12 @@ for i = 0, 7 do
 	local at = turn * CFrame.new(0, 0.5, 3.6)
 	table.insert(ring, puffs(point(at.X, at.Y, at.Z, turn), {
 		EmissionDirection = Enum.NormalId.Back,
-		Speed = NumberRange.new(16, 26),
-		SpreadAngle = Vector2.new(16, 16),
-		Lifetime = NumberRange.new(0.4, 0.8),
-		Size = NumberSequence.new(1.2, 4.6),
-		Transparency = fadeFrom(0.45),
+		Speed = NumberRange.new(12, 20),
+		SpreadAngle = Vector2.new(16, 10),
+		Lifetime = NumberRange.new(0.3, 0.55),
+		Size = NumberSequence.new(0.8, 2.4),
+		Transparency = fadeFrom(0.62),
+		LockedToPart = true,
 	}))
 end
 
@@ -246,6 +266,8 @@ local wind = emitter(windBox, {
 	LightInfluence = 0.5,
 	Color = ColorSequence.new(WHITE),
 })
+
+local winds = { wind }
 
 -- ============ colours ============
 -- setting a colour builds a new sequence, so only do it when the colour really changes
@@ -323,7 +345,7 @@ end
 
 -- ============ moments ============
 Bus.on("launch", function()
-	emitAll({ boilerSteam }, 55)
+	emitAll(boiler, 26)
 	emitAll(leaks, 12)
 	emitAll(ring, 2)
 end)
@@ -382,8 +404,9 @@ local function drawLines(strength: number, dt: number)
 	local view = cam.ViewportSize
 	local reach = view.Magnitude / 2
 	for i, line in lines do
-		if i > 8 and not fancy then
-			line.bar.Visible = false
+		local used = i <= 8 or fancy
+		put(line.bar, "Visible", used)
+		if not used then
 			continue
 		end
 		line.at += line.pace * dt
@@ -393,7 +416,6 @@ local function drawLines(strength: number, dt: number)
 		end
 		-- from outside the middle of the view to past the corner; the road stays clear
 		local r = reach * (0.62 + 0.45 * line.at)
-		line.bar.Visible = true
 		line.bar.Position = UDim2.fromOffset(view.X / 2 + math.cos(line.angle) * r, view.Y / 2 + math.sin(line.angle) * r)
 		line.bar.Rotation = math.deg(line.angle)
 		line.bar.Size = UDim2.fromOffset(reach * (0.1 + 0.16 * line.at), 1.5 + 2 * line.at)
@@ -413,11 +435,12 @@ for i = 1, 5 do
 		at = at,
 		puff = puffs(at, {
 			EmissionDirection = Enum.NormalId.Back,
-			Speed = NumberRange.new(4, 10),
-			SpreadAngle = Vector2.new(50, 30),
-			Lifetime = NumberRange.new(0.4, 0.9),
-			Size = NumberSequence.new(1.2, 4),
-			Transparency = fadeFrom(0.6),
+			Speed = NumberRange.new(8, 15),
+			SpreadAngle = Vector2.new(40, 14),
+			Lifetime = NumberRange.new(0.25, 0.5),
+			Size = NumberSequence.new(0.7, 2.2),
+			Transparency = fadeFrom(0.72),
+			LockedToPart = true,
 		}),
 		root = nil,
 		last = Vector3.zero,
@@ -465,7 +488,7 @@ local function shareOut()
 			wanted[f.root] = nil
 		else
 			f.root = nil
-			f.puff.Enabled = false
+			put(f.puff, "Enabled", false)
 		end
 	end
 	for root in wanted do
@@ -499,9 +522,9 @@ local function followCrowd(dt: number)
 		end
 		f.at.WorldCFrame = cf * CFrame.new(0, -3.1, 3.4) * BACK_UP
 		-- none in our face: a rival right by the camera would blind us
-		local clear = cam ~= nil and (cam.CFrame.Position - cf.Position).Magnitude > 16
-		f.puff.Enabled = clear and f.speed > 14 and dustAmount > 0
-		f.puff.Rate = math.min(f.speed / 4, 18)
+		local clear = cam ~= nil and (cam.CFrame.Position - cf.Position).Magnitude > 24
+		put(f.puff, "Enabled", clear and f.speed > 14 and dustAmount > 0)
+		put(f.puff, "Rate", math.min(math.floor(f.speed / 16) * 4, 16))
 	end
 end
 
@@ -519,7 +542,9 @@ local function rest()
 	switch(rearMarks, false)
 	switch(frontMarks, false)
 	switch(leaks, false)
-	railSparks.Enabled, wind.Enabled, glow.Enabled = false, false, false
+	put(railSparks, "Enabled", false)
+	put(wind, "Enabled", false)
+	put(glow, "Enabled", false)
 end
 
 RunService.RenderStepped:Connect(function(dt)
@@ -555,9 +580,7 @@ RunService.RenderStepped:Connect(function(dt)
 		local boiling = State.phase == "ready" and State.charging
 		switch(leaks, boiling)
 		if boiling then
-			for _, e in leaks do
-				e.Rate = 8 + 40 * State.charge * State.charge
-			end
+			setRate(leaks, 8 + 32 * State.charge * State.charge, 40)
 		end
 		return
 	end
@@ -572,10 +595,7 @@ RunService.RenderStepped:Connect(function(dt)
 	if raising then
 		paint(dust, dustColor)
 		paint(crowdDust, dustColor)
-		local rate = dustAmount * (speed - 10) * (fancy and 0.4 or 0.15)
-		for _, e in dust do
-			e.Rate = rate
-		end
+		setRate(dust, dustAmount * (speed - 10) * (fancy and 0.4 or 0.15), fancy and 36 or 12)
 	end
 
 	-- skids; hard braking leaves marks too
@@ -588,42 +608,39 @@ RunService.RenderStepped:Connect(function(dt)
 	switch(skidSparks, sliding and State.stage > 0)
 	if sliding then
 		paint(smoke, skidColor())
-		for _, e in smoke do
-			e.Rate = (fancy and 26 or 10) + 6 * State.stage
-		end
+		setRate(smoke, (fancy and 24 or 8) + 4 * State.stage, fancy and 36 or 16)
 		if State.stage > 0 then
 			paint(skidSparks, Tuning.DriftColors[State.stage])
-			for _, e in skidSparks do
-				e.Rate = (fancy and 22 or 10) * State.stage
-			end
+			setRate(skidSparks, (fancy and 20 or 8) * State.stage, fancy and 60 or 20)
 		end
 	end
 
-	railSparks.Enabled = State.scraping
+	put(railSparks, "Enabled", State.scraping)
 	if State.scraping then
-		railPoint.Position = Vector3.new(3.8 * State.railSide, 1.4, 0)
-		railSparks.Rate = fancy and 90 or 30
+		put(railPoint, "Position", Vector3.new(3.8 * State.railSide, 1.4, 0))
+		put(railSparks, "Rate", fancy and 72 or 24)
 	end
 
 	-- flames
 	local burning = State.boost > 0 or os.clock() < fireUntil
 	switch(flames, burning)
 	switch(flameTrails, burning and settle == 0)
-	glow.Enabled = burning and fancy
+	put(glow, "Enabled", burning and fancy)
 	if burning then
 		local color = boostColor()
 		paint(flames, color)
 		paint(flameTrails, color)
-		glow.Color = color
+		put(glow, "Color", color)
 	end
 
 	-- wind and speed lines come in over the last third of the speed range
 	local rush = math.clamp((speed - 44) / 40, 0, 1) + (burning and speed > 40 and 0.35 or 0)
 	windy += (math.min(rush, 1) - windy) * (1 - math.exp(-5 * dt))
 	drawLines(windy, dt)
-	wind.Enabled = fancy and windy > 0.05
-	if wind.Enabled then
-		wind.Rate = 40 * windy
+	local blowing = fancy and windy > 0.05
+	put(wind, "Enabled", blowing)
+	if blowing then
+		setRate(winds, 40 * windy, 40)
 		windBox.CFrame = rig.CFrame * CFrame.new(0, 12, -75)
 	end
 end)

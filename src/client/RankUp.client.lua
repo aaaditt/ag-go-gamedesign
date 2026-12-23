@@ -3,25 +3,30 @@
 -- what it brought and leaves by itself. It never waits for a click.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Bus = require(Shared:WaitForChild("ClientBus"))
+local HudKit = require(Shared:WaitForChild("HudKit"))
 local K = require(Shared:WaitForChild("UIKit"))
 local Quality = require(Shared:WaitForChild("Quality"))
 local Ranks = require(Shared:WaitForChild("Ranks"))
 
-local AFTER_RESULTS = 1.6 -- the stars land first
+local LONGEST_WAIT = 9 -- the results are told first, but don't wait for ever
 local STAYS = 4.5
--- between the times board (left) and the results card (right)
-local SHOWN = UDim2.new(0.39, 0, 0, 20)
-local AWAY = UDim2.new(0.39, 0, 0, -200)
 
 local gui = K.screen("RankUp", 16)
-gui.Enabled = false
-local plate = K.frame(gui, UDim2.fromOffset(372, 128), AWAY, K.INK, 16)
+local plate = K.frame(gui, UDim2.fromOffset(372, 128), UDim2.new(), K.INK, 16)
 plate.AnchorPoint = Vector2.new(0.5, 0)
 K.fit(plate)
+local glide = HudKit.glide(plate, UDim2.fromOffset(0, -290))
+-- between the times board (left) and the results card (right); a small screen has no room
+-- there, so over the board
+local function place()
+	local narrow = workspace.CurrentCamera.ViewportSize.X < 1000
+	glide.moveTo(narrow and UDim2.fromOffset(126, 12) or UDim2.new(0.4, 0, 0, 20))
+end
+workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(place)
+place()
 K.new("UIStroke", { Color = K.BRASS, Thickness = 3, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, plate)
 
 -- a cog with the rank in the middle
@@ -46,22 +51,24 @@ local token = 0
 
 local function leave()
 	token += 1
-	local mine = token
-	if not gui.Enabled then
-		return
-	end
-	TweenService:Create(plate, TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Position = AWAY }):Play()
-	task.delay(0.3, function()
-		if token == mine then
-			gui.Enabled = false
-		end
-	end)
+	glide.show(false)
 end
+
+local told = true
+Bus.on("finished", function()
+	told = false
+end)
+Bus.on("resultsTold", function()
+	told = true
+end)
 
 local function show(rank: number, reward: number)
 	token += 1
 	local mine = token
-	task.wait(AFTER_RESULTS)
+	local waited = 0
+	repeat
+		waited += task.wait(0.1)
+	until told or waited > LONGEST_WAIT or token ~= mine
 	if token ~= mine then
 		return -- already racing again; the new rank shows in the yard
 	end
@@ -70,13 +77,11 @@ local function show(rank: number, reward: number)
 	head.Text = newTitle and "NEW TITLE" or "RANK UP"
 	title.Text = Ranks.title(rank)
 	coins.Text = ("+%s coins"):format(K.comma(reward))
-	plate.Position = AWAY
 	cog.Rotation = 0
-	gui.Enabled = true
+	glide.show(true)
 	Bus.fire("rankUp", rank)
-	TweenService:Create(plate, TweenInfo.new(0.45, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Position = SHOWN }):Play()
 	if Quality.fancy() then
-		TweenService:Create(cog, TweenInfo.new(STAYS, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Rotation = 180 }):Play()
+		K.tween(cog, STAYS, { Rotation = 180 })
 	end
 	task.wait(STAYS)
 	if token == mine then

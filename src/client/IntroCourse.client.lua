@@ -3,6 +3,7 @@
 -- finish, the middle, your rig) under the course's name. Under three seconds, never in the
 -- way: any input, a launch or opening a screen ends it at once, and nothing waits for it.
 -- While it has the camera, the player's CameraHeld attribute is true and CameraRig rests.
+-- It starts as the shutters open (Transitions), so none of it is spent behind them.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -108,13 +109,27 @@ local token = 0
 local waiting = false
 local running: RBXScriptConnection? = nil
 
+-- the start line's panels step aside while the course shows itself off
+local BEHIND = { "EventList", "Dock", "DriveHUD", "GadgetHUD" }
+local function panels(shown: boolean)
+	for _, name in BEHIND do
+		local screen = player.PlayerGui:FindFirstChild(name)
+		if screen and screen:IsA("ScreenGui") then
+			screen.Enabled = shown
+		end
+	end
+end
+
 local function stop()
 	token += 1
 	waiting = false
 	if running then
 		running:Disconnect()
 		running = nil
-		player:SetAttribute("CameraHeld", nil)
+		panels(true)
+		if not player:GetAttribute("Covered") then -- the shutters are holding it now
+			player:SetAttribute("CameraHeld", nil)
+		end
 		K.tween(plate, 0.25, { Position = AWAY })
 		local mine = token
 		task.delay(0.3, function()
@@ -141,6 +156,7 @@ local function play(def: Tracks.TrackDef, line: SplineUtil.Spline, chassis: Base
 	local started = os.clock()
 	player:SetAttribute("CameraHeld", true)
 	showPlate(def)
+	panels(false)
 	running = RunService.RenderStepped:Connect(function()
 		local camera = workspace.CurrentCamera
 		local t = os.clock() - started
@@ -169,16 +185,17 @@ local function arrive()
 	end
 	local mine = token
 	waiting = true
+	task.wait() -- let Transitions hear the same news and close first
 	local track = Course.waitFor(def.id, 20)
 	local line = track and token == mine and RaceLine.fromTrack(track) or nil
 	local giveUp = os.clock() + 10
 	while line and token == mine and os.clock() < giveUp do
 		local chassis = rigAt(line:PosAt(0))
-		if chassis then
+		if chassis and not player:GetAttribute("Covered") then
 			play(def, line, chassis)
 			return
 		end
-		task.wait(0.1)
+		task.wait()
 	end
 	if token == mine then
 		waiting = false

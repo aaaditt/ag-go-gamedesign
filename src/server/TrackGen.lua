@@ -1,7 +1,8 @@
 --!strict
 -- Ribbon track generator (docs/12 geometry standard), parametrized by
 -- TrackDef (segments + theme). Returns the Track folder (unparented). Only the shape is
--- made here: what rigs drive on, lean against and are measured by. RoadArt decorates it.
+-- made here: what rigs drive on, lean against and are measured by. RoadArt decorates it;
+-- the road surface and the start are there at once, the rest follows within a second.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TracksConfig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Tracks"))
@@ -61,6 +62,7 @@ function TrackGen.Build(def: TracksConfig.TrackDef, origin: Vector3): Folder
 		p.Color = color
 		p.Material = Enum.Material.SmoothPlastic
 		p.Name = name
+		p.CastShadow = false -- the road hangs in the air: its shadow lands where nobody looks
 		p.Parent = trackFolder
 		return p
 	end
@@ -269,7 +271,7 @@ function TrackGen.Build(def: TracksConfig.TrackDef, origin: Vector3): Folder
 	dropNode(cursor * CFrame.new(0, 0, -25))
 	markLine(cursor * CFrame.new(0, 0, -25))
 
-	RoadArt.dress({ def = def, folder = trackFolder, steps = laid, pads = pads, start = START_CF, finish = finishCF })
+	task.spawn(RoadArt.dress, { def = def, folder = trackFolder, steps = laid, pads = pads, start = START_CF, finish = finishCF })
 
 	trackFolder:SetAttribute("Marks", lineIndex) -- lets clients tell when it has all arrived
 	return trackFolder

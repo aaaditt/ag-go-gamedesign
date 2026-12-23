@@ -111,11 +111,69 @@ local function showStreak(run: number, words: string, root: BasePart)
 end
 
 -- ============ what is standing on the course ============
-type Item = { model: Model, name: string, cog: boolean, at: Vector3, parts: { BasePart }, hidden: boolean, grabbedUntil: number, phase: number }
+type Item = { model: Model, name: string, cog: boolean, at: Vector3, parts: { BasePart }, hidden: boolean, grabbedUntil: number, phase: number, turn: number, scale: number, popAt: number, growAt: number }
 local items: { [Instance]: Item } = {}
 type Gate = { index: number, pos: Vector3, half: number }
 local gates: { [Instance]: Gate } = {}
 local judged: { [number]: boolean } = {}
+
+local function seen(item: Item, yes: boolean)
+	for _, p in item.parts do
+		p.LocalTransparencyModifier = yes and 0 or 1
+	end
+end
+local function scaleTo(item: Item, to: number)
+	if math.abs(to - item.scale) > 0.02 or (to == 1 and item.scale ~= 1) then
+		item.scale = to
+		item.model:ScaleTo(to)
+	end
+end
+
+local POP, GROW = 0.2, 0.7 -- seconds
+local function pop(item: Item, now: number, chassis: BasePart?)
+	local t = (now - item.popAt) / POP
+	if t >= 1 then
+		item.popAt = 0
+		seen(item, false)
+		scaleTo(item, 1)
+		return
+	end
+	local at = item.at + Vector3.new(0, t * 3, 0)
+	if chassis and (chassis.Position - item.at).Magnitude < 40 then -- ours, not a rival's
+		at = at:Lerp(chassis.Position + Vector3.new(0, 4, 0), t * t)
+	end
+	scaleTo(item, t < 0.35 and 1 + t or math.max(1.35 * (1 - t) / 0.65, 0.1))
+	item.turn += 0.5
+	item.model:PivotTo(CFrame.new(at) * CFrame.Angles(0, item.turn, 0))
+end
+
+-- near: 0 to 1 as our rig bears down on it. It gets excited: quicker, bigger, rattling.
+local function idle(item: Item, now: number, dt: number, near: number)
+	item.turn = (item.turn + (item.cog and 2.4 or 0.9) * (1 + near * 3) * dt) % (2 * math.pi)
+	local up = math.sin(now * 2.4 + item.phase) * 0.45
+	local tilt = 0
+	if not item.cog then
+		-- now and then a crate hops, as if something inside wants out
+		local beat = (now * 0.55 + item.phase) % 1
+		if beat < 0.22 then
+			up += math.sin(beat / 0.22 * math.pi) * 1.1
+		elseif beat < 0.5 then
+			tilt = math.sin((beat - 0.22) * 60) * 0.14 * (1 - (beat - 0.22) / 0.28)
+		end
+		tilt += math.sin(now * 26) * 0.1 * near
+	end
+	local scale = 1 + near * near * 0.2
+	if item.growAt > 0 then
+		local t = now - item.growAt
+		if t > GROW then
+			item.growAt = 0
+		else
+			scale = math.max(1 - math.exp(-7 * t) * math.cos(t * 15), 0.1)
+		end
+	end
+	scaleTo(item, scale)
+	item.model:PivotTo(CFrame.new(item.at + Vector3.new(0, up, 0)) * CFrame.Angles(0, item.turn, tilt))
+end
 
 local function show(item: Item, now: number)
 	-- gone as soon as we touch it; the server's word (Taken) settles it
@@ -124,22 +182,58 @@ local function show(item: Item, now: number)
 		return
 	end
 	item.hidden = hidden
-	for _, p in item.parts do
-		p.LocalTransparencyModifier = hidden and 1 or 0
-	end
 	local cam = workspace.CurrentCamera
+	local watched = cam ~= nil and (cam.CFrame.Position - item.at).Magnitude < 250
+	item.popAt, item.growAt = 0, 0
+	if hidden and watched then
+		item.popAt = now -- it swells and is snatched away; `move` hides it at the end
+	else
+		seen(item, not hidden)
+		if watched then
+			item.growAt = now
+		end
+	end
 	if cam and (cam.CFrame.Position - item.at).Magnitude < 250 then
 		burst(item.at, item.cog and K.BRASS or K.TEAL:Lerp(K.CREAM, 0.3), hidden and 14 or 6, hidden and not item.cog and 8 or 0)
+	end
+end
+
+-- arches shake when a rig goes through, and the next one's lamps beat
+type Arch = { model: Model, rest: CFrame, lamps: { BasePart }, hitAt: number, missed: boolean }
+local arches: { [number]: Arch } = {}
+local nextGate = 0
+local LAMP = 2.1
+local FEET, FEET_BACK = CFrame.new(0, -15, 0), CFrame.new(0, 15, 0)
+local function moveArches(now: number, eye: Vector3)
+	for index, arch in arches do
+		if arch.hitAt > 0 then
+			local t = now - arch.hitAt
+			local sway = 0
+			if t < 1.2 then
+				sway = math.sin(t * 17) * math.exp(-3.6 * t) * 0.15
+			else
+				arch.hitAt = 0
+			end
+			local lean = arch.missed and CFrame.Angles(0, 0, sway * 0.5) or CFrame.Angles(sway, 0, 0)
+			arch.model:PivotTo(arch.rest * FEET * lean * FEET_BACK)
+		end
+		if index == nextGate and (arch.rest.Position - eye).Magnitude < MOVE_WITHIN then
+			local size = LAMP * (1.1 + math.sin(now * 7) * 0.2)
+			for _, lamp in arch.lamps do
+				lamp.Size = Vector3.new(size, size, size)
+			end
+		end
 	end
 end
 
 -- the next gate to take burns brass; the rest wait in teal
 local WAITING = Color3.fromRGB(96, 214, 196)
 local function paintGate(index: number, color: Color3)
-	local arch = props:FindFirstChild("GateArch_" .. index)
-	for _, p in arch and arch:GetChildren() or {} do
-		if p.Name == "Lamp" and p:IsA("BasePart") then
-			p.Color = color
+	local arch = arches[index]
+	if arch then
+		for _, lamp in arch.lamps do
+			lamp.Color = color
+			lamp.Size = Vector3.new(LAMP, LAMP, LAMP)
 		end
 	end
 end
@@ -150,6 +244,7 @@ local function lightNext()
 			best = g.index
 		end
 	end
+	nextGate = best or 0
 	if best then
 		paintGate(best, K.BRASS)
 	end
@@ -165,7 +260,7 @@ local function added(inst: Instance)
 			end
 		end
 		local at = inst:GetPivot().Position
-		local item: Item = { model = inst, name = inst.Name, cog = kind == "Cog", at = at, parts = parts, hidden = false, grabbedUntil = 0, phase = (at.X + at.Z) * 0.05 }
+		local item: Item = { model = inst, name = inst.Name, cog = kind == "Cog", at = at, parts = parts, hidden = false, grabbedUntil = 0, phase = (at.X + at.Z) * 0.05, turn = (at.X + at.Z) * 0.05, scale = 1, popAt = 0, growAt = 0 }
 		items[inst] = item
 		inst:GetAttributeChangedSignal("Taken"):Connect(function()
 			if inst:GetAttribute("Taken") then
@@ -173,6 +268,17 @@ local function added(inst: Instance)
 			end
 			show(item, os.clock())
 		end)
+	elseif kind == "GateArch" and inst:IsA("Model") then
+		local lamps: { BasePart } = {}
+		for _, p in inst:GetChildren() do
+			if p.Name == "Lamp" and p:IsA("BasePart") then
+				table.insert(lamps, p)
+			end
+		end
+		local index = tonumber(inst.Name:match("%d+$"))
+		if index then
+			arches[index] = { model = inst, rest = inst:GetPivot(), lamps = lamps, hitAt = 0, missed = false }
+		end
 	elseif kind == "Gate" and inst:IsA("BasePart") then
 		local index = inst:GetAttribute("GateIndex") :: number?
 		if index then
@@ -184,6 +290,11 @@ end
 props.ChildAdded:Connect(added)
 props.ChildRemoved:Connect(function(inst)
 	items[inst], gates[inst] = nil, nil
+	for index, arch in arches do
+		if arch.model == inst then
+			arches[index] = nil
+		end
+	end
 end)
 for _, inst in props:GetChildren() do
 	added(inst)
@@ -244,11 +355,15 @@ local function judge(chassis: BasePart)
 			paintGate(g.index, K.BAD)
 			Bus.fire("gateMissed", g.index)
 		end
+		local arch = arches[g.index]
+		if arch then
+			arch.hitAt, arch.missed = os.clock(), gateRun == 0
+		end
 		lightNext()
 	end
 end
 
-RunService.Heartbeat:Connect(function()
+RunService.Heartbeat:Connect(function(dt)
 	if next(items) == nil and next(gates) == nil then
 		return
 	end
@@ -261,6 +376,9 @@ RunService.Heartbeat:Connect(function()
 
 	for _, item in items do
 		if item.hidden then
+			if item.popAt > 0 then
+				pop(item, now, chassis)
+			end
 			if item.grabbedUntil > 0 and now >= item.grabbedUntil then
 				item.grabbedUntil = 0
 				show(item, now) -- the server never confirmed it
@@ -270,11 +388,11 @@ RunService.Heartbeat:Connect(function()
 		if (item.at - eye).Magnitude > MOVE_WITHIN then
 			continue
 		end
-		local bob = math.sin(now * 2.4 + item.phase) * 0.45
-		item.model:PivotTo(CFrame.new(item.at + Vector3.new(0, bob, 0)) * CFrame.Angles(0, now * (item.cog and 2.4 or 0.9) + item.phase, 0))
+		local gap = chassis and (chassis.Position - item.at).Magnitude or math.huge
+		idle(item, now, dt, math.clamp(1 - gap / 80, 0, 1))
 
 		-- feedback is instant here; the server confirms
-		if chassis and (chassis.Position - item.at).Magnitude < GRAB then
+		if chassis and gap < GRAB then
 			item.grabbedUntil = now + 2
 			show(item, now)
 			collectRemote:FireServer(item.name)
@@ -290,6 +408,7 @@ RunService.Heartbeat:Connect(function()
 		end
 	end
 
+	moveArches(now, eye)
 	if mode == "GateRun" and chassis then
 		judge(chassis)
 	end

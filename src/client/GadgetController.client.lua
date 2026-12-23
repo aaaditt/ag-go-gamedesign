@@ -1,7 +1,7 @@
 --!strict
 -- The screen side of gadgets: the round button in a race, the shelf you pick one from,
--- and the banners for attacks coming in and hits landed. What happens in the world is
--- drawn by GadgetFx.
+-- and the words for attacks coming in and hits landed. What happens in the world is drawn
+-- by GadgetFx.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -13,6 +13,8 @@ local Gadgets = require(Shared:WaitForChild("Gadgets"))
 local GadgetIcons = require(Shared:WaitForChild("GadgetIcons"))
 local Bus = require(Shared:WaitForChild("ClientBus"))
 local Prompts = require(Shared:WaitForChild("Prompts"))
+local Director = require(Shared:WaitForChild("Director"))
+local HudKit = require(Shared:WaitForChild("HudKit"))
 local K = require(Shared:WaitForChild("UIKit"))
 
 local player = Players.LocalPlayer
@@ -47,11 +49,12 @@ local btn = K.new("TextButton", {
 	Size = UDim2.fromOffset(SIZE, SIZE),
 	BackgroundColor3 = K.CORAL,
 	Text = "",
-	Visible = false,
 }, gui) :: TextButton
 K.corner(btn, SIZE // 2)
 K.dress(btn, SIZE // 2)
 K.fit(btn)
+HudKit.squash(btn)
+local btnGlide = HudKit.glide(btn, UDim2.fromOffset(240, 0))
 K.edge(btn, 6)
 
 -- a ring of lamps inside the rim: lit while the gadget works or cools down
@@ -79,22 +82,28 @@ Prompts.watch(function()
 	keyHint.Text = UserInputService.PreferredInput == Enum.PreferredInput.Gamepad and "X" or "Q"
 end)
 
--- the name plate beside it: what you carry, for the first seconds of a race
-local plate = K.frame(btn, UDim2.fromOffset(290, 74), UDim2.new(0, -14, 0.5, 0), K.INK, 10)
+-- its name beside it, for the first moments of a race; short enough to stay off the road
+local plate = K.frame(btn, UDim2.fromOffset(146, 40), UDim2.new(0, -14, 0.5, 0), K.INK, 10)
 plate.AnchorPoint = Vector2.new(1, 0.5)
-plate.BackgroundTransparency = 0.1
-plate.Visible = false
-local plateName = K.text(plate, "", 24, { Size = UDim2.new(1, -24, 0, 30), Position = UDim2.fromOffset(12, 4), FontFace = K.DISPLAY, TextColor3 = K.BRASS, TextXAlignment = Enum.TextXAlignment.Right })
-local plateText = K.text(plate, "", 18, { Size = UDim2.new(1, -24, 0, 38), Position = UDim2.fromOffset(12, 32), TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, TextXAlignment = Enum.TextXAlignment.Right })
+plate.BackgroundTransparency = 1
+local plateName = K.text(plate, "", 20, { Size = UDim2.new(1, -20, 1, 0), Position = UDim2.fromOffset(10, 0), FontFace = K.DISPLAY, TextColor3 = K.BRASS, TextXAlignment = CENTER, TextTruncate = Enum.TextTruncate.AtEnd, TextTransparency = 1 })
 local plateToken = 0
-local function showPlate(name: string, text: string, seconds: number)
+local function fadePlate(on: boolean)
+	K.tween(plate, HudKit.T.enter, { BackgroundTransparency = on and 0.1 or 1 })
+	K.tween(plateName, HudKit.T.enter, { TextTransparency = on and 0 or 1 })
+end
+local function hidePlate()
+	plateToken += 1
+	fadePlate(false)
+end
+local function showPlate(name: string, seconds: number)
 	plateToken += 1
 	local mine = plateToken
-	plateName.Text, plateText.Text = name, text
-	plate.Visible = true
+	plateName.Text = name
+	fadePlate(true)
 	task.delay(seconds, function()
 		if plateToken == mine then
-			plate.Visible = false
+			hidePlate()
 		end
 	end)
 end
@@ -105,7 +114,7 @@ local function refreshButton()
 	local g, n = equipped(), chargesLeft()
 	local face = n > 0 and enamel(g) or K.INK2
 	local ink = n > 0 and K.CREAM or K.SAND:Lerp(K.INK2, 0.5)
-	btn.Visible = racing
+	btnGlide.show(racing)
 	btn.BackgroundColor3 = face
 	if icon and iconId == g.id then
 		GadgetIcons.tint(icon, ink, face)
@@ -144,13 +153,24 @@ local function sweep(seconds: number)
 	end)
 end
 
+-- a refill shows on the button alone: it jumps, and the new lamp flares
+local function refilled(n: number)
+	K.pop(btn)
+	local lamp = lamps[n]
+	if lamp then
+		lamp.BackgroundColor3 = K.CREAM
+		lamp.Size = UDim2.fromOffset(24, 24)
+		K.tween(lamp, HudKit.T.settle, { BackgroundColor3 = K.BRASS, Size = UDim2.fromOffset(12, 12) })
+	end
+end
+
 local lastCharges = 0
 player:GetAttributeChangedSignal("GadgetCharges"):Connect(function()
 	local n = chargesLeft()
 	refreshButton()
 	if racing and n > lastCharges then
 		Bus.fire("chargeGained")
-		K.pop(btn)
+		refilled(n)
 	end
 	lastCharges = n
 end)
@@ -163,7 +183,7 @@ local function use()
 	if chargesLeft() > 0 then
 		useRemote:FireServer()
 	else
-		showPlate("Empty", "Drive through a crate to refill it.", 2)
+		Director.say({ kind = "callout", key = "gadget", text = "Empty. Crates refill it" })
 	end
 end
 btn.Activated:Connect(use)
@@ -176,7 +196,9 @@ end)
 -- ============ shelf ============
 -- Ten gadgets on the left, the one you are looking at in large print on the right.
 local shelfGui = K.screen("GadgetShelf", 20)
-local shade = K.new("TextButton", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(), BackgroundTransparency = 0.45, Text = "", AutoButtonColor = false, Selectable = false, Visible = false }, shelfGui) :: TextButton
+-- the backdrop reaches past every edge, so it also covers the strip behind Roblox's top
+-- bar; it grows evenly, so the panel at its centre stays inside the safe area
+local shade = K.new("TextButton", { Size = UDim2.new(1, 400, 1, 400), Position = UDim2.fromOffset(-200, -200), BackgroundColor3 = Color3.new(), BackgroundTransparency = 0.45, Text = "", AutoButtonColor = false, Selectable = false, Visible = false }, shelfGui) :: TextButton
 local shelf = K.panel(shade, UDim2.fromOffset(1120, 590), UDim2.fromScale(0.5, 0.5))
 shelf.AnchorPoint = MIDDLE
 K.fitIn(shelf, 1150, 625)
@@ -292,66 +314,32 @@ Bus.on("openGadgets", function()
 	K.open(shade, shelf, tiles[looking].button)
 end)
 
--- ============ banners ============
-local warn = K.frame(gui, UDim2.fromOffset(600, 72), UDim2.fromScale(0.5, 0.25), K.CORAL, 12)
-warn.AnchorPoint = Vector2.new(0.5, 0)
-warn.Visible = false
-K.fit(warn)
-K.new("UIStroke", { Color = K.CREAM, Thickness = 3 }, warn)
-local warnText = K.text(warn, "", 30, { FontFace = K.DISPLAY, TextXAlignment = CENTER, TextTruncate = Enum.TextTruncate.AtEnd })
-local warnBar = K.frame(warn, UDim2.new(1, -24, 0, 6), UDim2.new(0, 12, 1, -12), K.CREAM, 3)
-local warnIcon: Frame? = nil
-local warnToken = 0
--- `fuse`: shows the time running out
-local function banner(text: string, color: Color3, seconds: number, gadgetId: string?, fuse: boolean?)
-	warnToken += 1
-	local mine = warnToken
-	if warnIcon then
-		warnIcon:Destroy()
-		warnIcon = nil
+-- ============ attacks ============
+-- One small plate under the clock (the Director draws it): what to do, or how it went. All
+-- of it is one subject, so "INCOMING" turns into the outcome. Where it comes from and when
+-- it lands is shown around the rig by GadgetFx.
+local function attackPlate(text: string, color: Color3, seconds: number, icon: string?, cap: string?)
+	Director.say({ kind = "attack", key = "attack", text = text, color = color, seconds = seconds, icon = icon, cap = cap })
+end
+local alarm = 0
+local function warnOf(gadgetId: string?, seconds: number)
+	alarm += 1
+	if not (equipped().shieldDuration and chargesLeft() > 0) then
+		attackPlate("INCOMING", K.CORAL, seconds, gadgetId)
+		return
 	end
-	if gadgetId and Gadgets.byId[gadgetId] then
-		warnIcon = GadgetIcons.draw(warn, gadgetId, UDim2.fromOffset(46, 46), UDim2.new(0, 42, 0.5, fuse and -4 or 0), K.CREAM, color)
-	end
-	local inset = warnIcon and 78 or 16
-	warnText.Position = UDim2.fromOffset(inset, 0)
-	warnText.Size = UDim2.new(1, -inset - 16, 1, fuse and -10 or 0)
-	warnText.Text = text
-	warn.BackgroundColor3 = color
-	warnBar.Visible = fuse == true
-	warn.Visible = true
-	K.pop(warn)
-	if fuse then
-		warnBar.Size = UDim2.new(1, -24, 0, 6)
-		warnBar:TweenSize(UDim2.new(0, 0, 0, 6), Enum.EasingDirection.In, Enum.EasingStyle.Linear, seconds, true)
-	end
-	task.delay(seconds, function()
-		if warnToken == mine then
-			warn.Visible = false
+	attackPlate("DOME!", K.CORAL, seconds, "dome", keyHint.Visible and keyHint.Text or nil)
+	local mine, till = alarm, os.clock() + seconds
+	task.spawn(function() -- the button to press asks to be pressed
+		while racing and alarm == mine and os.clock() < till and chargesLeft() > 0 do
+			K.pop(btn)
+			task.wait(0.3)
 		end
 	end)
 end
-
--- a glow at the edges of the screen: attack coming, or gadget working on you
-local edges = K.frame(gui, UDim2.fromScale(1, 1), UDim2.new())
-edges.ZIndex = 0
-local sides: { Frame } = {}
-for i, side in {
-	{ UDim2.fromScale(0.14, 1), UDim2.new(), 0 },
-	{ UDim2.fromScale(0.14, 1), UDim2.fromScale(0.86, 0), 180 },
-	{ UDim2.fromScale(1, 0.16), UDim2.new(), 90 },
-	{ UDim2.fromScale(1, 0.16), UDim2.fromScale(0, 0.84), 270 },
-} do
-	local f = K.frame(edges, side[1] :: UDim2, side[2] :: UDim2, K.CORAL)
-	f.BackgroundTransparency = 1
-	K.new("UIGradient", { Rotation = side[3], Transparency = NumberSequence.new(0.25, 1) }, f)
-	sides[i] = f
-end
-local function glow(color: Color3, seconds: number)
-	for _, f in sides do
-		f.BackgroundColor3 = color
-		f.BackgroundTransparency = 0.15
-		K.tween(f, seconds, { BackgroundTransparency = 1 })
+local function callout(text: string, color: Color3)
+	if racing then
+		Director.say({ kind = "callout", key = "gadget", text = text, color = color })
 	end
 end
 
@@ -360,13 +348,12 @@ Bus.on("launch", function()
 	racing = true
 	K.close(shade)
 	refreshButton()
-	local g = equipped()
-	showPlate(g.name, g.blurb, 5)
+	showPlate(equipped().name, 2.5)
 end)
 for _, e in { "reset", "finished" } do
 	Bus.on(e, function()
 		racing = false
-		plate.Visible, warn.Visible = false, false
+		hidePlate()
 		refreshButton()
 	end)
 end
@@ -385,35 +372,29 @@ fxRemote.OnClientEvent:Connect(function(fx: { [string]: any })
 			Bus.fire("gadgetUsed", g.id)
 		end
 	elseif action == "incoming" then
-		local g = Gadgets.byId[fx.gadgetId]
-		local seconds = fx.seconds or 1.2
-		local text = ("%s is %s!"):format(fx.from or "Someone", g and g.threat or "aiming at you")
-		if equipped().shieldDuration and chargesLeft() > 0 then
-			text = "Dome now! " .. text
-		end
-		banner(text, K.BRASS:Lerp(K.INK, 0.45), seconds, fx.gadgetId, true)
-		glow(K.BRASS, seconds)
+		warnOf(fx.gadgetId, fx.seconds or 1.2)
 		Bus.fire("incoming")
 	elseif action == "incomingOff" then
-		banner("They missed their chance", K.TEAL, 1)
+		alarm += 1
+		attackPlate("SAFE", K.TEAL, 0.7)
 	elseif action == "stalled" then
-		local g = Gadgets.byId[fx.gadgetId]
-		banner(("%s got you"):format(fx.from or "A rival"), K.CORAL:Lerp(K.INK, 0.2), 1.2, fx.gadgetId)
-		glow(g and g.color or K.CORAL, fx.duration or 1)
+		alarm += 1
+		attackPlate(("%s got you"):format(fx.from or "A rival"), K.CORAL:Lerp(K.INK, 0.2), 1.2, fx.gadgetId)
 		Bus.fire("playerFrozen", fx.duration or 1)
 	elseif action == "hits" then
 		local names = fx.names or {}
 		if fx.aimed == 0 then
-			banner("Nobody in range", K.INK3, 1.2)
+			callout("Nobody in range", K.SAND)
 		elseif #names == 0 then
-			banner("Blocked!", K.INK3, 1.2)
+			callout("They blocked it", K.SAND)
 		elseif #names <= 2 then
-			banner("Got " .. table.concat(names, " and ") .. "!", K.TEAL, 1.6)
+			callout("Got " .. table.concat(names, " and ") .. "!", K.GOOD)
 		else
-			banner(("Got %d rivals!"):format(#names), K.TEAL, 1.6)
+			callout(("Got %d rivals!"):format(#names), K.GOOD)
 		end
 	elseif action == "shieldBlocked" then
-		banner("Blocked by your dome!", K.TEAL, 1.1, "dome")
+		alarm += 1
+		attackPlate("BLOCKED!", K.TEAL, 1, "dome")
 		Bus.fire("shieldBlocked")
 	end
 end)

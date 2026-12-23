@@ -155,11 +155,20 @@ end)
 player:GetAttributeChangedSignal("CourseId"):Connect(choose)
 choose()
 
+-- birds and wind give way to a stand full of people
+local crowd, crowdAt = 0, 0
+Bus.on("crowdLevel", function(near: number, thrill: number)
+	crowd, crowdAt = near * (0.3 + 0.5 * thrill), os.clock()
+end)
+
 local level = 1
 RunService.Heartbeat:Connect(function(dt)
 	-- at full speed the place is still there, but behind the rig
 	local speed = playing and DriveState.phase == "rolling" and math.clamp(DriveState.speed / 90, 0, 1) or 0
-	level += (1 - speed * 0.5 - level) * (1 - math.exp(-2 * dt))
+	if os.clock() - crowdAt > 0.6 then
+		crowd = 0
+	end
+	level += ((1 - speed * 0.5) * (1 - crowd) - level) * (1 - math.exp(-2 * dt))
 	group.Volume = level
 	for i = #places, 1, -1 do
 		local place = places[i]

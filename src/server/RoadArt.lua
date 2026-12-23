@@ -1,7 +1,8 @@
 --!strict
 -- Everything you see of the road that isn't its shape. TrackGen lays the pieces rigs
 -- drive on and lean against; this dresses them: surface, kerbs, rails, boost pads,
--- signs, ramps and loops. Gates, arches and supports are in RoadArtGates.
+-- signs, ramps and loops. Gates, arches and supports are in RoadArtGates. It all goes into
+-- chunks (LodChunks), so clients can put away the stretches they are far from.
 --
 -- Why the road has a skin: the driving pieces overlap by 2.5 studs. On a straight those
 -- tops lie in exactly the same plane and flicker; on a downhill bend each piece is tilted
@@ -12,6 +13,7 @@
 
 local Tracks = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Tracks"))
 local Kit = require(script.Parent:WaitForChild("RoadArtKit"))
+local LodChunks = require(script.Parent:WaitForChild("LodChunks"))
 local Gates = require(script.Parent:WaitForChild("RoadArtGates"))
 
 type Step = Kit.Step
@@ -29,7 +31,10 @@ local HALF = 28 -- half the road's width
 local TOP = 1.5 -- the driving surface, above a piece's centre
 local RAIL_TOP = 5.6
 local SKIN_WIDTH = 59 -- runs on under the rails
-local MAX_PIECE = 10 -- steps one long part may cover
+local MAX_PIECE = 20 -- steps one long part may cover
+local CHUNK = 40 -- steps of road whose decoration clients show and hide together
+local FINE, BROAD = 2.6, 7 -- what counts as detail and as big (LodChunks.split)
+local SLICE = 0.004 -- seconds of a frame that decorating may take
 -- a long part cuts the corner on a curve; how far it may stray from the true line
 local TILE_BOW, STRIP_BOW, KERB_BOW, LOOP_BOW = 0.08, 0.2, 0.55, 1
 local POST_EVERY, DASH_EVERY, SIGN_EVERY, FLAG_EVERY, PIER_EVERY = 10, 9, 10, 36, 15
@@ -40,10 +45,20 @@ local M = Enum.Material
 
 local RoadArt = {}
 
+-- yields once the surface and the start are done: run it in a thread of its own
 function RoadArt.dress(course: Course)
 	local steps, theme = course.steps, course.def.theme
 	local style = Kit.styleOf(theme.propStyle)
-	local pen = Kit.pen(course.folder)
+	local root = LodChunks.root(course.folder, "Dressing")
+	local loose: { Folder } = {} -- per chunk, what has been drawn but not sent yet
+	for c = 0, #steps // CHUNK do
+		loose[c] = Instance.new("Folder")
+	end
+	local pen = Kit.pen(loose[0])
+	local function drawAt(n: number)
+		pen.folder = loose[n // CHUNK]
+	end
+	local pause = LodChunks.pacer(SLICE)
 	local rng = Random.new(course.def.world * 100 + course.def.order)
 	local dark = Kit.shade(style.frame.color, 0.8)
 	local neon = function(color: Color3): Paint
@@ -141,6 +156,7 @@ function RoadArt.dress(course: Course)
 				look = style.deck
 			end
 			look = { color = Kit.shade(look.color, rng:NextNumber(0.96, 1.04)), material = look.material }
+			drawAt(i)
 			local tile = pen:block(
 				"RoadSkin",
 				Vector3.new(SKIN_WIDTH, 3, (to - from).Magnitude),
@@ -162,6 +178,25 @@ function RoadArt.dress(course: Course)
 		return skin[n] * CFrame.new(x, TOP + y, along)
 	end
 
+	for _, step in steps do
+		local loop = step.kind == "loop"
+		for _, rail in step.rails do
+			rail.Color = step.stripe and theme.railColor or (loop and Kit.BRASS.color or style.rail.color)
+			rail.Material = loop and M.Metal or style.rail.material
+		end
+	end
+
+	-- The surface and the start go out with the shape itself: they are the first things
+	-- anybody sees. The rest may take a few frames, nearest the start first.
+	for c, folder in loose do
+		loose[c] = Instance.new("Folder")
+		LodChunks.send(root, folder, "Big")
+	end
+	pen.folder = Instance.new("Folder")
+	Gates.start(pen, style, theme, course.start, course.def.name)
+	LodChunks.split(root, pen.folder, FINE, BROAD)
+	task.wait()
+
 	-- ============ kerbs, edge lines and rail caps ============
 	i = 1
 	local kerbStripe = false
@@ -169,6 +204,7 @@ function RoadArt.dress(course: Course)
 		local a = steps[i]
 		local last = reachFrom(i, a.kind == "loop" and LOOP_BOW or (a.kerb and KERB_BOW or STRIP_BOW), false)
 		kerbStripe = not kerbStripe
+		drawAt(i)
 		if a.kind == "loop" then
 			-- a big loop's pieces don't quite meet: iron behind them, so no sky shows through
 			strip("LoopBack", i, last, 0, -TOP - 1, HALF * 2, 1, { color = dark, material = M.Metal })
@@ -190,9 +226,10 @@ function RoadArt.dress(course: Course)
 			end
 		end
 		i = last + 1
+		pause()
 	end
 
-	-- ============ per step: rails, posts, centre marks, signs, flags ============
+	-- ============ per step: posts, centre marks, signs, flags ============
 	local turnSteps, flagSide = 0, 1
 	local function signBoard(n: number, side: number, way: string, chevrons: number)
 		local at = steps[n].mid * CFrame.new(side * (HALF + 3.3), 0, 0)
@@ -202,12 +239,9 @@ function RoadArt.dress(course: Course)
 	end
 
 	for n, step in steps do
-		local loop = step.kind == "loop"
-		for _, rail in step.rails do
-			rail.Color = step.stripe and theme.railColor or (loop and Kit.BRASS.color or style.rail.color)
-			rail.Material = loop and M.Metal or style.rail.material
-		end
-		if loop then
+		drawAt(n)
+		pause()
+		if step.kind == "loop" then
 			if n % 6 == 0 then
 				pen:block("LoopRib", Vector3.new(61, 3.4, 1.8), step.mid * CFrame.new(0, -TOP - 1.7, 0), style.frame)
 			end
@@ -257,6 +291,7 @@ function RoadArt.dress(course: Course)
 	-- Drawn on the road itself, piece by piece: the flat pad that rigs react to sinks into
 	-- a road that changes slope beneath it.
 	for _, pad in course.pads do
+		drawAt(pad.first)
 		local width = HALF * 2 * (pad.wide and 0.9 or 0.6)
 		local last = math.min(pad.first + PAD_STEPS - 1, #steps)
 		local spread = pad.wide and 12 or 8 -- narrow enough to read as arrows from a low camera
@@ -284,6 +319,7 @@ function RoadArt.dress(course: Course)
 		local landing = n > 1 and steps[n - 1].kind == "ramp" and not joined(n - 1)
 		if lip or landing then
 			-- wraps over the edge, so it reads from the road and from the air
+			drawAt(n)
 			local z = lip and -step.length / 2 - 1 or step.length / 2 + 0.6
 			local at = step.mid * CFrame.new(0, 0.1, z)
 			pen:block("Lip", Vector3.new(SKIN_WIDTH, 3.4, 2.6), at, { color = Kit.CREAM, material = M.SmoothPlastic })
@@ -292,6 +328,7 @@ function RoadArt.dress(course: Course)
 			end
 		end
 		if step.kind == "ramp" and (n == 1 or steps[n - 1].kind ~= "ramp") then
+			drawAt(n)
 			signBoard(n, -1, "up", 2)
 			signBoard(n, 1, "up", 2)
 		end
@@ -330,6 +367,8 @@ function RoadArt.dress(course: Course)
 	local along, lastArch, sinceAir, arches, halfway = 0, 0, 1000, 0, false
 	local level = CFrame.identity
 	for n, step in steps do
+		drawAt(n)
+		pause()
 		along += step.length
 		sinceAir += step.length
 		if step.kind == "ramp" or step.kind == "loop" then
@@ -380,8 +419,14 @@ function RoadArt.dress(course: Course)
 		end
 	end
 
-	Gates.start(pen, style, theme, course.start, course.def.name)
 	Gates.finish(pen, style, theme, course.finish)
+	for c = 0, #steps // CHUNK do
+		if root:GetAttribute("Leaving") then
+			return
+		end
+		LodChunks.split(root, loose[c], FINE, BROAD)
+		task.wait()
+	end
 end
 
 return RoadArt

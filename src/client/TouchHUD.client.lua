@@ -17,6 +17,9 @@ gui.Enabled = false
 
 type Control = {
 	button: TextButton,
+	scale: UIScale,
+	out: boolean, -- on screen and working
+	turn: number,
 	icon: Frame,
 	label: TextLabel?,
 	x: number, -- centre, as a share of the width
@@ -28,14 +31,45 @@ local controls: { Control } = {}
 local function setLook(c: Control, down: boolean)
 	c.button.BackgroundColor3 = down and K.INK3 or K.INK
 	c.button.BackgroundTransparency = down and 0 or 0.2
+	if c.out then
+		if down then
+			HudKit.ease(c.scale, HudKit.T.press, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, { Scale = 0.92 })
+		else
+			HudKit.ease(c.scale, HudKit.T.enter, Enum.EasingStyle.Back, Enum.EasingDirection.Out, { Scale = 1 })
+		end
+	end
+end
+
+-- buttons swell in and shrink away; one that is leaving no longer listens
+local function setOut(c: Control, out: boolean)
+	if c.out == out then
+		return
+	end
+	c.out = out
+	c.turn += 1
+	local mine = c.turn
+	if out then
+		c.button.Visible = true
+		HudKit.ease(c.scale, HudKit.T.enter, Enum.EasingStyle.Back, Enum.EasingDirection.Out, { Scale = 1 })
+		return
+	end
+	HudKit.ease(c.scale, HudKit.T.leave, Enum.EasingStyle.Quad, Enum.EasingDirection.In, { Scale = 0 })
+	task.delay(HudKit.T.leave, function()
+		if c.turn == mine then
+			c.button.Visible = false
+		end
+	end)
 end
 
 local function control(icon: string, text: string?, x: number, high: boolean, size: number, color: Color3, onDown: () -> (), onUp: () -> ()): Control
-	local b = K.new("TextButton", { AnchorPoint = Vector2.new(0.5, 0.5), Text = "", AutoButtonColor = false, ZIndex = 2 }, gui) :: TextButton
+	local b = K.new("TextButton", { AnchorPoint = Vector2.new(0.5, 0.5), Text = "", AutoButtonColor = false, ZIndex = 2, Visible = false }, gui) :: TextButton
 	K.new("UICorner", { CornerRadius = UDim.new(0.5, 0) }, b)
 	K.new("UIStroke", { Color = color, Thickness = 3, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, b)
 	local c: Control = {
 		button = b,
+		scale = K.new("UIScale", { Scale = 0 }, b),
+		out = false,
+		turn = 0,
 		icon = HudKit.icon(b, icon, UDim2.fromScale(0.46, 0.46), UDim2.fromScale(0.5, text and 0.4 or 0.5), K.CREAM, K.INK),
 		label = text and K.text(b, text, 14, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.77), Size = UDim2.fromScale(0.72, 0.2), TextScaled = true, FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center }) or nil,
 		x = x,
@@ -44,13 +78,13 @@ local function control(icon: string, text: string?, x: number, high: boolean, si
 	}
 	setLook(c, false)
 	b.InputBegan:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.Touch then
+		if input.UserInputType == Enum.UserInputType.Touch and c.out then
 			setLook(c, true)
 			onDown()
 		end
 	end)
 	b.InputEnded:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.Touch then
+		if input.UserInputType == Enum.UserInputType.Touch and c.out then
 			setLook(c, false)
 			onUp()
 		end
@@ -165,11 +199,7 @@ end
 type Stage = "waiting" | "rolling" | "over"
 local function arrange(stage: Stage)
 	for _, c in controls do
-		if c == steam then
-			c.button.Visible = stage == "waiting"
-		else
-			c.button.Visible = stage == "rolling"
-		end
+		setOut(c, stage == (c == steam and "waiting" or "rolling"))
 	end
 	if gui.Enabled then -- a keyboard player's inputs are none of our business
 		letGo()

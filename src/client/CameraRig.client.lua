@@ -78,6 +78,14 @@ end)
 RunService.RenderStepped:Connect(function(dt)
 	local kart = workspace:FindFirstChild(player.Name .. "_Kart")
 	local chassis = kart and kart:FindFirstChild("Chassis")
+	if player:GetAttribute("CameraHeld") then -- the yard flight, a course intro or the podium has it
+		if chassis then
+			driving = true
+			camera.CameraType = Enum.CameraType.Scriptable
+		end
+		smoothedPos = nil -- start fresh when it hands back
+		return
+	end
 	if not chassis or not chassis:IsA("BasePart") then
 		camera.CameraType = Enum.CameraType.Custom
 		smoothedPos, smoothedUp = nil, Vector3.yAxis
@@ -90,11 +98,6 @@ RunService.RenderStepped:Connect(function(dt)
 
 	driving = true
 	camera.CameraType = Enum.CameraType.Scriptable
-	if player:GetAttribute("CameraHeld") then -- a course intro is flying the camera
-		smoothedPos = nil -- start fresh when it hands back
-		return
-	end
-
 	if finishedAt then
 		local t = os.clock() - finishedAt
 		local turn = CFrame.fromOrientation(0, select(2, chassis.CFrame:ToOrientation()) + math.pi * 0.85 + t * 0.22, 0)

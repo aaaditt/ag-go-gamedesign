@@ -27,7 +27,6 @@ local PUFF = "rbxasset://textures/particles/smoke_main.dds"
 -- so at speed we really drive through them.
 type Falling = {
 	rate: number, -- per second when standing still
-	fancyOnly: boolean?,
 	texture: string,
 	color: Color3,
 	glow: number, -- LightEmission
@@ -60,7 +59,6 @@ local WEATHER: { [string]: Weather } = {
 		box = Vector3.new(90, 34, 130), up = 2, ahead = 50,
 		falling = {
 			{ rate = 34, texture = GLINT, color = rgb(255, 128, 48), glow = 1, size = 0.5, clear = 0.05, life = 2.2, speed = NumberRange.new(3, 9), spread = 35, push = Vector3.new(3, 2, -1) },
-			{ rate = 5, fancyOnly = true, texture = PUFF, color = rgb(226, 146, 100), glow = 0, size = 15, clear = 0.88, life = 2.6, speed = NumberRange.new(2, 5), spread = 180, push = Vector3.new(4, 0, -2) },
 		},
 	},
 	lantern = {
@@ -72,12 +70,14 @@ local WEATHER: { [string]: Weather } = {
 	reef = {
 		box = Vector3.new(80, 14, 120), up = 34, ahead = 45,
 		falling = {
-			{ rate = 210, texture = GLINT, color = rgb(196, 190, 236), glow = 0.25, size = 1.5, clear = 0.45, life = 0.62, speed = NumberRange.new(105, 125), spread = 2, down = true, squash = 2 },
+			{ rate = 210, texture = GLINT, color = rgb(196, 190, 236), glow = 0.25, size = 1.1, clear = 0.45, life = 0.62, speed = NumberRange.new(105, 125), spread = 2, down = true, squash = 2 },
 		},
 	},
 }
 
 local LIGHT_SHARE = 0.3 -- of the particles, when fancy graphics are off
+local MOST, MOST_LIGHT = 300, 90 -- per second from one emitter, however fast we go
+local RAY_TURNS = 4 -- each northern light moves every so many frames, slow as they are
 local fancy = false
 local style = ""
 local weather: Weather? = nil
@@ -225,8 +225,11 @@ local function makeAurora(curtains: number, perCurtain: number)
 	end
 end
 
+local rayTurn = 0
 local function moveAurora(now: number)
-	for i, ray in auroraRays do
+	rayTurn = rayTurn % RAY_TURNS + 1
+	for i = rayTurn, #auroraRays, RAY_TURNS do
+		local ray = auroraRays[i]
 		local wave = math.sin(now * 0.16 + i * 0.75)
 		local a = ray.angle + 0.05 * math.sin(now * 0.1 + i * 0.4)
 		local r = AURORA_RADIUS + 60 * wave
@@ -259,28 +262,36 @@ local function flashesAllowed(): boolean
 	return not (ok and type(settings) == "table" and settings.shake == false)
 end
 
+local forks: { Part } = {} -- made for the first bolt and used again
+
 local function strikeBolt(distance: number)
 	local eye = workspace.CurrentCamera.CFrame
 	local _, yaw = eye:ToOrientation()
 	local aim = CFrame.new(eye.Position) * CFrame.Angles(0, yaw + math.rad(rng:NextNumber(-38, 38)), 0)
 	local from = Vector3.new(0, 430, -distance)
-	local bolt = Instance.new("Folder")
-	bolt.Name = "Bolt"
 	for i = 1, 8 do
 		local to = Vector3.new(from.X + rng:NextNumber(-34, 34), 430 - i * 62, -distance)
 		local a, b = aim * from, aim * to
-		local p = ghostPart("Fork")
-		p.Material = Enum.Material.Neon
-		p.Color = rgb(226, 214, 255)
+		local p = forks[i]
+		if not p then
+			p = ghostPart("Fork")
+			p.Material = Enum.Material.Neon
+			p.Color = rgb(226, 214, 255)
+			forks[i] = p
+		end
+		p.Transparency = 0
 		local width = 5 - i * 0.4
 		p.Size = Vector3.new(width, width, (b - a).Magnitude + 2)
 		p.CFrame = CFrame.lookAt((a + b) / 2, b)
-		p.Parent = bolt
+		p.Parent = holder
 		TweenService:Create(p, TweenInfo.new(0.7, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Transparency = 1 }):Play()
 		from = to
 	end
-	bolt.Parent = holder
-	task.delay(0.8, bolt.Destroy, bolt)
+	task.delay(0.8, function()
+		for _, p in forks do
+			p.Parent = nil
+		end
+	end)
 end
 
 local visit = 0 -- counts weather changes, so an old storm knows it is over
@@ -312,6 +323,9 @@ end
 -- ============ changing the weather ============
 local function start()
 	visit += 1
+	for _, p in forks do
+		p.Parent = nil -- kept; everything else in there goes
+	end
 	holder:ClearAllChildren()
 	flash.Enabled = false
 	table.clear(emitters)
@@ -333,9 +347,7 @@ local function start()
 	part.Parent = holder
 	box = part
 	for _, def in now.falling do
-		if fancy or not def.fancyOnly then
-			makeEmitter(def, part)
-		end
+		makeEmitter(def, part)
 	end
 	if style == "vale" and fancy then
 		makeLeaves(16)
@@ -395,7 +407,11 @@ RunService.RenderStepped:Connect(function(dt)
 		-- more of them at speed, or the air looks empty exactly when it should rush past
 		local share = (fancy and 1 or LIGHT_SHARE) * (1 + math.min(velocity.Magnitude, 120) / 100)
 		for _, item in emitters do
-			item.e.Rate = item.def.rate * share
+			-- whole numbers, and only when it changes: writing to an emitter disturbs it
+			local rate = math.ceil(math.min(item.def.rate * share, fancy and MOST or MOST_LIGHT))
+			if item.e.Rate ~= rate then
+				item.e.Rate = rate
+			end
 		end
 	end
 

@@ -412,8 +412,16 @@ function K.dress(b: TextButton, radius: number)
 	local selected = false
 	local function show()
 		local state = b.GuiState
-		light.Rotation = state == Enum.GuiState.Press and 270 or 90
-		K.tween(glow, 0.1, { BackgroundTransparency = (selected or state == Enum.GuiState.Hover) and 0.84 or 1 })
+		local down = state == Enum.GuiState.Press
+		light.Rotation = down and 270 or 90
+		if down then -- at once, and dark: a press has to show under a thumb too
+			glow.BackgroundColor3 = Color3.new()
+			glow.BackgroundTransparency = 0.72
+		end
+		K.tween(glow, down and 0.05 or 0.16, {
+			BackgroundColor3 = down and Color3.new() or Color3.new(1, 1, 1),
+			BackgroundTransparency = down and 0.72 or (selected or state == Enum.GuiState.Hover) and 0.84 or 1,
+		})
 	end
 	b:GetPropertyChangedSignal("GuiState"):Connect(show)
 	b.SelectionGained:Connect(function()
@@ -451,8 +459,35 @@ function K.iconButton(parent: Instance, icon: string, text: string, size: UDim2,
 	local b = K.button(parent, "", size, pos, color, onClick)
 	local holder = K.icon(b, icon, 30, UDim2.new(0, 14, 0.5, -1))
 	holder.AnchorPoint = Vector2.new(0, 0.5)
+	K.wiggleOn(b, holder)
 	local t = K.text(b, text, 24, { Position = UDim2.fromOffset(56, 0), Size = UDim2.new(1, -62, 1, -4), FontFace = K.DISPLAY })
 	return b, t
+end
+
+-- a quick shake of the head; for a small drawing
+function K.wiggle(icon: GuiObject)
+	icon.Rotation = -14
+	TweenService:Create(icon, TweenInfo.new(0.7, Enum.EasingStyle.Elastic, Enum.EasingDirection.Out), { Rotation = 0 }):Play()
+end
+
+-- `icon` wiggles whenever `b` is pointed at or selected
+function K.wiggleOn(b: GuiButton, icon: GuiObject)
+	b:GetPropertyChangedSignal("GuiState"):Connect(function()
+		if b.GuiState == Enum.GuiState.Hover then
+			K.wiggle(icon)
+		end
+	end)
+	b.SelectionGained:Connect(function()
+		K.wiggle(icon)
+	end)
+end
+
+-- "something new in here": a dot on a button's corner. Hidden until you show it.
+function K.dot(parent: GuiObject): Frame
+	local dot = K.new("Frame", { Name = "New", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1, -8, 0, 8), Size = UDim2.fromOffset(20, 20), BackgroundColor3 = K.CORAL, Visible = false, ZIndex = 5 }, parent) :: Frame
+	K.corner(dot, 10)
+	K.new("UIStroke", { Color = K.CREAM, Thickness = 3 }, dot)
+	return dot
 end
 
 function K.list(parent: Instance, pad: number, dir: Enum.FillDirection?): UIListLayout
@@ -480,6 +515,62 @@ function K.pop(target: GuiObject)
 	s:SetAttribute("Rest", rest) -- a second pop can start before the first one ends
 	s.Scale = rest * 0.92
 	TweenService:Create(s, TweenInfo.new(0.18, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = rest }):Play()
+end
+
+-- overshoots and settles; for things that arrive
+function K.spring(target: Instance, seconds: number, goal: Props)
+	TweenService:Create(target, TweenInfo.new(seconds, Enum.EasingStyle.Back, Enum.EasingDirection.Out), goal):Play()
+end
+-- draws back first, then goes; for things that leave
+function K.leave(target: Instance, seconds: number, goal: Props)
+	TweenService:Create(target, TweenInfo.new(seconds, Enum.EasingStyle.Back, Enum.EasingDirection.In), goal):Play()
+end
+
+-- where something belongs, remembered so that it can be moved about and brought back
+local homes: { [GuiObject]: UDim2 } = setmetatable({}, { __mode = "k" }) :: any
+local function homeOf(target: GuiObject): UDim2
+	local home = homes[target] or target.Position
+	homes[target] = home
+	return home
+end
+
+-- "no": a short sideways shudder. Only for things that otherwise stay where they are.
+local shudders: { [GuiObject]: number } = setmetatable({}, { __mode = "k" }) :: any
+function K.shake(target: GuiObject)
+	local home = homeOf(target)
+	local mine = (shudders[target] or 0) + 1
+	shudders[target] = mine
+	task.spawn(function()
+		for _, x in { 9, -8, 6, -4, 2, 0 } do
+			if shudders[target] ~= mine then
+				return
+			end
+			K.tween(target, 0.045, { Position = home + UDim2.fromOffset(x, 0) })
+			task.wait(0.045)
+		end
+	end)
+end
+
+-- Coins hop out of one place on the screen and drop into another. Both are absolute
+-- positions (AbsolutePosition). `landed` runs for each coin.
+function K.coins(gui: ScreenGui, from: Vector2, to: Vector2, count: number, landed: (() -> ())?)
+	local a, b = from - gui.AbsolutePosition, to - gui.AbsolutePosition
+	for i = 1, count do
+		local coin = K.icon(gui, "coin", 28, UDim2.fromOffset(a.X, a.Y))
+		coin.AnchorPoint = Vector2.new(0.5, 0.5)
+		coin.ZIndex = 60
+		local turn = (i / count + math.random() * 0.1) * 2 * math.pi
+		local out = a + Vector2.new(math.cos(turn), math.sin(turn)) * math.random(26, 64)
+		K.tween(coin, 0.24, { Position = UDim2.fromOffset(out.X, out.Y) })
+		task.delay(0.24 + i * 0.05, function()
+			TweenService:Create(coin, TweenInfo.new(0.42, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Position = UDim2.fromOffset(b.X, b.Y) }):Play()
+			task.wait(0.42)
+			coin:Destroy()
+			if landed then
+				landed()
+			end
+		end)
+	end
 end
 
 function K.tween(target: Instance, seconds: number, goal: Props)
@@ -535,7 +626,10 @@ function K.select(target: GuiObject?)
 	end
 end
 
--- fades the backdrop in and pops the panel; a gamepad starts on `first`
+local AWAY = UDim2.fromScale(0, 1) -- the shade is at least the screen's size, so this is off it
+
+-- fades the backdrop in while the panel rises from below and settles; a gamepad starts
+-- on `first`
 function K.open(shade: GuiObject, panel: GuiObject, first: GuiObject?, onClose: (() -> ())?)
 	if menu and menu.shade == shade then
 		return
@@ -547,7 +641,14 @@ function K.open(shade: GuiObject, panel: GuiObject, first: GuiObject?, onClose: 
 	shade.Visible = true
 	shade.BackgroundTransparency = 1
 	K.tween(shade, 0.18, { BackgroundTransparency = dim })
-	K.pop(panel)
+	local home = homeOf(panel)
+	panel.Position = home + AWAY
+	TweenService:Create(panel, TweenInfo.new(0.32, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { Position = home }):Play()
+	local s = scaleOf(panel)
+	local rest = (s:GetAttribute("Rest") :: number?) or s.Scale
+	s:SetAttribute("Rest", rest)
+	s.Scale = rest * 0.94
+	K.spring(s, 0.42, { Scale = rest })
 	K.select(first)
 end
 
@@ -565,12 +666,9 @@ function K.close(which: GuiObject?)
 	if m.onClose then
 		m.onClose()
 	end
-	local s = m.panel:FindFirstChildOfClass("UIScale")
-	if s then
-		K.tween(s, 0.1, { Scale = ((s:GetAttribute("Rest") :: number?) or s.Scale) * 0.94 })
-	end
-	K.tween(m.shade, 0.1, { BackgroundTransparency = 1 })
-	task.delay(0.1, function()
+	K.leave(m.panel, 0.22, { Position = homeOf(m.panel) + AWAY })
+	K.tween(m.shade, 0.22, { BackgroundTransparency = 1 })
+	task.delay(0.22, function()
 		if not menu or menu.shade ~= m.shade then
 			m.shade.Visible = false
 		end

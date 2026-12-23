@@ -2,6 +2,8 @@
 -- Shared by RoadArt and RoadArtGates: each world's palette, and a "pen" that draws
 -- decoration into a course. Nothing the pen draws collides or answers rays.
 
+local LodChunks = require(script.Parent:WaitForChild("LodChunks"))
+
 export type Paint = { color: Color3, material: Enum.Material }
 export type Style = {
 	deck: Paint, -- boardwalk patches on the crests of rollers
@@ -135,6 +137,14 @@ function Kit.shade(c: Color3, k: number): Color3
 	return Color3.new(math.clamp(c.R * k, 0, 1), math.clamp(c.G * k, 0, 1), math.clamp(c.B * k, 0, 1))
 end
 
+-- Shadows cost as much as drawing the thing again, and on a road in the air most of them
+-- fall where nobody sees them. These keep theirs when they are broad enough.
+local SHADOW_GIRTH = 2.4
+local NO_SHADOW: { [string]: boolean } = {}
+for name in ("RoadSkin RailCap Curb Lip Dash PadPlate PadFrame FinishLine LoopBack LoopRim LoopRib Pillar PillarCap Buttress"):gmatch("%a+") do
+	NO_SHADOW[name] = true
+end
+
 local Pen = {}
 Pen.__index = Pen
 export type Pen = typeof(setmetatable({} :: { folder: Instance }, Pen))
@@ -150,13 +160,17 @@ function Pen.block(self: Pen, name: string, size: Vector3, cf: CFrame, look: Pai
 	p.CanCollide = false
 	p.CanQuery = false
 	p.CanTouch = false
-	p.CastShadow = size.Magnitude > 12 and look.material ~= M.Neon -- trim is too small for its shadow to matter
 	p.Size = size
 	p.CFrame = cf
 	p.Color = look.color
 	p.Material = look.material
 	if shape then
 		p.Shape = shape
+	end
+	if NO_SHADOW[name] then
+		p.CastShadow = false
+	else
+		LodChunks.trimShadow(p, SHADOW_GIRTH)
 	end
 	p.Parent = self.folder
 	return p

@@ -47,8 +47,8 @@ local gui = K.screen("GroupVote", 17) -- over the results, under the menus
 local W, H, CARD_W, CARD_H = 756, 366, 230, 226
 local panel = K.panel(gui, UDim2.fromOffset(W, H), UDim2.fromScale(0.5, 0.48))
 panel.AnchorPoint = Vector2.new(0.5, 0.5)
-panel.Visible = false
 HudKit.fit(panel, 24)
+local panelGlide = HudKit.glide(panel, UDim2.fromScale(0, 1.1))
 local heading = K.text(panel, "", 32, { Position = UDim2.fromOffset(24, 12), Size = UDim2.fromOffset(560, 42), FontFace = K.DISPLAY, TextColor3 = K.BRASS })
 local timer = K.text(panel, "", 38, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -26, 0, 10), Size = UDim2.fromOffset(90, 46), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Right })
 local caption = K.text(panel, "", 21, { Position = UDim2.new(0, 24, 1, -58), Size = UDim2.new(1, -200, 0, 44), TextColor3 = K.SAND, TextWrapped = true })
@@ -56,6 +56,7 @@ local leave = K.button(panel, "LEAVE", UDim2.fromOffset(130, 46), UDim2.new(1, -
 	voteRemote:FireServer("leave")
 end)
 leave.AnchorPoint = Vector2.new(1, 1)
+HudKit.squash(leave)
 
 type Card = { button: TextButton, head: Frame, name: TextLabel, world: TextLabel, double: TextLabel, votes: TextLabel, faces: Frame, ring: UIStroke }
 local cards: { Card } = {}
@@ -70,6 +71,7 @@ for i = 1, 3 do
 	local b = K.button(panel, "", UDim2.fromOffset(CARD_W, CARD_H), UDim2.fromOffset(24 + (i - 1) * (CARD_W + 9), 66), K.INK2, function()
 		vote(i)
 	end)
+	HudKit.squash(b)
 	local head = K.frame(b, UDim2.new(1, -8, 0, 92), UDim2.fromOffset(4, 4), K.INK3, 7)
 	local ring = K.new("UIStroke", { Color = K.BRASS, Thickness = 5, Enabled = false }, head)
 	cards[i] = {
@@ -164,15 +166,15 @@ end)
 
 -- ============ again? ============
 local again = K.panel(gui, UDim2.fromOffset(372, 186), UDim2.new())
-again.Visible = false
 K.fit(again)
+local againGlide = HudKit.glide(again, UDim2.fromScale(0, 0.6))
 -- between the times board and the results card; on a small screen there is no room there,
 -- so over the board
 local function placeAgain()
 	local cam = workspace.CurrentCamera
 	local narrow = cam ~= nil and cam.ViewportSize.X < 1000
 	again.AnchorPoint = Vector2.new(narrow and 0 or 0.5, 1)
-	again.Position = narrow and UDim2.new(0, 24, 1, -10) or UDim2.new(0.39, 0, 1, -16)
+	againGlide.moveTo(narrow and UDim2.new(0, 24, 1, -10) or UDim2.new(0.4, 0, 1, -16))
 end
 placeAgain()
 if workspace.CurrentCamera then
@@ -190,6 +192,9 @@ local onward = K.button(again, "NEXT COURSE", UDim2.fromOffset(164, 60), UDim2.f
 	voteRemote:FireServer("answer", "next")
 end)
 rematch.TextSize, onward.TextSize = 25, 25
+for _, b in { no, rematch, onward } do
+	HudKit.squash(b)
+end
 local mates = K.frame(again, UDim2.fromOffset(340, 32), UDim2.fromOffset(18, 116))
 local matesList = K.list(mates, 9, Enum.FillDirection.Horizontal)
 matesList.VerticalAlignment = Enum.VerticalAlignment.Center
@@ -233,8 +238,8 @@ end
 -- ============ the sign in the yard ============
 local sign = K.panel(gui, UDim2.fromOffset(440, 66), UDim2.new(0.5, 0, 0, 10))
 sign.AnchorPoint = Vector2.new(0.5, 0)
-sign.Visible = false
 HudKit.fit(sign, 330)
+local signGlide = HudKit.glide(sign, UDim2.fromOffset(0, -190))
 K.icon(sign, "people", 34, UDim2.fromOffset(20, 16), K.BRASS)
 local signText = K.text(sign, "", 21, { Position = UDim2.fromOffset(68, 5), Size = UDim2.new(1, -192, 1, -10), FontFace = K.BODY_BOLD, TextWrapped = true })
 K.button(sign, "JOIN", UDim2.fromOffset(100, 46), UDim2.new(1, -118, 0, 9), K.CORAL, function()
@@ -243,8 +248,10 @@ end)
 local function drawSign()
 	local at = workspace:GetAttribute("GroupRaceAt") :: number?
 	local on = (workspace:GetAttribute("GroupRacesOn") :: number?) or 0
-	sign.Visible = not playing and phase == "none" and (at ~= nil or on > 0)
-	if not sign.Visible then
+	-- not over the title or the flight into the yard
+	local wanted = not playing and not player:GetAttribute("Arriving") and phase == "none" and (at ~= nil or on > 0)
+	signGlide.show(wanted)
+	if not wanted then
 		return
 	end
 	if at then
@@ -282,14 +289,14 @@ voteRemote.OnClientEvent:Connect(function(data: any)
 	phase = data.phase
 	endsAt = data.endsAt
 	local voting = phase == "vote" or phase == "picked"
-	if panel.Visible and not voting then
+	if not voting and (was == "vote" or was == "picked") then
 		deselect(panel)
 	end
-	if again.Visible and phase ~= "again" then
+	if was == "again" and phase ~= "again" then
 		deselect(again)
 	end
-	panel.Visible = voting
-	again.Visible = phase == "again"
+	panelGlide.show(voting)
+	againGlide.show(phase == "again")
 	if voting then
 		drawVote(data)
 		if was ~= "vote" and was ~= "picked" then
@@ -302,9 +309,6 @@ voteRemote.OnClientEvent:Connect(function(data: any)
 		end
 	elseif phase == "again" then
 		drawAgain(data)
-		if was ~= "again" then
-			K.pop(again)
-		end
 	elseif data.why == "start" then
 		lock()
 	elseif data.why == "left" then
@@ -313,6 +317,7 @@ voteRemote.OnClientEvent:Connect(function(data: any)
 	drawSign()
 end)
 
+player:GetAttributeChangedSignal("Arriving"):Connect(drawSign)
 Bus.on("playMode", function(on: boolean)
 	playing = on
 	if not on then

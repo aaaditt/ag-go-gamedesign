@@ -3,6 +3,8 @@
 -- and the finish. Unless noted, `at` is the middle of the road's surface, level, looking
 -- down the course. Anything over the road leaves CLEAR studs free: rigs jump and glide.
 
+local CollectionService = game:GetService("CollectionService")
+
 local Tracks = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Tracks"))
 local Kit = require(script.Parent:WaitForChild("RoadArtKit"))
 
@@ -25,6 +27,27 @@ Gates.PIER_LENGTH = 120 -- reaches the ground wherever nothing passes underneath
 
 local function deg(x: number, y: number, z: number): CFrame
 	return CFrame.Angles(math.rad(x), math.rad(y), math.rad(z))
+end
+
+-- A row of places for spectators: `at` is the middle of the row at foot level, facing what
+-- they watch, and they stand side by side along X. Only a mark: Crowd.client fills it, on
+-- each player's own machine and only when they are near.
+local function seats(pen: Pen, world: string, at: CFrame, count: number, wide: number, where: string)
+	local anchor = pen.folder:FindFirstChild("CrowdMarks")
+	if not anchor then
+		local made = pen:block("CrowdMarks", Vector3.one, at, CLOTH)
+		made.Transparency = 1
+		anchor = made
+	end
+	local row = Instance.new("Attachment")
+	row.Name = "CrowdRow"
+	row:SetAttribute("Seats", count)
+	row:SetAttribute("Wide", wide)
+	row:SetAttribute("World", world)
+	row:SetAttribute("Where", where)
+	row.Parent = anchor
+	row.WorldCFrame = at
+	CollectionService:AddTag(row, "CrowdRow")
 end
 
 -- a toothed wheel facing along the road
@@ -107,6 +130,15 @@ local ARCHES: { [string]: (Pen, Style, CFrame) -> () } = {
 function Gates.arch(pen: Pen, style: Style, world: string, at: CFrame)
 	local draw = ARCHES[world] or ARCHES.vale
 	draw(pen, style, at)
+	-- A ledge for spectators just past each leg. The road falls away there, so they see over
+	-- the rail; it stays inside 39 studs, where the big roadside things begin.
+	for _, side in { -1, 1 } do
+		local ledge = at * CFrame.new(side * 35, 3, -13.5)
+		pen:block("Ledge", Vector3.new(7.4, 1, 18), ledge * CFrame.new(0, -0.5, 0), style.deck)
+		pen:block("Ledge", Vector3.new(0.4, 2.2, 18), ledge * CFrame.new(side * -3.6, -1.3, 0), { color = style.flags[1], material = M.Fabric })
+		pen:bar("Ledge", ledge * Vector3.new(0, -1, -7), at * Vector3.new(side * 33.5, -9, -0.5), 1.2, 1.2, UP, style.frame)
+		seats(pen, world, ledge * deg(0, side * 90, 0), 4, 15, "arch")
+	end
 end
 
 -- one hoop of a tunnel
@@ -248,6 +280,11 @@ function Gates.start(pen: Pen, style: Style, theme: Tracks.Theme, pad: CFrame, n
 		pen:block("Station", Vector3.new(5, 5, 5), deck * CFrame.new(side * 3, 4, -8) * deg(0, 18, 0), { color = style.deck.color, material = M.WoodPlanks })
 		pen:ball("GateLamp", 2, deck * CFrame.new(side * -4, 15.4, -7), style.glow)
 		pen:ball("GateLamp", 2, deck * CFrame.new(side * -4, 15.4, 7), style.glow)
+		-- room for the crowd between all that: along the front, behind it, and on the crate
+		seats(pen, theme.propStyle, deck * CFrame.new(side * -5.6, 1.5, 6) * deg(0, side * 90, 0), 5, 17, "start")
+		seats(pen, theme.propStyle, deck * CFrame.new(side * -5.6, 1.5, -13) * deg(0, side * 90, 0), 2, 6, "start")
+		seats(pen, theme.propStyle, deck * CFrame.new(side * -0.6, 1.5, 0) * deg(0, side * 90, 0), 6, 30, "start")
+		seats(pen, theme.propStyle, deck * CFrame.new(side * 3, 6.5, -8) * deg(0, side * 90, 0), 1, 0, "start")
 		-- a pressure gauge turned towards the waiting rigs
 		local dial = deck * CFrame.new(side * -5, 7.5, -6.5) * deg(0, side * -40, 0)
 		pen:block("Gauge", Vector3.new(1.2, 6, 1.2), dial * CFrame.new(0, -4, -0.6), INK)
@@ -278,10 +315,8 @@ end
 -- `pad` is the middle of the finish pad: 76 wide, 50 long, the line near its start
 function Gates.finish(pen: Pen, style: Style, theme: Tracks.Theme, pad: CFrame)
 	local at = pad * CFrame.new(0, 1.5, 0)
-	pen:block("FinishLine", Vector3.new(76, 0.3, 8), at * CFrame.new(0, 0.05, 21), { color = CREAM, material = M.SmoothPlastic })
-	for k = 0, 15 do
-		pen:block("FinishLine", Vector3.new(4.75, 0.3, 4), at * CFrame.new(-35.6 + k * 4.75, 0.12, k % 2 == 0 and 19 or 23), INK)
-	end
+	local line = pen:block("FinishLine", Vector3.new(76, 0.3, 8), at * CFrame.new(0, 0.05, 21), { color = CREAM, material = M.SmoothPlastic })
+	Kit.chequers(line, Enum.NormalId.Top, 19, 2, INK.color)
 	gate(pen, style, at * CFrame.new(0, 0, 20), "FINISH", "FinishBanner")
 
 	for i, side in { -1, 1 } do
@@ -296,10 +331,21 @@ function Gates.finish(pen: Pen, style: Style, theme: Tracks.Theme, pad: CFrame)
 		local stand = at * CFrame.new(side * 50, 0, -8)
 		for row = 0, 2 do
 			pen:block("Stand", Vector3.new(5, 3 + row * 2.6, 28), stand * CFrame.new(side * (row * 5 - 5), 0.4 + row * 1.3, 0), row % 2 == 0 and style.deck or style.rail)
+			local seat = stand * CFrame.new(side * (row * 5 - 5), 1.9 + row * 2.6, 0)
+			seats(pen, theme.propStyle, seat * deg(0, side * 90, 0), 8, 26, "finish")
 		end
 		for k = 0, 3 do
 			pen:block("Awning", Vector3.new(17, 0.6, 7), stand * CFrame.new(0, 17, -10.5 + k * 7) * deg(0, 0, side * 8), { color = k % 2 == 0 and theme.railColor or CREAM, material = M.Fabric })
 		end
+		-- a confetti cannon, aimed over the road; Crowd.client fires it
+		local cannon = at * CFrame.new(side * 34, 2.4, 5) * deg(0, 0, side * 28)
+		pen:drum("Cannon", 6, 2.8, cannon, UP, COPPER)
+		pen:drum("Cannon", 1, 3.6, cannon * CFrame.new(0, 2.7, 0), UP, BRASS)
+		local mouth = Instance.new("Attachment")
+		mouth.Name = "ConfettiCannon"
+		mouth.Parent = pen.folder:FindFirstChild("CrowdMarks") -- made with the seats above
+		mouth.WorldCFrame = cannon * CFrame.new(0, 3.4, 0)
+		CollectionService:AddTag(mouth, "ConfettiCannon")
 		for _, z in { -13, 13 } do
 			pen:block("Stand", Vector3.new(1.2, 18, 1.2), stand * CFrame.new(side * 7, 9, z), style.frame)
 		end

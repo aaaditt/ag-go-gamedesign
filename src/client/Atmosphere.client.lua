@@ -164,6 +164,17 @@ local function refresh()
 	turn += 1
 	local mine = turn
 	if not first then
+		-- Transitions closes its shutters over most changes; swap the sky behind them
+		task.wait()
+		while player:GetAttribute("Covered") == "closing" do
+			task.wait()
+		end
+		if turn ~= mine then
+			return
+		end
+	end
+	local hidden = player:GetAttribute("Covered") ~= nil
+	if not first and not hidden then
 		TweenService:Create(Lighting, DARK, { ExposureCompensation = -4 }):Play()
 		task.wait(DARK.Time)
 		if turn ~= mine then
@@ -173,7 +184,11 @@ local function refresh()
 	set(look, ground)
 	applyQuality()
 	Lighting:SetAttribute("Weather", style) -- Weather.client follows this
-	TweenService:Create(Lighting, LIGHT, { ExposureCompensation = look.exposure }):Play()
+	if hidden then
+		Lighting.ExposureCompensation = look.exposure
+	else
+		TweenService:Create(Lighting, LIGHT, { ExposureCompensation = look.exposure }):Play()
+	end
 end
 
 Bus.on("playMode", function(active: boolean)

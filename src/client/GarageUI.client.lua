@@ -104,6 +104,9 @@ for i, id in SLOT_IDS do
 	end)
 	-- one drawing per state: recolouring every piece of an icon isn't worth it
 	local icons = { K.icon(b, id, 38, UDim2.fromOffset(12, 17), K.SAND), K.icon(b, id, 38, UDim2.fromOffset(12, 17), K.INK) }
+	for _, icon in icons do
+		K.wiggleOn(b, icon)
+	end
 	local label = K.text(b, id == "paint" and "Paint" or KartParts.SLOT_LABELS[id], 24, { Position = UDim2.fromOffset(60, 0), Size = UDim2.new(1, -62, 1, -4), FontFace = K.DISPLAY })
 	slotTabs[id] = { button = b, icons = icons, label = label }
 end
@@ -392,6 +395,7 @@ local function trayFor(which: string): Tray
 		return made
 	end
 	local tray: Tray = { frame = K.frame(panel, UDim2.fromOffset(TRAY_W, 376), UDim2.fromOffset(TRAY_X, TOP + 4)), cards = {}, order = {} }
+	tray.frame.Visible = false
 	trays[which] = tray
 	if which == "paint" then
 		local function pot(id: string, name: string, color: Color3)
@@ -478,6 +482,7 @@ local levelNote = K.text(ticket, "", 23, { Position = UDim2.fromOffset(355, 96),
 local function shortBy(cost: number): boolean
 	local short = cost - coinsNow()
 	if short > 0 then
+		K.shake(purse)
 		Bus.fire("toast", ("You need %s more coins. Races and jobs pay."):format(K.comma(short)))
 	end
 	return short > 0
@@ -558,6 +563,11 @@ local function celebrate(text: string, id: string)
 		K.burst(tray.frame, card.button.Position + UDim2.fromOffset(83, 60), 10)
 	end
 	task.delay(1.3, function()
+		if mine ~= stampRun then
+			return
+		end
+		K.leave(stampScale, 0.2, { Scale = 0 })
+		task.wait(0.2)
 		if mine == stampRun then
 			stamp.Visible = false
 		end
@@ -711,6 +721,10 @@ refresh = function()
 
 	local tray = trayFor(slot)
 	for which, t in trays do
+		if which == slot and not t.frame.Visible then -- pulled out like a drawer
+			t.frame.Position = UDim2.fromOffset(TRAY_X + 46, TOP + 4)
+			K.spring(t.frame, 0.28, { Position = UDim2.fromOffset(TRAY_X, TOP + 4) })
+		end
 		t.frame.Visible = which == slot
 	end
 	fillPictures(tray)

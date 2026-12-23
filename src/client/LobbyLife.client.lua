@@ -1,7 +1,8 @@
 --!strict
 -- Everything that moves in the yard, run on each player's own machine and only while the
 -- camera is there: steam, lamps, the clock, the bell, the airship, paper planes and
--- birds, and the toys (bounce pad, steam cannon, organ keys).
+-- birds, and the toys (bounce pad, steam cannon, organ keys). A finished job or a new rank
+-- rings the bell and blows every whistle in the yard.
 --
 -- A toy moves only the local player's own character, which this machine already
 -- controls, so the server has nothing to check. Everyone else's steps are watched here
@@ -14,6 +15,7 @@ local RunService = game:GetService("RunService")
 local SoundService = game:GetService("SoundService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Bus = require(Shared:WaitForChild("ClientBus"))
 local Config = require(Shared:WaitForChild("GameConfig"))
 local K = require(Shared:WaitForChild("UIKit"))
 local Quality = require(Shared:WaitForChild("Quality"))
@@ -90,6 +92,7 @@ end
 
 -- ============ the bell ============
 local swingFrom = -math.huge
+local startled = 0 -- 0..1: a ringing bell sends the birds up, and they settle again
 local bells = tagged("LobbyBell", function(bell: Model)
 	if homes[bell] then
 		return -- streamed out and back: still wired
@@ -102,6 +105,26 @@ local bells = tagged("LobbyBell", function(bell: Model)
 		end
 	end)
 end)
+
+-- only on this machine: it is this player's good news
+local function celebrate()
+	if not near or os.clock() - swingFrom < 1 then
+		return
+	end
+	swingFrom = os.clock()
+	for bell in bells do
+		if bell.PrimaryPart then
+			sound(bell.PrimaryPart, "star", 0.8, 0.55)
+		end
+	end
+	for e in steam do
+		if e.Enabled then
+			e:Emit(5)
+		end
+	end
+end
+Bus.on("jobDone", celebrate)
+Bus.on("rankUp", celebrate)
 
 -- ============ toys ============
 local COOLDOWN = 0.9
@@ -226,11 +249,11 @@ end
 local function fly(now: number)
 	for i, f in flyers do
 		local a = f.phase + now * f.speed
-		local up = f.height + math.sin(now * 0.7 + f.phase) * 3
+		local up = f.height + (f.bird and startled * 16 or 0) + math.sin(now * 0.7 + f.phase) * 3
 		local pos = CENTRE + Vector3.new(math.cos(a) * f.radius, up, math.sin(a) * f.radius)
 		local way = Vector3.new(-math.sin(a), math.cos(now * 0.7 + f.phase) * 0.12, math.cos(a)) * math.sign(f.speed)
 		local body = CFrame.lookAlong(pos, way) * CFrame.Angles(0, 0, math.sign(f.speed) * 0.35)
-		local lift = f.bird and math.sin(now * 9 + f.phase) * 0.6 or 0.35
+		local lift = f.bird and math.sin(now * 9 + f.phase) * (0.6 + startled * 0.35) or 0.35
 		local half = f.left.Size.X / 2
 		flyFrames[i * 2 - 1] = body * CFrame.Angles(0, 0, -lift) * CFrame.new(-half, 0, 0)
 		flyFrames[i * 2] = body * CFrame.Angles(0, 0, lift) * CFrame.new(half, 0, 0)
@@ -373,5 +396,8 @@ RunService.RenderStepped:Connect(function(dt)
 			ship:PivotTo(home * CFrame.new(0, math.sin(now * 0.5) * 1.6, 0) * CFrame.Angles(math.sin(now * 0.4) * 0.02, 0, math.sin(now * 0.6) * 0.03))
 		end
 	end
+	-- rises quickly and sinks back over a few seconds
+	local goal = now - swingFrom < 2 and 1 or 0
+	startled += (goal - startled) * (1 - math.exp(-(goal == 1 and 3 or 0.8) * dt))
 	fly(now)
 end)

@@ -147,16 +147,96 @@ function HudKit.icon(parent: Instance, name: string, size: UDim2, pos: UDim2, co
 end
 
 -- ============ motion ============
+-- Every race screen takes its timing from here, so they all move alike (seconds).
+HudKit.T = {
+	press = 0.07, -- a button going down
+	quick = 0.12, -- words changing, small fades
+	leave = 0.18, -- anything going away
+	enter = 0.3, -- anything arriving
+	settle = 0.4, -- bars, lamps and numbers coming to rest
+}
+local T = HudKit.T
+
+function HudKit.ease(target: Instance, seconds: number, style: Enum.EasingStyle, way: Enum.EasingDirection, goal: { [string]: any })
+	TweenService:Create(target, TweenInfo.new(seconds, style, way), goal):Play()
+end
+
+-- A panel that glides between its place and a spot off the screen, `away` from there.
+export type Glide = { show: (on: boolean) -> (), moveTo: (place: UDim2) -> () }
+function HudKit.glide(target: GuiObject, away: UDim2): Glide
+	local rest, on, turn = target.Position, false, 0
+	target.Position = rest + away
+	target.Visible = false
+	return {
+		show = function(want: boolean)
+			if want == on then
+				return
+			end
+			on = want
+			turn += 1
+			local mine = turn
+			if want then
+				target.Visible = true
+				HudKit.ease(target, T.enter, Enum.EasingStyle.Quint, Enum.EasingDirection.Out, { Position = rest })
+				return
+			end
+			HudKit.ease(target, T.leave, Enum.EasingStyle.Quad, Enum.EasingDirection.In, { Position = rest + away })
+			task.delay(T.leave, function()
+				if turn == mine then
+					target.Visible = false
+				end
+			end)
+		end,
+		moveTo = function(place: UDim2)
+			rest = place
+			-- a zero-length tween also ends one that is still heading for the old place
+			HudKit.ease(target, 0, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, { Position = on and place or place + away })
+		end,
+	}
+end
+
+-- A button that gives under the finger. It shrinks round its middle, so a button placed by
+-- its corner is re-anchored first; don't use this on one that a layout positions.
+function HudKit.squash(b: GuiButton)
+	local scale = b:FindFirstChildOfClass("UIScale") :: UIScale?
+	if not scale then
+		local middle, size = Vector2.new(0.5, 0.5), b.Size
+		local dx, dy = middle.X - b.AnchorPoint.X, middle.Y - b.AnchorPoint.Y
+		b.Position += UDim2.new(size.X.Scale * dx, size.X.Offset * dx, size.Y.Scale * dy, size.Y.Offset * dy)
+		b.AnchorPoint = middle
+		scale = K.new("UIScale", {}, b) :: UIScale
+	end
+	local own = scale :: UIScale
+	local down = false
+	b:GetPropertyChangedSignal("GuiState"):Connect(function()
+		local now = b.GuiState == Enum.GuiState.Press
+		if now == down then
+			return
+		end
+		down = now
+		local rest = (own:GetAttribute("Rest") :: number?) or 1 -- K.fit keeps its size there
+		if now then
+			HudKit.ease(own, T.press, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, { Scale = rest * 0.93 })
+		else
+			HudKit.ease(own, T.enter, Enum.EasingStyle.Back, Enum.EasingDirection.Out, { Scale = rest })
+		end
+	end)
+end
+
 -- Give the target its own UIScale first; one that K.fit uses must never be punched.
 function HudKit.scaler(target: GuiObject): UIScale
 	return K.new("UIScale", {}, target)
 end
 function HudKit.punch(scale: UIScale, from: number, seconds: number?)
 	scale.Scale = from
-	TweenService:Create(scale, TweenInfo.new(seconds or 0.28, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
+	TweenService:Create(scale, TweenInfo.new(seconds or T.enter, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
 end
 
 -- ============ size ============
+-- The road ahead: the middle half of the picture's width, between these shares of its
+-- height. Nothing solid may sit there while driving.
+HudKit.ROAD_TOP, HudKit.ROAD_BOTTOM = 0.35, 0.75
+
 -- K.fit shrinks a panel to 57% on a phone, too small to read at speed. This one stops at
 -- 70% wherever the panel still fits: `margin` is the width (screen pixels) others need.
 local READABLE = 0.7

@@ -2,6 +2,9 @@
 -- The people in the rigs. Each is a hat, a face, hair, a coat and something round the neck,
 -- put together from a Style. League rivals bring their own (Rivals); everyone else gets one
 -- drawn from a seed, so the same bot always looks the same.
+--
+-- The face is a handful of loose pieces (eyes, brows, two halves of a mouth) that RigMotion
+-- finds by name and moves, stretches and tilts: that is every expression there is.
 
 local RigKit = require(script.Parent:WaitForChild("RigKit"))
 
@@ -97,6 +100,63 @@ local hats: { [string]: HatFn } = {
 	end,
 }
 
+local function egg(p: BasePart)
+	local mesh = Instance.new("SpecialMesh")
+	mesh.MeshType = Enum.MeshType.Sphere
+	mesh.Parent = p
+end
+
+local LIPS = Color3.fromRGB(92, 34, 42)
+local LOW_BRIM = { straw = true, hard = true } -- brows go under these, or nobody sees them
+
+-- `At` is where a piece rests, measured from the head: RigMotion works from that
+local function feature(k: RigKit.Kit, name: string, size: Vector3, where: CFrame, color: Color3)
+	local p = k.add(size, where, color, M.SmoothPlastic, "Egg")
+	p.Name = name
+	p.CastShadow = false
+	p:SetAttribute("At", where)
+end
+
+local function face(k: RigKit.Kit, style: Style)
+	local eyeX, eyeY, front = 0.43, 0.14, -1.13
+	if style.face == "goggles" then
+		eyeX, eyeY, front = 0.48, 0.18, -1.2
+	elseif style.face == "glasses" then
+		eyeX, eyeY, front = 0.47, 0.15, -1.17
+	end
+	local lipY, lipZ = -0.5, -0.93
+	if style.beard == "tash" then
+		lipY, lipZ = -0.7, -0.84
+	elseif style.beard then
+		lipY, lipZ = -0.52, -1.24 -- in front of the beard
+	end
+	if k.lite then -- far away, or a phone: dark eyes and a mouth are enough
+		feature(k, "PupilL", v(0.32, 0.5, 0.2), at(-eyeX, eyeY, -0.97), INK)
+		feature(k, "PupilR", v(0.32, 0.5, 0.2), at(eyeX, eyeY, -0.97), INK)
+		feature(k, "MouthL", v(0.62, 0.16, 0.22), at(0, lipY, lipZ), LIPS)
+		return
+	end
+
+	local browY = LOW_BRIM[style.hat] and 0.42 or eyeY + 0.46
+	local brow = style.hairColor:Lerp(INK, 0.35) -- pale hair would vanish on pale skin
+	for _, s in { -1, 1 } do
+		local side = s < 0 and "L" or "R"
+		if style.face == "goggles" then
+			k.add(v(0.4, 0.95, 0.95), at(s * eyeX, eyeY, -0.98) * ALONG_Z, Color3.fromRGB(150, 226, 234), M.SmoothPlastic, CYL)
+		elseif style.face == "glasses" then
+			k.add(v(0.25, 0.8, 0.8), at(s * eyeX, eyeY, -1.02) * ALONG_Z, CREAM, M.SmoothPlastic, CYL)
+		else
+			feature(k, "White" .. side, v(0.64, 0.74, 0.34), at(s * eyeX, eyeY, -0.95), CREAM)
+		end
+		feature(k, "Pupil" .. side, v(0.3, 0.4, 0.14), at(s * eyeX, eyeY, front), INK)
+		feature(k, "Brow" .. side, v(0.66, 0.19, 0.24), at(s * eyeX, browY, front - 0.05), brow)
+		feature(k, "Mouth" .. side, v(0.42, 0.16, 0.22), at(s * 0.16, lipY, lipZ), LIPS)
+	end
+	if style.face == "monocle" then
+		k.add(v(0.14, 0.95, 0.95), at(eyeX, eyeY, -0.95) * ALONG_Z, BRASS, M.Metal, CYL)
+	end
+end
+
 function DriverModel.build(k: RigKit.Kit, style: Style)
 	local bulk = style.bulk or 1
 	local skin, coat, accent, hair = style.skin, style.coat, style.accent, style.hairColor
@@ -105,34 +165,25 @@ function DriverModel.build(k: RigKit.Kit, style: Style)
 		chest.Size = v(2.4 * bulk, 2.5, 1.8 * bulk)
 		chest.Color = coat
 		chest.Material = M.Fabric
-		local mesh = Instance.new("SpecialMesh")
-		mesh.MeshType = Enum.MeshType.Sphere
-		mesh.Parent = chest
-		for _, s in { -1, 1 } do
-			k.fine(v(0.75 * bulk, 0.75, 2.5), at(s * 1.05 * bulk, 0.05, -1.05) * rot(8, s * 14, 0), coat, M.Fabric, "Egg")
+		egg(chest)
+		if not k.lite then
+			for _, s in { -1, 1 } do -- on the wheel, until there is something to wave about
+				k.mover(s < 0 and "armL" or "armR", at(s * 1.05 * bulk, 0.05, -1.05) * rot(8, s * 14, 0), function(sleeve)
+					sleeve.Size = v(0.75 * bulk, 0.75, 2.5)
+					sleeve.Color, sleeve.Material = coat, M.Fabric
+					egg(sleeve)
+					k.add(v(0.72, 0.72, 0.72), at(0, 0, -1.25), skin, M.SmoothPlastic, BALL)
+				end)
+			end
 		end
 
-		k.mount(v(0, 2, -0.1), k.level, function()
-			k.add(v(2.1, 2.2, 2.1), at(0, 0, 0), skin, M.SmoothPlastic, "Egg")
+		k.mover("head", at(0, 2, -0.1), function(head)
+			head.Size = v(2.1, 2.2, 2.1)
+			head.Color = skin
+			egg(head)
 			hats[style.hat](k, style.hatColor, accent)
 
-			if style.face == "goggles" then
-				for _, s in { -1, 1 } do
-					k.fine(v(0.4, 0.9, 0.9), at(s * 0.48, 0.18, -0.98) * ALONG_Z, Color3.fromRGB(120, 214, 224), M.SmoothPlastic, CYL)
-				end
-			elseif style.face == "glasses" then
-				for _, s in { -1, 1 } do
-					k.fine(v(0.25, 0.75, 0.75), at(s * 0.47, 0.15, -1.02) * ALONG_Z, CREAM, M.SmoothPlastic, CYL)
-				end
-				k.fine(v(2, 0.16, 0.16), at(0, 0.3, -1.05), BRASS, M.Metal, CYL)
-			else
-				for _, s in { -1, 1 } do
-					k.fine(v(0.26, 0.42, 0.2), at(s * 0.42, 0.12, -0.97), INK, M.SmoothPlastic, "Egg")
-				end
-				if style.face == "monocle" then
-					k.fine(v(0.14, 0.85, 0.85), at(0.45, 0.12, -0.92) * ALONG_Z, BRASS, M.Metal, CYL)
-				end
-			end
+			face(k, style)
 
 			local top: any = style.hat == "none" and k.add or k.fine -- a light rig needs no hair under a hat
 			if style.hair == "short" then
@@ -200,14 +251,18 @@ function DriverModel.random(seed: number, paint: Color3): Style
 	elseif roll < 0.34 then
 		beard = "tash"
 	end
+	local hat, hair = pick(HATS), pick(HAIRSTYLES)
+	if hat ~= "none" and (hair == "bun" or hair == "puffs") then
+		hair = "short" -- it would only stick out through the hat
+	end
 	return {
 		skin = pick(SKINS),
 		coat = pick(COATS),
 		accent = paint:Lerp(CREAM, 0.25), -- tied to the rig, so the pair read as a team
-		hat = pick(HATS),
+		hat = hat,
 		hatColor = pick(COATS),
 		face = pick({ "goggles", "goggles", "glasses", "bare" }),
-		hair = pick(HAIRSTYLES),
+		hair = hair,
 		hairColor = pick(HAIRS),
 		beard = beard,
 		neck = pick({ "scarf", "scarf", "collar" }),

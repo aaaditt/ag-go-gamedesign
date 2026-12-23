@@ -43,6 +43,8 @@ return {
 		overtaken = { 9119226279, 0.5 }, -- Slow Whoosh, Airy Rumble
 		finalStretch = { 9113584754, 0.5 }, -- Brass Hand Bell: the last-lap bell
 		gateBell = { 9114556826, 0.5 }, -- Gas Pump Bell: the group race vote opens
+		wipeShut = { 9113059926, 0.35 }, -- Air Chuff: the shutters close
+		wipeOpen = { 9119226279, 0.35 }, -- Slow Whoosh, Airy Rumble: and open
 		-- gadgets (the Glass Dome is `shield`)
 		kickvalve = { 9113059926, 0.8 }, -- Air Chuff
 		clapper = { 9113552058, 0.7 }, -- Boom, Deep Resonant Impact
@@ -60,6 +62,7 @@ return {
 		pass = { 9119228137, 9119227893, 9119227910 }, -- Slow Whoosh, Beefy, Airy Pass By
 		thunderFar = { 9120018172, 9120018216 }, -- Thunder, Distant Boom
 		thunderNear = { 9120016256, 9120020523, 93488774972627 }, -- Thunder Cracks, Lightning, Crack
+		partyHorn = { 9117240781, 9117240797, 9117241248, 9117241274, 9117241450, 9117241455, 9117241719 }, -- Party Horns
 	} :: { [string]: { number } },
 
 	horn = { 9114661198, 0.9 }, -- bus horn, heard around the rig
@@ -169,6 +172,22 @@ return {
 			},
 		},
 	} :: { [string]: { every: { number }, beds: { { volume: number, takes: { number } } }, spots: { { number } } } },
+
+	-- The people watching: { asset id, loudest volume }. Always under the music.
+	crowd = {
+		murmur = { 9113273896, 0.16 }, -- Bar Crowd Yelling 2, 84 s: the low bed
+		children = { 9116180788, 0.1 }, -- Kids Game, Distant Children Playing, 11 s: over it, now and then
+		cheer = { 9120974700, 0.5 }, -- Wrestling Crowd 9, 5 s: swells for what you do
+		horn = 0.16, -- volume of takes.partyHorn
+	},
+
+	-- a call that welcomes you to each world's start line: { asset id, volume }
+	intro = {
+		{ 9114898444, 0.26 }, -- Kazoo Fanfare 3
+		{ 9114898840, 0.26 }, -- Kazoo Fanfare 9
+		{ 9120750794, 0.4 }, -- Wind Chimes
+		{ 9113890366, 0.26 }, -- Conch Shell, Long Notes
+	} :: { { number } },
 
 	-- one track for the yard, one per world
 	music = {

@@ -1,6 +1,7 @@
 --!strict
--- First-race coaching: one short tip at a time, shown when it is useful and gone once
--- done. Runs until settings.tutorialDone is saved; Settings can replay it.
+-- First-race coaching: one short tip at a time, when it is useful and there is a hand free
+-- to try it: never during an attack, in the air or in the last stretch. Each tip is seen
+-- once. Runs until settings.tutorialDone is saved; Settings can replay it.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -9,126 +10,137 @@ local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Bus = require(Shared:WaitForChild("ClientBus"))
+local Director = require(Shared:WaitForChild("Director"))
 local InputState = require(Shared:WaitForChild("InputState"))
 local Prompts = require(Shared:WaitForChild("Prompts"))
+local State = require(Shared:WaitForChild("DriveState"))
 local K = require(Shared:WaitForChild("UIKit"))
 
 local player = Players.LocalPlayer
 local saveRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("SaveSettings") :: RemoteEvent
 
-local gui = K.screen("Tips", 4)
-local card = K.frame(gui, UDim2.fromOffset(620, 52), UDim2.new(0.5, 0, 1, -156), K.INK, 12)
-card.AnchorPoint = Vector2.new(0.5, 1)
-card.BackgroundTransparency = 0.08
-card.Visible = false
-K.fit(card)
-K.new("UIStroke", { Color = K.BRASS, Thickness = 2 }, card)
-local tab = K.text(card, "TIP", 18, { Size = UDim2.new(0, 54, 1, 0), BackgroundTransparency = 0, BackgroundColor3 = K.BRASS, TextColor3 = K.INK, FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center })
-K.corner(tab, 12)
--- above the driving messages, which sit 100 pixels up; on touch also above the speedometer
-local function place()
-	local fit = card:FindFirstChildOfClass("UIScale")
-	local scale = fit and fit.Scale or 1
-	local up = 112 + 44 * scale
-	if Prompts.onTouch() then
-		up = math.max(up, 22 + 164 * scale)
-	end
-	card.Position = UDim2.new(0.5, 0, 1, -up)
-end
-Prompts.watch(place)
-gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
-	task.defer(place) -- after K.fit has rescaled the card
-end)
-local label = K.text(card, "", 21, { Size = UDim2.new(1, -78, 1, 0), Position = UDim2.fromOffset(66, 0), FontFace = K.BODY_BOLD, TextXAlignment = Enum.TextXAlignment.Center })
+local READ = 2 -- seconds on screen, all told, before a tip counts as seen
+local AFTER_ATTACK = 3
+local LOOK_EVERY = 0.25
 
-local learned: { [string]: boolean } = {}
-local showing: string? = nil
+local finished: { [string]: boolean } = {} -- seen, or shown to be known already
+local read: { [string]: number } = {}
+local current: string? = nil
 local racing, raceTime, steered = false, 0, 0
+local airTime, missedGlide = 0, false
+local busyUntil, lastStretch = 0, false
 
 local function tutorialDone(): boolean
 	return K.json(player:GetAttribute("SettingsJson")).tutorialDone == true
 end
 
-local function hide()
-	showing = nil
-	card.Visible = false
+local function calm(): boolean
+	return racing and not lastStretch and airTime < 0.35 and not State.wrongWay and os.clock() > busyUntil
 end
-local function show(tip: string, seconds: number?)
-	if learned[tip] or tutorialDone() then
-		return
-	end
-	showing = tip
-	label.Text = Prompts.get(tip)
-	card.Visible = true
-	K.pop(card)
-	if seconds then
-		task.delay(seconds, function()
-			if showing == tip then
-				hide()
+
+local function offer(tip: string, text: string)
+	current = tip
+	Director.say({
+		kind = "tip",
+		key = "tip",
+		text = text,
+		low = true,
+		when = calm,
+		done = function(shownFor: number)
+			read[tip] = (read[tip] or 0) + shownFor
+			if read[tip] >= READ then
+				finished[tip] = true
 			end
-		end)
-	end
+			current = nil
+			busyUntil = math.max(busyUntil, os.clock() + 2) -- a breath before the next
+		end,
+	})
 end
 local function learn(tip: string)
-	learned[tip] = true
-	if showing == tip then
-		hide()
+	finished[tip] = true
+	if current == tip then
+		Director.cancel("tip")
+	end
+end
+
+-- the most useful thing to say right now, if any
+local function choose()
+	if not finished.steer and raceTime > 1.5 then
+		offer("steer", Prompts.get("steer"))
+	elseif not finished.glide and missedGlide then
+		-- they just landed, so it is advice for the next jump
+		offer("glide", (Prompts.get("glide"):gsub("^You're flying! Hold", "In the air, hold")))
+	elseif not finished.skid and raceTime > 8 and math.abs(InputState.shownSteer) > 0.6 then
+		offer("skid", Prompts.get("skid")) -- a skid only pays in a corner
+	elseif not finished.gadget and raceTime > 22 and ((player:GetAttribute("GadgetCharges") :: number?) or 0) > 0 then
+		local text = Prompts.get("gadget")
+		offer("gadget", text:match("^.-%.") or text) -- what to press; the rest can wait
 	end
 end
 
 Bus.on("launch", function()
 	racing, raceTime = true, 0
-	hide()
-	task.delay(1.5, function()
-		if racing then
-			show("steer", 8)
-		end
-	end)
+	airTime, missedGlide, busyUntil, lastStretch = 0, false, 0, false
 end)
 Bus.on("reset", function()
 	racing = false
-	hide()
+end)
+Bus.on("finalStretch", function()
+	lastStretch = true
+end)
+Bus.on("incoming", function()
+	busyUntil = os.clock() + AFTER_ATTACK
+end)
+Bus.on("airborne", function()
+	missedGlide = true -- until they glide
 end)
 Bus.on("skidBoost", function()
 	learn("skid")
-end)
-Bus.on("airborne", function()
-	show("glide", 2.5)
 end)
 Bus.on("gadgetUsed", function()
 	learn("gadget")
 end)
 Bus.on("finished", function()
 	racing = false
-	hide()
 	if not tutorialDone() then
 		saveRemote:FireServer(HttpService:JSONEncode({ tutorialDone = true }))
 	end
 end)
 
+local since = 0
 RunService.Heartbeat:Connect(function(dt)
 	if not racing then
 		return
 	end
 	raceTime += dt
+	airTime = State.grounded and 0 or airTime + dt
 	steered += math.abs(InputState.shownSteer) * dt
-	if steered > 1.5 then
+	if steered > 1 and not finished.steer then
 		learn("steer")
 	end
-	if InputState.glideHeld and showing == "glide" then
+	if airTime > 0.1 and InputState.glideHeld and not finished.glide then
 		learn("glide")
 	end
-	-- a skid only pays in a corner, so wait for one
-	if not showing and raceTime > 8 and math.abs(InputState.shownSteer) > 0.6 then
-		show("skid", 7)
-	elseif not showing and raceTime > 22 and ((player:GetAttribute("GadgetCharges") :: number?) or 0) > 0 then
-		show("gadget", 7)
+	since += dt
+	if since < LOOK_EVERY then
+		return
+	end
+	since = 0
+	if current and not Director.has("tip") then
+		current = nil -- it was dropped while it waited
+	end
+	if not current and calm() and not tutorialDone() then
+		choose()
 	end
 end)
 
+local wasDone = tutorialDone()
 player:GetAttributeChangedSignal("SettingsJson"):Connect(function()
-	if not tutorialDone() then
-		table.clear(learned) -- "Replay tutorial"
+	local done = tutorialDone()
+	if wasDone and not done then
+		table.clear(finished) -- "Replay tutorial"
+		table.clear(read)
 		steered = 0
 	end
+	wasDone = done
 end)

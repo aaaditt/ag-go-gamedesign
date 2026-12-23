@@ -13,6 +13,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Bus = require(Shared:WaitForChild("ClientBus"))
 local Gadgets = require(Shared:WaitForChild("Gadgets"))
 local Quality = require(Shared:WaitForChild("Quality"))
+local HudKit = require(Shared:WaitForChild("HudKit"))
 local K = require(Shared:WaitForChild("UIKit"))
 
 local player = Players.LocalPlayer
@@ -504,9 +505,9 @@ function casts.clapper(_, root, _, _, color)
 			clapped = true
 			burst("spark", cf.Position, 26, color)
 			local floor = floorOf(root)
-			shock(floor, 4, 80, 0.7, color, 4)
-			shock(floor * CFrame.new(0, 2.5, 0), 3, 62, 0.65, K.CREAM, 2)
-			shock(floor * CFrame.new(0, 5, 0), 2, 44, 0.6, color, 1.5)
+			shock(floor, 4, 80, 0.7, color, 1.8)
+			shock(floor * CFrame.new(0, 2.5, 0), 3, 62, 0.65, K.CREAM, 0.9)
+			shock(floor * CFrame.new(0, 5, 0), 2, 44, 0.6, color, 0.7)
 		end
 	end, function()
 		drop(left)
@@ -581,8 +582,8 @@ end
 
 function casts.coldsnap(_, root, _, _, color)
 	local floor = floorOf(root)
-	shock(floor, 4, 130, 0.9, color, 5)
-	shock(floor * CFrame.new(0, 1.5, 0), 3, 110, 1, WHITE, 2)
+	shock(floor, 4, 130, 0.9, color, 2)
+	shock(floor * CFrame.new(0, 1.5, 0), 3, 110, 1, WHITE, 0.9)
 	burst("snow", root.Position + Vector3.yAxis * 3, 46, WHITE)
 	burst("puff", root.Position, 14, ICE)
 	-- crystals bursting up in a circle round the rig
@@ -684,7 +685,7 @@ function casts.stopwatch(_, root, _, _, color)
 	clockAbove(root, 2.4, 1.1, 14, false)
 	local floor = floorOf(root)
 	for i = 0, 2 do
-		task.delay(i * 0.22, shock, floor, 5, 230, 1.5, i == 1 and K.CREAM or color, 4 - i)
+		task.delay(i * 0.22, shock, floor, 5, 230, 1.5, i == 1 and K.CREAM or color, 1.8 - i * 0.4)
 	end
 	burst("spark", root.Position + Vector3.yAxis * 12, 20, color)
 end
@@ -740,6 +741,29 @@ function strikes.stopwatch(root, seconds)
 end
 
 -- ============ an attack on us, on its way ============
+-- A soft glow on the one edge of the screen it comes from. Its own screen, because the
+-- others start below Roblox's top bar and would cut it off in a hard line.
+local edgeGui = K.screen("AttackEdge", 0)
+edgeGui.ScreenInsets = Enum.ScreenInsets.None
+local EDGES: { [string]: { any } } = { -- size, position, which way it fades
+	left = { UDim2.fromScale(0.1, 1), UDim2.new(), 0 },
+	right = { UDim2.fromScale(0.1, 1), UDim2.fromScale(0.9, 0), 180 },
+	ahead = { UDim2.fromScale(1, 0.13), UDim2.new(), 90 },
+	behind = { UDim2.fromScale(1, 0.13), UDim2.fromScale(0, 0.87), 270 },
+}
+local edge = K.frame(edgeGui, UDim2.new(), UDim2.new(), K.CORAL)
+edge.BackgroundTransparency = 1
+local edgeFade = K.new("UIGradient", { Transparency = NumberSequence.new(0, 1) }, edge) :: UIGradient
+local function sideOf(at: Vector3): string
+	local cam = workspace.CurrentCamera
+	local seenAt = cam and cam.CFrame:PointToObjectSpace(at) or Vector3.zAxis
+	if math.abs(seenAt.X) > math.abs(seenAt.Z) * 0.6 then
+		return seenAt.X < 0 and "left" or "right"
+	end
+	return seenAt.Z < 0 and "ahead" or "behind"
+end
+
+local AIM_FOR = 0.4 -- seconds the line from the attacker is seen: who, not how long
 local warning = 0 -- counts up; a newer one, or none, ends the last
 local function incoming(by: any, seconds: number, color: Color3)
 	warning += 1
@@ -750,6 +774,11 @@ local function incoming(by: any, seconds: number, color: Color3)
 		return
 	end
 	local from = rootOf(by)
+	edge.BackgroundTransparency = 1
+	if from then
+		local side = EDGES[sideOf(from.Position)]
+		edge.Size, edge.Position, edgeFade.Rotation = side[1], side[2], side[3]
+	end
 	local ring, inner = takeRing(K.CORAL), takeRing(color)
 	local aim = takeBolt(color)
 	local charge = take(BALL, M.Neon, color, Vector3.one)
@@ -764,30 +793,38 @@ local function incoming(by: any, seconds: number, color: Color3)
 			end
 			return
 		end
-		-- a target closing round us, blinking faster as it does
-		local blink = math.sin(now * (14 + 26 * t)) > -0.3 and 1 or 0.35
-		local cf = floorOf(me) * CFrame.Angles(0, now * 2, 0)
-		putRing(ring, cf, 24 - 16 * t, 1.6 * blink)
-		putRing(inner, cf, 7, 0.7)
+		-- one thin ring closing on another: when they meet, it lands
+		local come = math.min(t * seconds / HudKit.T.quick, 1)
+		local cf = floorOf(me)
+		putRing(ring, cf, 22 - 15 * t, (0.35 + 0.4 * t) * come)
+		putRing(inner, cf, 7, 0.3 * come)
+		if from then -- two soft pulses, gone by the time it lands
+			edge.BackgroundTransparency = 1 - 0.6 * math.sin(math.min(t, 1) * 2 * math.pi) ^ 2
+		end
 		if from and from.Parent then
 			local top = from.CFrame * Vector3.new(0, 9, 0)
 			charge.CFrame = CFrame.new(top)
-			charge.Size = Vector3.one * (0.6 + 2.8 * t)
-			putBolt(aim, top, me.Position + Vector3.yAxis * 2, 0.1, 0.14 + 0.3 * t * blink)
+			charge.Size = Vector3.one * (0.6 + 1.8 * t)
+			putBolt(aim, top, me.Position + Vector3.yAxis * 2, 0.1, 0.35 * math.max(1 - t * seconds / AIM_FOR, 0))
 		else
 			charge.Transparency = 1
 		end
 	end, function()
+		if warning == mine then
+			edge.BackgroundTransparency = 1
+		end
 		giveRing(ring)
 		giveRing(inner)
 		giveBolt(aim)
 		give(charge)
 	end)
 end
+local function callOff()
+	warning += 1
+	K.tween(edge, HudKit.T.leave, { BackgroundTransparency = 1 })
+end
 for _, event in { "reset", "finished" } do
-	Bus.on(event, function()
-		warning += 1
-	end)
+	Bus.on(event, callOff)
 end
 
 -- ============ messages ============
@@ -796,7 +833,7 @@ fxRemote.OnClientEvent:Connect(function(fx: { [string]: any })
 	if fx.action == "incoming" then
 		incoming(fx.by, fx.seconds or 1.2, g and g.color or K.CORAL)
 	elseif fx.action == "incomingOff" then
-		warning += 1
+		callOff()
 	elseif fx.action == "cast" and g then
 		local root = rootOf(fx.by)
 		if root and seen(root.Position) then

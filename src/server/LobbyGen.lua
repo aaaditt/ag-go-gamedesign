@@ -3,7 +3,8 @@
 -- saved place (hand-designed) it is never touched. Scripts only need the named
 -- anchor parts: SpawnPlatform, PlayPortal, GaragePortal, MultiplayerPortal,
 -- MapBoard, GadgetStand. Nicer with, but fine without: ShowRig, Marquee, JobsBoard,
--- TopBoard, BellLever, Bell.
+-- TopBoard, BellLever, Bell. Whatever scripts look up in here by name must be solid, touchable
+-- or listed in NAMED: the rest goes into chunks that clients put away while racing.
 --
 -- This file lays the ground, the edge and the gates. LobbyWorks is the building behind
 -- them, LobbyFair is what stands on the plaza. Budget: 1,400 parts, 10 PointLights.
@@ -12,6 +13,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Tracks = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Tracks"))
 local Kit = require(script.Parent:WaitForChild("LobbyKit"))
+local LodChunks = require(script.Parent:WaitForChild("LodChunks"))
 local Works = require(script.Parent:WaitForChild("LobbyWorks"))
 local Fair = require(script.Parent:WaitForChild("LobbyFair"))
 
@@ -20,6 +22,8 @@ local M = Enum.Material
 local v = Vector3.new
 local at = CFrame.new
 local WALL_TOP = 75 -- higher than any toy can throw you
+
+local NAMED = { Marquee = true, BellLever = true, Bell = true, Airship = true, ShowRig = true, Turntable = true }
 
 local LobbyGen = {}
 
@@ -162,6 +166,17 @@ function LobbyGen.Build(): Folder
 
 	Works.build(lobby, Tracks.byId[Tracks.DEFAULT].name)
 	Fair.build(lobby, anchor)
+
+	local trim = Instance.new("Folder")
+	for _, thing in lobby:GetChildren() do
+		local loose = thing:IsA("Model") or (thing:IsA("BasePart") and not thing.CanCollide and not thing.CanTouch)
+		if loose and not NAMED[thing.Name] then
+			thing.Parent = trim
+		end
+	end
+	local root = LodChunks.root(lobby, "Trim")
+	root:SetAttribute("Yard", true)
+	LodChunks.split(root, trim, 1.4, 5)
 	return lobby
 end
 

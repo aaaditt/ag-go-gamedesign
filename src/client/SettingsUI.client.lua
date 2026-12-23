@@ -3,6 +3,7 @@
 -- tutorial". Saved through SaveSettings; whoever uses a setting reads it back from the
 -- SettingsJson attribute.
 
+local GuiService = game:GetService("GuiService")
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -41,17 +42,35 @@ local panel = K.panel(gui, UDim2.fromOffset(W, H), UDim2.new(1, -10, 0, 62))
 panel.AnchorPoint = Vector2.new(1, 0)
 panel.Visible = false
 K.fitIn(panel, 1240, 620)
+local PANEL_IN, PANEL_OUT = panel.Position, UDim2.new(1, W * 1.8 + 40, 0, 62)
+local shown = false
 local function show(on: boolean)
-	panel.Visible = on
+	if on == shown then
+		return
+	end
+	shown = on
 	if on then
-		K.pop(panel)
+		panel.Position = PANEL_OUT
+		panel.Visible = true
+		K.spring(panel, 0.32, { Position = PANEL_IN })
+	else
+		K.leave(panel, 0.22, { Position = PANEL_OUT })
+		task.delay(0.24, function()
+			if not shown then
+				panel.Visible = false
+			end
+		end)
+		local selected = GuiService.SelectedObject
+		if not (selected and selected:IsDescendantOf(panel)) then
+			return -- a menu that opened meanwhile keeps its place
+		end
 	end
 	K.select(on and panel:FindFirstChild("First") :: GuiObject? or nil)
 end
 gear = K.button(gui, "", UDim2.fromOffset(44, 44), UDim2.new(1, -54, 0, 8), K.INK2, function()
-	show(not panel.Visible)
+	show(not shown)
 end)
-K.icon(gear, "gear", 28, UDim2.fromOffset(8, 7))
+K.wiggleOn(gear, K.icon(gear, "gear", 28, UDim2.fromOffset(8, 7)))
 K.text(panel, "SETTINGS", 32, { Position = UDim2.fromOffset(28, 10), Size = UDim2.fromOffset(240, 44), FontFace = K.DISPLAY, TextColor3 = K.BRASS })
 K.button(panel, "CLOSE", UDim2.fromOffset(104, 42), UDim2.fromOffset(W - 130, 14), K.INK3, function()
 	show(false)
@@ -173,12 +192,10 @@ player:GetAttributeChangedSignal("SettingsJson"):Connect(function()
 end)
 Quality.watch(redraw)
 Bus.on("launch", function()
-	if panel.Visible then
-		show(false)
-	end
+	show(false)
 end)
 UserInputService.InputBegan:Connect(function(input)
-	if input.KeyCode == Enum.KeyCode.ButtonB and panel.Visible then
+	if input.KeyCode == Enum.KeyCode.ButtonB then
 		show(false)
 	end
 end)

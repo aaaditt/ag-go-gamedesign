@@ -22,6 +22,7 @@ local Courses = require(script.Parent:WaitForChild("Courses"))
 
 local RaceState = {}
 
+local GROUP_COUNTDOWN = 3.2 -- a group sees 3-2-1 first; a changed client must not skip it
 local MAX_AVERAGE_SPEED = 120 -- studs/s; above any boost, so no honest run averages it
 local NODE_REACH = 80 -- studs from a checkpoint that count as reaching it
 local NODE_WINDOW = 14 -- checkpoints a laggy rig may jump between two samples
@@ -204,7 +205,11 @@ function RaceState.begin(player: Player): (boolean, string?)
 	if not ready then
 		return false, why
 	end
-	local courseId = RaceState.heatOf(player).courseId
+	local heat = RaceState.heatOf(player)
+	if heat.isGroup and os.clock() - heat.startedAt < GROUP_COUNTDOWN then
+		return false, "Wait for the start."
+	end
+	local courseId = heat.courseId
 	local def = Challenges.byId[(player:GetAttribute("ChallengeId") :: string?) or ""]
 	if not def or def.trackId ~= courseId then
 		return false, "Pick an event first."

@@ -1,7 +1,8 @@
 --!strict
--- What you see while racing: clock and course bar (top), place and standings (left), short
--- callouts under the clock, and the 3-2-1-GO. Redrawn ten times a second, not every frame.
+-- What you see while racing: clock and course bar (top), place and standings (left) and
+-- the 3-2-1-GO. Callouts are handed to the Director. Redrawn ten times a second, not every frame.
 
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -10,6 +11,7 @@ local TweenService = game:GetService("TweenService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Bus = require(Shared:WaitForChild("ClientBus"))
 local Course = require(Shared:WaitForChild("Course"))
+local Director = require(Shared:WaitForChild("Director"))
 local HudKit = require(Shared:WaitForChild("HudKit"))
 local K = require(Shared:WaitForChild("UIKit"))
 local Prompts = require(Shared:WaitForChild("Prompts"))
@@ -33,8 +35,8 @@ local gui = K.screen("RaceHUD", 1)
 local top = K.frame(gui, UDim2.fromOffset(560, 64), UDim2.new(0.5, 0, 0, 8), K.INK, 14)
 top.AnchorPoint = Vector2.new(0.5, 0)
 top.BackgroundTransparency = 0.12
-top.Visible = false
 HudKit.fit(top, 344) -- LEAVE and the settings gear sit in the corner
+local topGlide = HudKit.glide(top, UDim2.fromOffset(0, -190)) -- past Roblox's top bar too
 K.new("UIStroke", { Color = K.BRASS, Thickness = 2, Transparency = 0.35 }, top)
 local eventLabel = K.text(top, "", 18, { Position = UDim2.fromOffset(20, 6), Size = UDim2.fromOffset(180, 34), TextColor3 = K.SAND, FontFace = K.BODY_BOLD, TextTruncate = Enum.TextTruncate.AtEnd })
 local leftLabel = K.text(top, "", 18, { Position = UDim2.new(1, -200, 0, 6), Size = UDim2.fromOffset(180, 34), TextColor3 = K.SAND, FontFace = K.BODY_BOLD, TextXAlignment = Enum.TextXAlignment.Right })
@@ -59,12 +61,12 @@ local rivalDots: { Frame } = {} -- made as needed, then reused
 -- ============ left: place and standings ============
 local ROWS, ROW_H = 5, 28
 local left = K.frame(gui, UDim2.fromOffset(232, 88 + ROWS * ROW_H), UDim2.new())
-left.Visible = false
 HudKit.fit(left, 585) -- on a phone it must also stay left of the course bar
+local leftGlide = HudKit.glide(left, UDim2.fromOffset(-300, 0))
 Prompts.watch(function() -- on a phone, clear of the thumb buttons below
 	local touch = Prompts.onTouch()
 	left.AnchorPoint = Vector2.new(0, touch and 1 or 0.5)
-	left.Position = touch and UDim2.new(0, 14, 0.57, 0) or UDim2.new(0, 18, 0.5, 0)
+	leftGlide.moveTo(touch and UDim2.new(0, 14, 0.57, 0) or UDim2.new(0, 18, 0.5, 0))
 end)
 local plate = K.frame(left, UDim2.fromOffset(232, 80), UDim2.new(), K.INK, 14)
 plate.BackgroundTransparency = 0.12
@@ -90,65 +92,17 @@ for i = 1, ROWS do
 end
 
 -- ============ callouts ============
--- One at a time on a ribbon tucked under the clock, above where the road is drawn.
-local ribbonHolder = K.frame(gui, UDim2.fromOffset(620, 40), UDim2.new(0.5, 0, 0, 0))
-ribbonHolder.AnchorPoint = Vector2.new(0.5, 0)
-HudKit.fit(ribbonHolder, 40)
-local function placeRibbon()
-	ribbonHolder.Position = UDim2.new(0.5, 0, 0, 14 + top.AbsoluteSize.Y)
+-- the Director decides when each is seen, on its ribbon under the clock
+local topFit = top:FindFirstChildOfClass("UIScale") :: UIScale
+local function placeUnder()
+	Director.under(math.ceil(12 + top.Size.Y.Offset * topFit.Scale))
 end
-top:GetPropertyChangedSignal("AbsoluteSize"):Connect(placeRibbon)
-placeRibbon()
-local ribbon = K.frame(ribbonHolder, UDim2.fromScale(1, 1), UDim2.fromScale(0.5, 0.5), K.INK)
-ribbon.AnchorPoint = Vector2.new(0.5, 0.5)
-ribbon.Visible = false
-local ribbonScale = HudKit.scaler(ribbon)
-K.new("UIGradient", { Transparency = NumberSequence.new({
-	NumberSequenceKeypoint.new(0, 1),
-	NumberSequenceKeypoint.new(0.28, 0.2),
-	NumberSequenceKeypoint.new(0.72, 0.2),
-	NumberSequenceKeypoint.new(1, 1),
-}) }, ribbon)
-local ribbonText = K.text(ribbon, "", 28, { Size = UDim2.fromScale(1, 1), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center, TextStrokeTransparency = 0.6 })
-local ribbonFlags = {
-	HudKit.icon(ribbon, "flag", UDim2.fromOffset(28, 28), UDim2.new(0.5, -128, 0.5, 0), K.CREAM, K.INK),
-	HudKit.icon(ribbon, "flag", UDim2.fromOffset(28, 28), UDim2.new(0.5, 128, 0.5, 0), K.CREAM, K.INK),
-}
-
-type Callout = { text: string, color: Color3, final: boolean }
-local queue: { Callout } = {}
-local calling = false
-local function callout(text: string, color: Color3, final: boolean?)
-	if not racing then
-		return
+topFit:GetPropertyChangedSignal("Scale"):Connect(placeUnder)
+placeUnder()
+local function callout(text: string, color: Color3, kind: string?, key: string?)
+	if racing then
+		Director.say({ kind = kind or "callout", key = key, text = text, color = color })
 	end
-	if final then
-		table.clear(queue)
-	elseif #queue >= 2 then
-		table.remove(queue, queue[1].final and 2 or 1) -- old news, but never the final stretch
-	end
-	table.insert(queue, { text = text, color = color, final = final == true })
-	if calling then
-		return
-	end
-	calling = true
-	while #queue > 0 do
-		local item = table.remove(queue, 1) :: Callout
-		ribbonText.Text = item.text
-		ribbonText.TextColor3 = item.color
-		for _, flag in ribbonFlags do
-			flag.Visible = item.final
-		end
-		ribbon.Visible = true
-		HudKit.punch(ribbonScale, item.final and 1.5 or 1.2)
-		task.wait(item.final and 1.7 or 1)
-	end
-	ribbon.Visible = false
-	calling = false
-end
-local function hush()
-	table.clear(queue)
-	ribbon.Visible = false
 end
 
 -- ============ who is in this race ============
@@ -219,7 +173,7 @@ local function drawPlace(place: number, total: number, now: number)
 			bigLabel.TextColor3 = gained and K.GOOD or K.BAD
 			HudKit.punch(bigScale, gained and 1.45 or 0.75, 0.35)
 			if gained and place == 1 then
-				task.spawn(callout, "You're in the lead!", K.BRASS)
+				callout("You're in the lead!", K.BRASS, "lead", "place")
 			end
 		end
 	end
@@ -284,7 +238,7 @@ local function drawBar(total: number)
 		stretch.BackgroundTransparency = 0
 		barFill.BackgroundColor3 = K.CORAL
 		Bus.fire("finalStretch")
-		task.spawn(callout, "FINAL STRETCH", K.BRASS, true)
+		Director.say({ kind = "final", text = "FINAL STRETCH", color = K.BRASS, flags = true })
 	end
 end
 
@@ -330,7 +284,7 @@ local function redraw()
 			bigLabel.TextColor3 = have >= want and K.GOOD or K.BRASS
 			HudKit.punch(bigScale, 1.15)
 			if have == want then
-				task.spawn(callout, "Enough cogs! Extra ones earn stars", K.GOOD)
+				callout("Enough cogs! Extra ones earn stars", K.GOOD)
 			end
 		end
 	end
@@ -339,12 +293,12 @@ end
 
 local function hideHud()
 	racing = false
-	top.Visible, left.Visible = false, false
-	hush()
+	topGlide.show(false)
+	leftGlide.show(false)
 end
 
--- the plate says what matters in this event
-local function setUpPlate()
+-- the plate says what matters in this event; false when there is nothing to say
+local function setUpPlate(): boolean
 	local mode = challenge and challenge.mode or "GrandRace"
 	bigLabel.Text, smallLabel.Text = "", ""
 	bigLabel.TextColor3 = K.CREAM
@@ -353,7 +307,6 @@ local function setUpPlate()
 	for _, row in rows do
 		row.frame.Visible = false
 	end
-	left.Visible = true
 	if mode == "CogRush" then
 		smallLabel.Text = "cogs"
 	elseif mode == "GateRun" then
@@ -361,27 +314,37 @@ local function setUpPlate()
 		smallLabel.Text = "gates"
 	elseif mode == "BeatClock" then
 		local best = K.json(player:GetAttribute("BestTimesJson"))[challenge and challenge.id or ""]
-		left.Visible = type(best) == "number"
-		if left.Visible then
-			bigLabel.Text = ("%.1f"):format(best :: any)
-			smallLabel.Text = "your best"
+		if type(best) ~= "number" then
+			return false
 		end
+		bigLabel.Text = ("%.1f"):format(best)
+		smallLabel.Text = "your best"
 	end
+	return true
 end
 
 -- ============ 3-2-1-GO ============
-local countHolder = K.frame(gui, UDim2.fromOffset(420, 260), UDim2.fromScale(0.5, 0.36))
+-- in the sky, above where the road is drawn; the clock only comes down once it has gone
+local countHolder = K.frame(gui, UDim2.fromOffset(420, 150), UDim2.new())
 countHolder.AnchorPoint = Vector2.new(0.5, 0.5)
 K.fit(countHolder)
+local function placeCount()
+	local cam = workspace.CurrentCamera
+	local sky = cam.ViewportSize.Y * HudKit.ROAD_TOP - GuiService:GetGuiInset().Y
+	countHolder.Position = UDim2.new(0.5, 0, 0, math.max(sky / 2, 40))
+end
+workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(placeCount)
+placeCount()
 local ring = K.frame(countHolder, UDim2.fromOffset(120, 120), UDim2.fromScale(0.5, 0.5))
 ring.AnchorPoint = Vector2.new(0.5, 0.5)
 K.new("UICorner", { CornerRadius = UDim.new(0.5, 0) }, ring)
 local ringStroke = K.new("UIStroke", { Thickness = 10, Transparency = 1, Color = K.BRASS }, ring) :: UIStroke
-local countLabel = K.text(countHolder, "", 190, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(1, 1), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center, TextTransparency = 1 })
+local countLabel = K.text(countHolder, "", 150, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(1, 1), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center, TextTransparency = 1 })
 local countStroke = K.new("UIStroke", { Color = K.INK, Thickness = 6, Transparency = 1 }, countLabel) :: UIStroke
 local countScale = HudKit.scaler(countLabel)
 local countToken = 0
 local function slam(text: string, color: Color3, hold: number)
+	Director.hold(hold + HudKit.T.leave)
 	countToken += 1
 	local mine = countToken
 	countLabel.Text = text
@@ -390,12 +353,12 @@ local function slam(text: string, color: Color3, hold: number)
 	HudKit.punch(countScale, 2.1, 0.24)
 	ringStroke.Color, ringStroke.Transparency = color, 0.1
 	ring.Size = UDim2.fromOffset(120, 120)
-	TweenService:Create(ring, TweenInfo.new(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = UDim2.fromOffset(420, 420) }):Play()
+	TweenService:Create(ring, TweenInfo.new(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = UDim2.fromOffset(300, 300) }):Play()
 	K.tween(ringStroke, 0.5, { Transparency = 1 })
 	task.wait(hold)
 	if countToken == mine then
-		K.tween(countLabel, 0.18, { TextTransparency = 1 })
-		K.tween(countStroke, 0.18, { Transparency = 1 })
+		K.tween(countLabel, HudKit.T.leave, { TextTransparency = 1 })
+		K.tween(countStroke, HudKit.T.leave, { Transparency = 1 })
 	end
 end
 local countLeft, lastTick, lastGo = 3, 0, 0
@@ -428,11 +391,19 @@ Bus.on("launch", function()
 	stretch.BackgroundTransparency = 0.55
 	barFill.BackgroundColor3 = K.TEAL
 	eventLabel.Text = challenge and challenge.name or "Grand Race"
-	setUpPlate()
-	top.Visible = true
+	local plateWanted = setUpPlate()
 	redraw()
+	-- GO! has the screen first, then the instruments arrive one after the other
+	local mine = launchedAt
+	task.delay(0.5, function()
+		if racing and launchedAt == mine then
+			topGlide.show(true)
+			task.wait(0.12)
+			leftGlide.show(racing and launchedAt == mine and plateWanted)
+		end
+	end)
 	if os.clock() - lastGo > 10 then -- racing alone, nobody counted down
-		slam("GO!", K.GOOD, 0.35)
+		slam("GO!", K.GOOD, 0.3)
 	end
 end)
 Bus.on("reset", hideHud)
@@ -451,13 +422,10 @@ Bus.on("raceClock", function(seconds: number, countingDown: boolean)
 end)
 
 Bus.on("overtook", function(name: string?)
-	callout(name and ("Past %s!"):format(name) or "Overtake!", K.GOOD)
+	callout(name and ("Past %s!"):format(name) or "Overtake!", K.GOOD, "place", "place")
 end)
 Bus.on("overtaken", function(name: string?)
-	callout(("%s got past you"):format(name or "A rival"), K.SAND)
-end)
-Bus.on("chargeGained", function()
-	callout("Gadget refilled", K.TEAL:Lerp(K.CREAM, 0.4))
+	callout(("%s got past you"):format(name or "A rival"), K.SAND, "place", "place")
 end)
 local leftRoadAt = 0
 Bus.on("airborne", function()
@@ -479,11 +447,13 @@ Bus.on("gatePassed", function()
 	gatesPassed += 1
 	gateRun += 1
 	showGates()
-	callout(gateRun >= 3 and ("%d gates in a row!"):format(gateRun) or "Clean gate", gateRun >= 3 and K.BRASS or K.GOOD)
+	if gateRun >= 3 then -- the plate already counts single gates
+		callout(("%d gates in a row!"):format(gateRun), K.BRASS, nil, "gate")
+	end
 end)
 Bus.on("gateMissed", function()
 	gateRun = 0
-	callout(("Missed gate: %d seconds lost"):format(challenge and challenge.gatePenalty or 4), K.BAD)
+	callout(("Missed gate: %d seconds lost"):format(challenge and challenge.gatePenalty or 4), K.BAD, nil, "gate")
 end)
 
 local since = 0

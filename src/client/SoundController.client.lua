@@ -9,6 +9,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local SoundService = game:GetService("SoundService")
+local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Bus = require(Shared:WaitForChild("ClientBus"))
@@ -55,6 +56,33 @@ local VOICES, MIN_GAP = 3, 0.06
 type Effect = { id: number, volume: number, pitch: number, voices: { Sound }, next: number, last: number }
 local effects: { [string]: Effect } = {}
 local firstVoices: { Instance } = {}
+local fades: { [Sound]: Tween } = {} -- voices on their way out
+
+-- nothing stops dead: it sinks for a moment, then stops
+local function fadeOut(s: Sound, seconds: number)
+	if not s.IsPlaying or fades[s] then
+		return
+	end
+	local tween = TweenService:Create(s, TweenInfo.new(seconds), { Volume = 0 })
+	fades[s] = tween
+	tween.Completed:Connect(function(how)
+		if fades[s] == tween then
+			fades[s] = nil
+		end
+		if how == Enum.PlaybackState.Completed then
+			s:Stop()
+		end
+	end)
+	tween:Play()
+end
+local function keep(s: Sound) -- it is wanted again: call the fade off
+	local tween = fades[s]
+	if tween then
+		fades[s] = nil
+		tween:Cancel()
+	end
+end
+
 for key, def in Config.sounds do
 	if def[1] ~= 0 then
 		local volume = def[2] or 0.6
@@ -76,6 +104,7 @@ local function play(key: string, pitch: number?, loudness: number?)
 		fx.voices[fx.next] = s
 	end
 	fx.next = fx.next % VOICES + 1
+	keep(s)
 	s.Volume = fx.volume * (loudness or 1)
 	s.PlaybackSpeed = fx.pitch * (pitch or 1) * (0.97 + math.random() * 0.06)
 	s.TimePosition = 0
@@ -84,7 +113,7 @@ end
 local function silence(key: string)
 	local fx = effects[key]
 	for _, s in fx and fx.voices or {} do
-		s:Stop()
+		fadeOut(s, 0.3)
 	end
 end
 
@@ -126,6 +155,33 @@ local FINAL_LIFT = 1.3 -- the last stretch is a little louder
 local tracks: { [any]: Sound } = {}
 local current: Sound? = nil
 local duckTo, duckUntil, lift = 1, 0, 1
+local swell = 0 -- extra loudness that dies away: the start, a win
+local ending = "" -- "won" or "lost" once over the line
+local muffled = 0 -- until when (caught by a gadget: the world goes dull)
+local playing = false
+-- how bright the music is, so a mood can change without changing the tune
+local tone = Instance.new("EqualizerSoundEffect")
+tone.LowGain, tone.MidGain, tone.HighGain = 0, 0, 0
+tone.Parent = musicGroup
+
+-- the shape of a race in the music: held back on the launcher, open on the road, a touch
+-- quicker and brighter on the last stretch, then up for a win or low and slow for a loss
+local function mood(): (number, number, number) -- loudness, treble (dB), speed
+	if not playing then
+		return 1, 0, 1
+	elseif ending == "won" then
+		return 1.1, 1, 1
+	elseif ending == "lost" then
+		return 0.6, -14, 0.95
+	elseif os.clock() < muffled then
+		return 0.8, -20, 0.97
+	elseif DriveState.phase == "ready" then
+		return 0.7 + math.clamp(DriveState.charge, 0, 1) * 0.2, -9 + math.clamp(DriveState.charge, 0, 1) * 7, 1
+	elseif lift > 1 then
+		return lift, 1.5, 1.035
+	end
+	return 1, 0, 1
+end
 
 -- the music steps back for a moment; a deeper or longer one already running wins
 local function duck(to: number, seconds: number)
@@ -158,7 +214,13 @@ local function setMusic(key: any)
 	end
 end
 local function mixMusic(dt: number)
-	local level = MUSIC_LEVEL * lift
+	local loud, treble, speed = mood()
+	swell *= math.exp(-0.7 * dt)
+	local level = MUSIC_LEVEL * (loud + swell)
+	tone.HighGain += (treble - tone.HighGain) * (1 - math.exp(-3 * dt))
+	if current then
+		current.PlaybackSpeed += (speed - current.PlaybackSpeed) * (1 - math.exp(-0.9 * dt))
+	end
 	if os.clock() < duckUntil then
 		level *= duckTo
 	end
@@ -181,13 +243,48 @@ local function mixMusic(dt: number)
 		end
 	end
 end
-local playing = false
+-- a call from the world you have come to, once per visit, while the music rises under it
+local intro = make(Config.intro[1][1], 0, false, sfxGroup)
+local welcomedTo = ""
+local function welcome(id: string, world: number)
+	local def = Config.intro[world]
+	if welcomedTo == id or not def then
+		return
+	end
+	welcomedTo = id
+	task.wait(0.6)
+	local patience = os.clock() + 8
+	while player:GetAttribute("Covered") and os.clock() < patience do
+		task.wait(0.1) -- let the picture change first
+	end
+	if welcomedTo ~= id or not playing or DriveState.phase == "rolling" or player:GetAttribute("InGroupRace") then
+		return -- a group race has its own countdown
+	end
+	keep(intro)
+	intro:Stop()
+	intro.SoundId = "rbxassetid://" .. tostring(def[1])
+	intro.Volume = def[2]
+	intro:Play()
+	duck(0.4, 2.2)
+	task.wait(3.6)
+	if welcomedTo == id then -- some of these calls run on for a long time
+		fadeOut(intro, 1.4)
+	end
+end
 local function chooseMusic()
 	local def = Tracks.byId[Course.idOf(player)]
 	setMusic(playing and def and def.world or "lobby")
+	if playing and def then
+		task.spawn(welcome, def.id, def.world)
+	end
 end
 Bus.on("playMode", function(on: boolean)
 	playing = on
+	ending = ""
+	if not on then
+		welcomedTo = ""
+		fadeOut(intro, 0.4)
+	end
 	chooseMusic()
 end)
 player:GetAttributeChangedSignal("CourseId"):Connect(chooseMusic)
@@ -197,16 +294,23 @@ chooseMusic()
 for event, key in {
 	launch = "launch", skidBoost = "skidBoost", boostPad = "boostPad", shield = "shield",
 	shieldBlocked = "shieldBlocked", playerFrozen = "frozen", gatePassed = "gatePassed",
-	gateMissed = "gateMissed", star = "star", crate = "crate", chargeGained = "fitted",
+	gateMissed = "gateMissed", crate = "crate", chargeGained = "fitted",
 	incoming = "incoming", bought = "buy", fitted = "fitted", countTick = "countTick",
 	uiClick = "uiClick", openGarage = "uiOpen", openMap = "uiOpen", openGadgets = "uiOpen",
 	challenge = "uiClick", perfectLaunch = "perfectLaunch", overtook = "overtook",
 	overtaken = "overtaken", voteOpened = "gateBell", votePicked = "rankBell",
+	wipeShut = "wipeShut", wipeOpen = "wipeOpen", jobDone = "gatePassed",
 } do
 	Bus.on(event, function()
 		play(key)
 	end)
 end
+Bus.on("star", function(i: number?) -- three in a row climb
+	play("star", 0.95 + (i or 2) * 0.03)
+end)
+Bus.on("coinLand", function(i: number?)
+	play("coin", 0.98 + (i or 1) * 0.012, 0.7)
+end)
 local cogRun, lastCog = 0, 0
 Bus.on("cog", function() -- a run of cogs climbs gently
 	local now = os.clock()
@@ -236,6 +340,7 @@ Bus.on("incoming", function()
 end)
 Bus.on("playerFrozen", function(seconds: number?)
 	duck(0.5, seconds or 1)
+	muffled = os.clock() + (seconds or 1)
 end)
 Bus.on("finalStretch", function()
 	play("finalStretch")
@@ -244,9 +349,13 @@ Bus.on("finalStretch", function()
 end)
 for _, event in { "launch", "reset", "finished" } do
 	Bus.on(event, function()
-		lift = 1
+		lift, ending, muffled = 1, "", 0
 	end)
 end
+Bus.on("launch", function()
+	fadeOut(intro, 0.4)
+	swell = 0.35 -- the brakes are off, and so is the lid on the music
+end)
 Bus.on("reset", function() -- racing again already: no fanfare over the start line
 	for _, key in { "stingFirst", "stingGood", "finalStretch", "finishWin" } do
 		silence(key)
@@ -254,11 +363,20 @@ Bus.on("reset", function() -- racing again already: no fanfare over the start li
 end)
 Bus.on("finished", function(_t: number, place: number?, good: boolean)
 	silence("finalStretch")
-	duck(0.3, 5)
 	if not good then
+		ending = "lost"
+		duck(0.4, 1.6)
 		play("finishLose")
 		return
 	end
+	ending = "won"
+	duck(0.3, 3.2)
+	swell = 0
+	task.delay(3.2, function() -- back in on the end of the fanfare
+		if ending == "won" then
+			swell = 0.35
+		end
+	end)
 	play("finishWin")
 	play(place == 1 and "stingFirst" or "stingGood")
 end)
@@ -283,6 +401,121 @@ Bus.on("thunder", function(loudness: number?)
 	if loud > 0.75 then
 		duck(0.7, 1.5)
 	end
+end)
+
+-- ============ the crowd ============
+-- Crowd.client says how near the stands are and how excited; this only makes it heard. A
+-- murmur lies under everything and swells, cheers come from the stand that is cheering.
+-- Takes start at a new place each time, so the same five seconds never sound the same.
+local stands = Instance.new("SoundGroup")
+stands.Name = "Crowd"
+stands.Parent = sfxGroup
+local soft = Instance.new("EqualizerSoundEffect") -- takes the edge off a shouting crowd
+soft.LowGain, soft.MidGain, soft.HighGain = 0, -1, -7
+soft.Parent = stands
+type Bed = { sound: Sound, loudest: number, target: number }
+local murmur: Bed = { sound = make(Config.crowd.murmur[1], 0, true, stands), loudest = Config.crowd.murmur[2], target = 0 }
+local children: Bed = { sound = make(Config.crowd.children[1], 0, true, stands), loudest = Config.crowd.children[2], target = 0 }
+local crowdAt = 0
+Bus.on("crowdLevel", function(near: number, thrill: number)
+	crowdAt = os.clock()
+	murmur.target = murmur.loudest * near * (0.35 + 0.65 * thrill)
+	-- heard over a calm stand, lost in a roar
+	children.target = children.loudest * math.clamp(near * 1.4 - 0.4, 0, 1) * (1 - thrill)
+end)
+local function runCrowd(dt: number)
+	if os.clock() - crowdAt > 0.6 then
+		murmur.target, children.target = 0, 0
+	end
+	for _, bed in { murmur, children } do
+		local s = bed.sound
+		if bed.target > 0.003 and not s.IsPlaying then
+			s.TimePosition = math.random() * math.max(s.TimeLength - 2, 0)
+			s.PlaybackSpeed = 0.97 + math.random() * 0.06
+			s:Play()
+		end
+		if s.IsPlaying then
+			local rate = bed.target > s.Volume and 3 or 1.2
+			s.Volume += (bed.target - s.Volume) * (1 - math.exp(-rate * dt))
+			if bed.target <= 0.003 and s.Volume < 0.003 then
+				s:Stop()
+			end
+		end
+	end
+end
+
+type Voice = { sound: Sound, at: Attachment, peak: number, startAt: number }
+local cheers: { Voice } = {}
+for i = 1, 3 do
+	local at = Instance.new("Attachment")
+	at.Name = "CrowdCheer"
+	at.Parent = workspace.Terrain
+	local s = make(Config.crowd.cheer[1], 0, false, stands)
+	s.RollOffMode = Enum.RollOffMode.InverseTapered
+	s.RollOffMinDistance, s.RollOffMaxDistance = 70, 420
+	s.Parent = at
+	cheers[i] = { sound = s, at = at, peak = 0, startAt = 0 }
+end
+local nextCheer, lastCheer, lastLevel = 1, 0, 0
+local function cheer(level: number, where: Vector3)
+	local now = os.clock()
+	if now - lastCheer < 1.4 and level <= lastLevel + 0.1 then
+		return -- they are already at it
+	end
+	lastCheer, lastLevel = now, level
+	local c = cheers[nextCheer]
+	nextCheer = nextCheer % #cheers + 1
+	c.at.WorldPosition = where
+	c.peak = Config.crowd.cheer[2] * (0.25 + 0.75 * level * level)
+	c.startAt = now
+	local s = c.sound
+	s:Stop()
+	s.Volume = 0
+	s.PlaybackSpeed = 0.95 + math.random() * 0.1
+	-- a small cheer joins the surge half way; a big one gets all of it
+	s.TimePosition = (1 - level) * 1.8 + math.random() * 0.7
+	s:Play()
+end
+Bus.on("crowdCheer", cheer)
+local function runCheers()
+	for _, c in cheers do
+		local s = c.sound
+		if s.IsPlaying then
+			local left = s.TimeLength > 0 and s.TimeLength - s.TimePosition or 1
+			s.Volume = c.peak * math.clamp((os.clock() - c.startAt) / 0.22, 0, 1) * math.clamp(left / 1.1, 0, 1)
+		end
+	end
+end
+
+-- two or three party horns from somewhere in the stands
+local function partyHorns(count: number, where: Vector3)
+	for _ = 1, count do
+		local off = Vector3.new(math.random(-30, 30), 4, math.random(-30, 30))
+		playAt(anyTake("partyHorn"), Config.crowd.horn, where + off)
+		task.wait(0.25 + math.random() * 0.5)
+	end
+end
+Bus.on("confetti", function()
+	local cam = workspace.CurrentCamera
+	if cam then
+		play("popper", 0.97, 0.45) -- the cannons
+		partyHorns(2, cam.CFrame.Position + cam.CFrame.LookVector * 40)
+	end
+end)
+Bus.on("finished", function(_t: number, _place: number?, good: boolean)
+	local cam = workspace.CurrentCamera
+	if good and cam then
+		play("popper", 0.97, 0.45)
+		task.wait(0.5)
+		partyHorns(3, cam.CFrame.Position)
+	end
+end)
+Bus.on("podiumDrop", function()
+	play("land", 1, 0.8)
+end)
+Bus.on("podiumWinner", function()
+	swell = 0.3
+	play("star")
 end)
 
 -- rivals' gadgets, heard from where they are
@@ -405,6 +638,8 @@ end
 RunService.Heartbeat:Connect(function(dt)
 	mixMusic(dt)
 	driveSounds(dt)
+	runCrowd(dt)
+	runCheers()
 	local ease = 1 - math.exp(-8 * dt)
 	for _, l in loops do
 		local s = l.sound
@@ -442,7 +677,7 @@ local function whoosh(where: Vector3, relative: number)
 	playAt(anyTake("pass"), math.clamp(relative / 90, 0.3, 1) * 0.55, where)
 end
 
--- Finds the big things close to the road, once per visit: big parts at
+-- Finds the big things close to the road: big parts at
 -- the right distance from the driving line, one for every 30 studs or so.
 local function findRoadside(id: string)
 	local track = Course.waitFor(id, 30)
@@ -513,7 +748,16 @@ Bus.on("launch", function()
 	if roadsideOf ~= id then
 		roadsideOf = id
 		roadside = {}
-		findRoadside(id)
+	end
+	findRoadside(id)
+end)
+-- far scenery is put away until we come near it (Lod.client), so look again now and then
+task.spawn(function()
+	while true do
+		task.wait(15)
+		if DriveState.phase == "rolling" and roadsideOf ~= "" and roadsideOf == Course.idOf(player) then
+			findRoadside(roadsideOf)
+		end
 	end
 end)
 
@@ -543,8 +787,8 @@ local function watchPassing()
 		end
 	end
 	if speed > PASS_SPEED then
-		for i, at in roadside do
-			check(i, at, speed, FAR_ROAD + 20)
+		for _, at in roadside do
+			check(at, at, speed, FAR_ROAD + 20)
 		end
 	end
 	-- rivals: at one steady, modest level, because their speed is only a guess here

@@ -17,6 +17,7 @@ local TracksConfig = require(game:GetService("ReplicatedStorage"):WaitForChild("
 
 local Horizon = require(script.Parent:WaitForChild("SceneryHorizon"))
 local Kit = require(script.Parent:WaitForChild("SceneryKit"))
+local LodChunks = require(script.Parent:WaitForChild("LodChunks"))
 local Trackside = require(script.Parent:WaitForChild("SceneryTrackside"))
 
 local SceneryGen = {}
@@ -33,7 +34,13 @@ local GAP_RADIUS, GAP_EXTRA = 120, 140 -- chasm under each jump
 local LOBBY_POS = Vector3.new(0, 1300, 700) -- keep in sync with LobbyGen.LOBBY_CF
 local LOBBY_RADIUS, LOBBY_CLEAR = 380, 140
 local SAMPLE_EVERY = 3 -- use every Nth road piece as a height sample
-local FILLS_PER_FRAME = 25
+local FILLS_PER_FRAME = 18 -- every client rebuilds the ground it gets: more at once and they stutter
+local SLICE = 0.004 -- seconds of a frame that building may take
+local PROP_CELL = 480 -- props this near each other are shown and hidden together (LodChunks)
+local SPOTS_PER_CHUNK = 5 -- the same for the things beside the road
+local FINE, BROAD = 4, 14 -- studs: what counts as detail and as big (LodChunks.split)
+local SHADOW_NEAR = 320 -- only props this near the road, and this broad, cast shadows
+local PROP_SHADOW_GIRTH, SPOT_SHADOW_GIRTH = 9, 5
 local PROP_MIN_DIST, PROP_MAX_DIST = 150, 1000
 local MAX_PROPS = 420
 local TERRACE = 90 -- height of one canyon step
@@ -187,6 +194,14 @@ local function groundMaterial(palette: Palette, rise: number, x: number, z: numb
 	return palette.slope
 end
 
+local function trimShadows(folder: Folder, girth: number)
+	for _, p in folder:GetDescendants() do
+		if p:IsA("BasePart") then
+			LodChunks.trimShadow(p, girth)
+		end
+	end
+end
+
 -- ============ build ============
 function SceneryGen.Build(def: TracksConfig.TrackDef, track: Instance)
 	local palette = PALETTES[def.theme.propStyle] or PALETTES.vale
@@ -196,6 +211,7 @@ function SceneryGen.Build(def: TracksConfig.TrackDef, track: Instance)
 	local folder = Instance.new("Folder")
 	folder.Name = "Scenery_" .. def.id
 	folder.Parent = workspace
+	local root = LodChunks.root(folder, "Chunks")
 	local scenery: Scenery = { folder = folder, fills = {}, lake = nil, removed = false }
 	built[def.id] = scenery
 
@@ -248,9 +264,11 @@ function SceneryGen.Build(def: TracksConfig.TrackDef, track: Instance)
 		ocean.Name = "Ocean"
 		ocean.CanCollide, ocean.CanQuery = true, true
 
-		type Cell = { x: number, z: number, d: number, rise: number }
+		type Cell = { x: number, z: number, d: number, rise: number, h: number, away: number }
 		local cells: { Cell } = {}
-		local fills = 0
+		local pause = LodChunks.pacer(SLICE)
+		local pad = track:FindFirstChild("StartPad")
+		local start = pad and pad:IsA("BasePart") and pad.Position or middle
 		local z = minZ
 		while z <= maxZ do
 			local x = minX
@@ -272,26 +290,36 @@ function SceneryGen.Build(def: TracksConfig.TrackDef, track: Instance)
 					h = math.min(h, cap + (h - cap) * smoothstep((dl - 250) / (LOBBY_RADIUS - 250)))
 				end
 
-				local material = groundMaterial(palette, rise, x, z, seed)
-				local center = Vector3.new(x, h - BALL_SINK * BALL_R, z)
-				ball(center, BALL_R, material)
-				if rise > 60 then
-					-- a wider ball underneath closes gaps between steep neighbours
-					ball(center - Vector3.new(0, 80, 0), BALL_R * 1.3, material)
-					fills += 1
-				end
-				table.insert(cells, { x = x, z = z, d = d, rise = rise })
-				fills += 1
-				if fills >= FILLS_PER_FRAME then
-					fills = 0
-					task.wait()
-					if not alive() then
-						return
-					end
-				end
+				local away = math.sqrt((x - start.X) ^ 2 + (z - start.Z) ^ 2)
+				table.insert(cells, { x = x, z = z, d = d, rise = rise, h = h, away = away })
 				x += CELL
 			end
 			z += CELL
+			pause()
+		end
+
+		-- from the start line outwards: whoever is waiting there sees finished ground first
+		table.sort(cells, function(a, b)
+			return a.away < b.away
+		end)
+		local fills = 0
+		for _, c in cells do
+			local material = groundMaterial(palette, c.rise, c.x, c.z, seed)
+			local center = Vector3.new(c.x, c.h - BALL_SINK * BALL_R, c.z)
+			ball(center, BALL_R, material)
+			if c.rise > 60 then
+				-- a wider ball underneath closes gaps between steep neighbours
+				ball(center - Vector3.new(0, 80, 0), BALL_R * 1.3, material)
+				fills += 1
+			end
+			fills += 1
+			if fills >= FILLS_PER_FRAME then
+				fills = 0
+				task.wait()
+				if not alive() then
+					return
+				end
+			end
 		end
 
 		local solid = RaycastParams.new()
@@ -306,17 +334,29 @@ function SceneryGen.Build(def: TracksConfig.TrackDef, track: Instance)
 		-- the big things that rush past, first because they are the nearest
 		local trackside = world.trackside
 		if trackside then
-			for i, at in Trackside.spots(track, rng) do
+			local spots = Trackside.spots(track, rng)
+			local loose = Instance.new("Folder")
+			for i, at in spots do
 				local middle = (at * CFrame.new(Trackside.MIDDLE, 0, 0)).Position
 				local ground = groundY(middle - Vector3.new(0, 20, 0), LEG_MAX)
 				if ground then
 					local short = middle.Y - LEG_LENGTH - ground
 					if short > 0 then -- deep ground: an outcrop comes up to meet the legs
-						Kit.pillar(folder, Vector3.new(middle.X, ground - 8, middle.Z), short + 8, 36, def.theme.groundColor, palette.footing)
+						Kit.pillar(loose, Vector3.new(middle.X, ground - 8, middle.Z), short + 8, 36, def.theme.groundColor, palette.footing)
 					end
-					task.spawn(trackside, folder, at, rng) -- one broken thing must not stop the rest
+					task.spawn(trackside, loose, at, rng) -- one broken thing must not stop the rest
+
+					-- marks the place for the sound of it rushing past (SoundController), which
+					-- must not depend on what happens to be hidden
+					local mark = decor(folder, Vector3.one * 6, CFrame.new(middle), Color3.new(), Enum.Material.SmoothPlastic)
+					mark.Name = "PassBy"
+					mark.Transparency = 1
+					mark.CastShadow = false
 				end
-				if i % 10 == 0 then
+				if i % SPOTS_PER_CHUNK == 0 or i == #spots then
+					trimShadows(loose, SPOT_SHADOW_GIRTH)
+					LodChunks.split(root, loose, FINE, BROAD)
+					loose = Instance.new("Folder")
 					task.wait()
 					if not alive() then
 						return
@@ -330,7 +370,9 @@ function SceneryGen.Build(def: TracksConfig.TrackDef, track: Instance)
 		rayParams.FilterType = Enum.RaycastFilterType.Include
 		rayParams.FilterDescendantsInstances = { terrain }
 		local placed = 0
-		for i, c in cells do
+		local plots: { [number]: Folder } = {}
+		local order: { Folder } = {} -- the same, nearest the start first
+		for _, c in cells do
 			if placed >= MAX_PROPS then
 				break
 			end
@@ -340,19 +382,38 @@ function SceneryGen.Build(def: TracksConfig.TrackDef, track: Instance)
 				local hit = workspace:Raycast(Vector3.new(px, maxY + 900, pz), Vector3.new(0, -3200, 0), rayParams)
 				if hit and hit.Material ~= Enum.Material.Water and hit.Material ~= Enum.Material.Glacier then
 					placed += 1
+					local key = (px // PROP_CELL) * 4096 + pz // PROP_CELL
+					local plot = plots[key]
+					if not plot then
+						plot = Instance.new("Folder")
+						plots[key] = plot
+						table.insert(order, plot)
+					end
+					local one = Instance.new("Folder")
 					-- landmarks are wide: keep them well back from the road
 					if placed % palette.landmarkEvery == 0 and c.d > PROP_MIN_DIST + 50 then
-						world.landmark(folder, hit.Position, rng)
+						world.landmark(one, hit.Position, rng)
 					else
-						world.prop(folder, hit.Position, rng)
+						world.prop(one, hit.Position, rng)
+					end
+					trimShadows(one, c.d < SHADOW_NEAR and PROP_SHADOW_GIRTH or math.huge)
+					for _, piece in one:GetChildren() do
+						piece.Parent = plot
 					end
 				end
 			end
-			if i % 150 == 0 then
+			pause()
+			if not alive() then
+				return
+			end
+		end
+		for i, plot in order do
+			LodChunks.split(root, plot, FINE, BROAD)
+			if i % 2 == 0 then
 				task.wait()
-				if not alive() then
-					return
-				end
+			end
+			if not alive() then
+				return
 			end
 		end
 
@@ -362,7 +423,7 @@ function SceneryGen.Build(def: TracksConfig.TrackDef, track: Instance)
 				table.insert(perches, { x = c.x, z = c.z, d = c.d })
 			end
 		end
-		Horizon.Build(folder, {
+		Horizon.Build(root, {
 			min = Vector3.new(minX, minY, minZ),
 			max = Vector3.new(maxX, maxY, maxZ),
 			roadY = function(x, z)
@@ -392,7 +453,8 @@ function SceneryGen.Remove(id: string)
 	end
 	built[id] = nil
 	scenery.removed = true -- stops a build still under way
-	scenery.folder:Destroy()
+	scenery.folder.Name ..= "_leaving" -- a new one may need the name before this is all gone
+	task.spawn(LodChunks.remove, scenery.folder)
 	clearing[id] = true
 	task.spawn(function()
 		local terrain = workspace.Terrain
