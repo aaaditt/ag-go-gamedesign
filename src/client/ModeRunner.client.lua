@@ -1,6 +1,6 @@
 --!strict
--- M4: in-race mode mechanics that need the local kart — fruit smashing
--- (proximity → server validates) and slalom gate judging (pass/miss).
+-- In-race mechanics that need the local rig: picking up cogs and crates
+-- (proximity, then the server validates) and judging gates (pass/miss).
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -10,17 +10,19 @@ local Bus = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Clien
 
 local player = Players.LocalPlayer
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
-local fruitSmashRemote = remotes:WaitForChild("FruitSmash") :: RemoteEvent
+local collectRemote = remotes:WaitForChild("CollectProp") :: RemoteEvent
 
 local mode: string? = nil
 local racing = false
 local judgedGates: { [number]: boolean } = {}
+local reported: { [Instance]: number } = {}
 
 Bus.on("challenge", function(def)
 	mode = def.mode
 end)
 Bus.on("launch", function()
 	racing = true
+	table.clear(reported)
 	table.clear(judgedGates)
 end)
 Bus.on("reset", function()
@@ -42,16 +44,28 @@ RunService.Heartbeat:Connect(function()
 		return
 	end
 
-	if mode == "FruitSplat" then
-		for _, fruit in props:GetChildren() do
-			if fruit:IsA("BasePart") and fruit.Name:sub(1, 6) == "Fruit_" then
-				if (chassis.Position - fruit.Position).Magnitude < 8 then
-					fruit.Transparency = 0.8 -- instant local feedback; server confirms
-					fruitSmashRemote:FireServer(fruit.Name)
-				end
-			end
+	-- cogs and crates: feedback is instant here, the server confirms
+	for _, prop in props:GetChildren() do
+		if not prop:IsA("BasePart") then
+			continue
 		end
-	elseif mode == "Slalom" then
+		local kind = prop.Name:match("^(%a+)_")
+		if kind ~= "Cog" and kind ~= "Crate" then
+			continue
+		end
+		prop.CFrame = CFrame.new(prop.Position) * CFrame.Angles(0, os.clock() * 2.2, 0)
+		if prop.Transparency < 0.5 and (reported[prop] or 0) < os.clock() and (chassis.Position - prop.Position).Magnitude < 9.5 then
+			reported[prop] = os.clock() + 2
+			prop.LocalTransparencyModifier = 1
+			task.delay(2, function()
+				prop.LocalTransparencyModifier = 0
+			end)
+			collectRemote:FireServer(prop.Name)
+			Bus.fire(kind == "Cog" and "cog" or "crate")
+		end
+	end
+
+	if mode == "GateRun" then
 		local kartVel = chassis.AssemblyLinearVelocity
 		for _, marker in props:GetChildren() do
 			if marker.Name:sub(1, 5) == "Gate_" and marker:IsA("BasePart") then

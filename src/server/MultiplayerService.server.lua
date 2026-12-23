@@ -45,10 +45,11 @@ local function startGroupRace()
 	botConfigBus:Fire({ count = math.max(0, 8 - #racers) })
 	for _, p in racers do
 		p:SetAttribute("ChallengeId", trackId .. "_race")
+		p:SetAttribute("InGroupRace", true)
 		spawnKartBus:Fire(p)
 		lobbyUiRemote:FireClient(p, { action = "enteredPlay" })
 	end
-	-- synchronized countdown: clients lock the sling until GO
+	-- synchronized countdown: clients hold the launcher until GO
 	task.wait(0.5)
 	for _, p in racers do
 		groupRaceRemote:FireClient(p, { action = "countdown", seconds = 3 })

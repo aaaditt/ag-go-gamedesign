@@ -9,32 +9,32 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local SplineUtil = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("SplineUtil"))
+local Tracks = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Tracks"))
+local RaceLine = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("RaceLine"))
+local KartParts = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("KartParts"))
+local Rivals = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Rivals"))
 local KartModel = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("KartModel"))
 
--- varied garage loadouts so the grid doesn't look cloned (docs/15 P15)
-local BOT_LOOKS = {
-	{ chassis = "aero", wheels = "rubber", front = "beak", rear = "spoiler" },
-	{ chassis = "tub", wheels = "rubber", front = "none_f", rear = "rockets" },
-	{ chassis = "crate", wheels = "wood", front = "ram", rear = "none_r" },
-	{ chassis = "log", wheels = "monster", front = "ram", rear = "spoiler" },
-	{ chassis = "aero", wheels = "monster", front = "none_f", rear = "rockets" },
-	{ chassis = "tub", wheels = "wood", front = "beak", rear = "none_r" },
-	{ chassis = "crate", wheels = "rubber", front = "beak", rear = "spoiler" },
-}
+-- each bot gets its own deterministic mix of parts, so no two rigs match
+local function botLoadout(i: number): { [string]: string }
+	local out = {}
+	for k, slot in KartParts.SLOTS do
+		local parts = KartParts.bySlot[slot]
+		out[slot] = parts[(i * (k + 1) + k * 2) % #parts + 1].id
+	end
+	return out
+end
 
 local BOT_COUNT = 7
-local BOT_COLORS = {
-	Color3.fromRGB(250, 200, 60),
-	Color3.fromRGB(80, 160, 250),
-	Color3.fromRGB(120, 120, 130),
-	Color3.fromRGB(240, 240, 245),
-	Color3.fromRGB(120, 200, 90),
-	Color3.fromRGB(250, 130, 190),
-	Color3.fromRGB(150, 90, 200),
-}
+local BOT_COLORS: { Color3 } = {}
+for i = 1, BOT_COUNT do
+	BOT_COLORS[i] = Rivals.list[(i * 5) % #Rivals.list + 1].color
+end
 -- target cruise speeds per bot (difficulty spread; rubber-band scales these)
 -- Halved with the casual rebalance (docs/15 P1) to match the slower player kart.
 local BOT_SPEEDS = { 31, 34, 37, 39, 42, 44, 47 }
+-- rigs get faster as parts are bought and upgraded, so later worlds field faster bots
+local WORLD_PACE = { 1, 1.06, 1.12, 1.18 }
 local RUBBERBAND_RANGE = 700 -- studs of gap at which the full factor applies
 local RUBBERBAND_MIN, RUBBERBAND_MAX = 0.85, 1.25
 local SLOPE_SPEED_BONUS = 1.4 -- downhill tangent multiplier cap
@@ -45,32 +45,7 @@ local respawnRemote = remotes:WaitForChild("RequestRespawn") :: RemoteEvent
 
 -- ============ racing line ============
 local function buildSpline(): SplineUtil.Spline?
-	local track = workspace:WaitForChild("Track", 120)
-	if not track then
-		return nil
-	end
-	local anchor = track:WaitForChild("RespawnNodes", 30)
-	anchor = anchor and anchor:WaitForChild("NodeAnchor", 30)
-	if not anchor then
-		return nil
-	end
-	local nodes: { Attachment } = {}
-	for _, child in anchor:GetChildren() do
-		if child:IsA("Attachment") then
-			table.insert(nodes, child)
-		end
-	end
-	table.sort(nodes, function(a, b)
-		return a.Name < b.Name
-	end)
-	if #nodes < 2 then
-		return nil
-	end
-	local points = table.create(#nodes)
-	for _, node in nodes do
-		table.insert(points, node.WorldPosition)
-	end
-	return SplineUtil.new(points, 8)
+	return RaceLine.fromTrack(workspace:WaitForChild("Track", 120))
 end
 
 local line: SplineUtil.Spline? = buildSpline()
@@ -85,6 +60,9 @@ type Bot = {
 	finished: boolean,
 	place: number?,
 	frozenUntil: number,
+	slowUntil: number,
+	attackAt: number,
+	tag: TextLabel,
 	baseColor: Color3,
 	paint: { BasePart }, -- body parts tinted when frozen
 }
@@ -113,15 +91,25 @@ local function makeBot(i: number): Bot
 	chassis.Parent = model
 	model.PrimaryPart = chassis
 
-	local look = BOT_LOOKS[(i - 1) % #BOT_LOOKS + 1]
-	local paint = KartModel.Build(model, chassis, {
-		chassis = look.chassis,
-		wheels = look.wheels,
-		front = look.front,
-		rear = look.rear,
-		bodyColor = BOT_COLORS[i],
-		driver = true,
-	}, false)
+	local paint = KartModel.Build(model, chassis, { loadout = botLoadout(i), paint = BOT_COLORS[i], driver = true }, false)
+
+	-- name tag, so rivals read as people
+	local tag = Instance.new("BillboardGui")
+	tag.Name = "Tag"
+	tag.Size = UDim2.fromOffset(150, 26)
+	tag.StudsOffsetWorldSpace = Vector3.new(0, 9.5, 0)
+	tag.MaxDistance = 220
+	local tagText = Instance.new("TextLabel")
+	tagText.Size = UDim2.fromScale(1, 1)
+	tagText.BackgroundTransparency = 1
+	tagText.FontFace = Font.new("rbxasset://fonts/families/Oswald.json", Enum.FontWeight.Bold)
+	tagText.TextSize = 18
+	tagText.TextColor3 = Color3.fromRGB(255, 244, 220)
+	tagText.TextStrokeTransparency = 0.5
+	tagText.Text = Rivals.list[(i * 5) % #Rivals.list + 1].name
+	tagText.Parent = tag
+	tag.Adornee = chassis
+	tag.Parent = model
 
 	model.Parent = botsFolder
 
@@ -134,6 +122,9 @@ local function makeBot(i: number): Bot
 		finished = false,
 		place = nil,
 		frozenUntil = 0,
+		slowUntil = 0,
+		attackAt = 0,
+		tag = tagText,
 		baseColor = BOT_COLORS[i],
 		paint = paint,
 	}
@@ -151,16 +142,9 @@ local function poseBot(bot: Bot)
 		return
 	end
 	local d = math.max(bot.dist, 0)
-	local pos = l:PosAt(d)
-	local tangent = l:TangentAt(d)
-	-- guard: tangent can go vertical inside loops/corkscrews
-	local right = tangent:Cross(Vector3.yAxis)
-	right = right.Magnitude > 0.05 and right.Unit or Vector3.xAxis
-	local up = right:Cross(tangent)
-	up = up.Magnitude > 0.05 and up.Unit or Vector3.yAxis
-	local offsetPos = pos + right * bot.lateral + up
-	local cf = CFrame.lookAt(offsetPos, offsetPos + tangent * 10, up)
-	bot.model:PivotTo(cf)
+	-- drift gently across the lane instead of running on rails
+	local weave = math.sin(d / 95 + bot.cruise) * 5 * math.clamp(d / 200, 0, 1)
+	bot.model:PivotTo(RaceLine.frameAt(l, d) * CFrame.new(bot.lateral + weave, 1, 0))
 end
 
 local function resetBots()
@@ -171,6 +155,8 @@ local function resetBots()
 		bot.finished = false
 		bot.place = nil
 		bot.frozenUntil = 0
+		bot.slowUntil = 0
+		bot.attackAt = os.clock() + 9 + i * 3
 		paintBot(bot, bot.baseColor)
 		local active = i <= activeBotCount
 		bot.model.Parent = active and botsFolder or nil
@@ -210,7 +196,9 @@ end)
 
 respawnRemote.OnServerEvent:Connect(function(player, nodeIdx)
 	if (tonumber(nodeIdx) or 1) <= 1 then
-		resetBots()
+		if not player:GetAttribute("InGroupRace") then
+			resetBots() -- one player restarting must not restart everyone's race
+		end
 		local prog = playerProgress[player]
 		if prog then
 			prog.dist = 0
@@ -226,9 +214,14 @@ task.spawn(function()
 	if not bus then
 		return
 	end
-	bus.Event:Connect(function(config: { count: number?, cruiseOverride: number? })
+	bus.Event:Connect(function(config: { count: number?, cruiseOverride: number?, rivalId: string? })
 		activeBotCount = math.clamp(config.count or BOT_COUNT, 0, BOT_COUNT)
 		cruiseOverride = config.cruiseOverride
+		-- a Showdown puts that track's rival, in their own paint, in the first rig
+		local rival = config.rivalId and Rivals.byId[config.rivalId]
+		local lead = bots[1]
+		lead.baseColor = rival and rival.color or BOT_COLORS[1]
+		lead.tag.Text = rival and rival.name or Rivals.list[5 % #Rivals.list + 1].name
 		resetBots()
 	end)
 end)
@@ -249,7 +242,49 @@ task.spawn(function()
 	end)
 end)
 
--- ============ power effects on bots (from PowerService) ============
+-- ============ hits on players ============
+local function hitRacer(player: Player, seconds: number, from: string)
+	local fx = remotes:FindFirstChild("GadgetFx") :: RemoteEvent?
+	if not fx then
+		return
+	end
+	if os.clock() < ((player:GetAttribute("ShieldUntil") :: number?) or 0) then
+		fx:FireClient(player, { action = "shieldBlocked" })
+	else
+		fx:FireClient(player, { action = "stalled", duration = math.clamp(seconds, 0.6, 2.2), from = from })
+	end
+end
+
+local WARNING = 1.3 -- seconds of notice: long enough to raise a Glass Dome
+local ATTACK_REACH = 260
+local lastAttack = 0
+
+-- a bot close behind (or beside) the leading player takes a shot, with warning
+local function maybeAttack(bot: Bot, now: number)
+	if now < bot.attackAt or now - lastAttack < 7 then
+		return
+	end
+	for player, prog in playerProgress do
+		local gap = prog.dist - bot.dist
+		if prog.dist > 300 and gap > -20 and gap < ATTACK_REACH then
+			bot.attackAt = now + 16 + math.random() * 10
+			lastAttack = now
+			local fx = remotes:FindFirstChild("GadgetFx") :: RemoteEvent?
+			if fx then
+				fx:FireClient(player, { action = "incoming", from = bot.tag.Text, seconds = WARNING })
+			end
+			task.delay(WARNING, function()
+				if raceActive and player.Parent and not bot.finished then
+					hitRacer(player, 0.9, bot.tag.Text)
+				end
+			end)
+			return
+		end
+	end
+	bot.attackAt = now + 3
+end
+
+-- ============ gadget effects (from GadgetService) ============
 task.spawn(function()
 	local bus = ServerStorage:WaitForChild("BotEffectBus", 30) :: BindableEvent?
 	if not bus then
@@ -260,19 +295,35 @@ task.spawn(function()
 		local playerDist = prog and prog.dist or 0
 
 		-- collect candidates by along-track distance from the caster
-		local candidates: { { bot: Bot, gap: number } } = {}
+		local candidates: { { bot: Bot?, player: Player?, gap: number } } = {}
 		for _, bot in bots do
 			if bot.finished then
 				continue
 			end
 			local gap = bot.dist - playerDist
+			if effect.behindOnly and gap >= 0 then
+				continue
+			end
 			if effect.aheadOnly and gap <= 0 then
 				continue
 			end
 			if effect.range and math.abs(gap) > effect.range then
 				continue
 			end
-			table.insert(candidates, { bot = bot, gap = math.abs(gap) })
+			if bot.model.Parent then
+				table.insert(candidates, { bot = bot, gap = math.abs(gap) })
+			end
+		end
+		-- in a group race, other players are fair game too
+		if fromPlayer:GetAttribute("InGroupRace") then
+			for other, otherProg in playerProgress do
+				local gap = otherProg.dist - playerDist
+				local inRange = not effect.range or math.abs(gap) <= effect.range
+				local rightSide = not (effect.behindOnly and gap >= 0) and not (effect.aheadOnly and gap <= 0)
+				if other ~= fromPlayer and other:GetAttribute("InGroupRace") and inRange and rightSide then
+					table.insert(candidates, { player = other, gap = math.abs(gap) })
+				end
+			end
 		end
 		table.sort(candidates, function(a, b)
 			return a.gap < b.gap
@@ -280,12 +331,20 @@ task.spawn(function()
 
 		local maxTargets = effect.targets or #candidates
 		for i = 1, math.min(maxTargets, #candidates) do
-			local bot = candidates[i].bot
+			local hitPlayer = candidates[i].player
+			if hitPlayer then
+				hitRacer(hitPlayer, (effect.stallTime or 0) + (effect.slowTime or 0) * 0.5, fromPlayer.DisplayName)
+				continue
+			end
+			local bot = candidates[i].bot :: Bot
+			if effect.slowTime then
+				bot.slowUntil = os.clock() + effect.slowTime
+			end
 			if effect.knockback then
 				bot.dist = math.max(bot.dist - effect.knockback, 0)
 			end
-			if effect.freezeTime then
-				bot.frozenUntil = os.clock() + effect.freezeTime
+			if effect.stallTime then
+				bot.frozenUntil = os.clock() + effect.stallTime
 			end
 			poseBot(bot)
 		end
@@ -322,6 +381,8 @@ RunService.Heartbeat:Connect(function(dt)
 
 	-- advance bots
 	local now = os.clock()
+	local track = Tracks.byId[(workspace:GetAttribute("ActiveTrackId") :: string?) or ""]
+	local pace = track and WORLD_PACE[track.world] or 1
 	for i, bot in bots do
 		if bot.finished or i > activeBotCount then
 			continue
@@ -336,8 +397,10 @@ RunService.Heartbeat:Connect(function(dt)
 		local rubber = math.clamp(1 + (gap / RUBBERBAND_RANGE) * 0.35, RUBBERBAND_MIN, RUBBERBAND_MAX)
 		local tangent = l:TangentAt(math.max(bot.dist, 0))
 		local slope = math.clamp(1 + math.max(-tangent.Y, 0) * 1.2, 1, SLOPE_SPEED_BONUS)
-		local cruise = cruiseOverride or bot.cruise
-		bot.dist += cruise * rubber * slope * dt
+		local cruise = cruiseOverride or bot.cruise * pace
+		local slow = now < bot.slowUntil and 0.5 or 1
+		maybeAttack(bot, now)
+		bot.dist += cruise * rubber * slope * slow * dt
 		if bot.dist >= l.total then
 			bot.finished = true
 			finishCounter += 1

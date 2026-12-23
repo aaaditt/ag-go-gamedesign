@@ -1,7 +1,6 @@
 --!strict
--- 9 tracks across 3 themed episodes (docs/04, docs/13 M6, docs/15 P3).
--- Each track: segment list for the ribbon generator + theme + boss.
--- Episode unlocks: all previous episode's bosses recruited (docs/06 G7).
+-- 12 tracks across 4 worlds. Each track: segment list for the ribbon generator,
+-- a theme, and the rival who guards it. Worlds unlock with TOTAL STARS.
 --
 -- docs/15 P3: tracks are now composed from reusable MOTIFS (esses, rollers,
 -- switchbacks, jumps, loops, spirals) so every track is long enough to last
@@ -21,7 +20,7 @@ export type Segment = {
 
 export type Opts = { gap: boolean?, boostPad: boolean?, loop: boolean?, radius: number?, kicker: boolean? }
 
--- docs/15 P4: per-episode atmosphere (applied to Lighting on track load) +
+-- docs/15 P4: per-world atmosphere (applied to Lighting on track load) +
 -- procedural roadside prop styling.
 export type Atmosphere = {
 	clockTime: number,
@@ -33,6 +32,7 @@ export type Atmosphere = {
 	brightness: number,
 	haze: number, -- Atmosphere.Haze
 	atmoColor: Color3, -- Atmosphere.Color
+	atmoDecay: Color3?, -- tint towards the horizon
 }
 
 export type Theme = {
@@ -41,79 +41,100 @@ export type Theme = {
 	railColor: Color3,
 	padColor: Color3,
 	ice: boolean?,
-	propStyle: string, -- "grass" | "canyon" | "ice" — roadside prop set
-	groundColor: Color3, -- valley-floor / ocean tint for the episode
+	propStyle: string, -- "vale" | "kiln" | "lantern" | "reef"
+	groundColor: Color3, -- valley-floor / ocean tint for the world
 	atmosphere: Atmosphere,
 }
 
 export type TrackDef = {
 	id: string,
 	name: string,
-	episode: number,
+	world: number,
 	order: number,
 	theme: Theme,
-	bossId: string,
+	rivalId: string,
 	rivalCruise: number,
 	timeLimit: number, -- Time Boom par
 	segments: { Segment },
 }
 
-local GRASS: Theme = {
-	roadColor = Color3.fromRGB(150, 152, 158),
-	roadMaterial = Enum.Material.Concrete,
-	railColor = Color3.fromRGB(220, 90, 60),
-	padColor = Color3.fromRGB(120, 200, 120),
-	propStyle = "grass",
-	groundColor = Color3.fromRGB(96, 156, 78),
+local VALE: Theme = {
+	roadColor = Color3.fromRGB(112, 104, 112),
+	roadMaterial = Enum.Material.Cobblestone,
+	railColor = Color3.fromRGB(38, 142, 136),
+	padColor = Color3.fromRGB(236, 190, 92),
+	propStyle = "vale",
+	groundColor = Color3.fromRGB(206, 168, 84),
 	atmosphere = {
-		clockTime = 14, -- bright midday
-		ambient = Color3.fromRGB(120, 125, 120),
-		outdoorAmbient = Color3.fromRGB(150, 160, 150),
-		fogColor = Color3.fromRGB(170, 205, 225),
+		clockTime = 8.2,
+		ambient = Color3.fromRGB(132, 118, 98),
+		outdoorAmbient = Color3.fromRGB(172, 152, 120),
+		fogColor = Color3.fromRGB(250, 222, 170),
+		fogStart = 500,
+		fogEnd = 3400,
+		brightness = 2.5,
+		haze = 1.2,
+		atmoColor = Color3.fromRGB(246, 222, 180),
+	},
+}
+local KILN: Theme = {
+	roadColor = Color3.fromRGB(176, 104, 78),
+	roadMaterial = Enum.Material.Brick,
+	railColor = Color3.fromRGB(52, 62, 92),
+	padColor = Color3.fromRGB(240, 196, 120),
+	propStyle = "kiln",
+	groundColor = Color3.fromRGB(150, 70, 48),
+	atmosphere = {
+		clockTime = 16.8,
+		ambient = Color3.fromRGB(138, 98, 84),
+		outdoorAmbient = Color3.fromRGB(176, 126, 100),
+		fogColor = Color3.fromRGB(236, 166, 120),
 		fogStart = 400,
+		fogEnd = 2900,
+		brightness = 2.6,
+		haze = 2.0,
+		atmoColor = Color3.fromRGB(236, 172, 130),
+	},
+}
+local LANTERN: Theme = {
+	roadColor = Color3.fromRGB(126, 164, 204),
+	roadMaterial = Enum.Material.Ice,
+	railColor = Color3.fromRGB(255, 142, 74),
+	padColor = Color3.fromRGB(255, 206, 120),
+	ice = true,
+	propStyle = "lantern",
+	groundColor = Color3.fromRGB(40, 56, 96),
+	atmosphere = {
+		clockTime = 6.35, -- blue hour: low sun, so the ice still has shadows
+		ambient = Color3.fromRGB(112, 118, 166),
+		outdoorAmbient = Color3.fromRGB(134, 142, 192),
+		fogColor = Color3.fromRGB(34, 44, 86),
+		fogStart = 500,
 		fogEnd = 3200,
 		brightness = 2.4,
-		haze = 1.4,
-		atmoColor = Color3.fromRGB(199, 220, 230),
+		haze = 2.2,
+		atmoColor = Color3.fromRGB(150, 166, 226),
+		atmoDecay = Color3.fromRGB(96, 104, 180),
 	},
 }
-local CANYON: Theme = {
-	roadColor = Color3.fromRGB(198, 158, 112),
+local REEF: Theme = {
+	roadColor = Color3.fromRGB(84, 72, 120),
 	roadMaterial = Enum.Material.Slate,
-	railColor = Color3.fromRGB(130, 80, 50),
-	padColor = Color3.fromRGB(230, 190, 120),
-	propStyle = "canyon",
-	groundColor = Color3.fromRGB(168, 120, 78),
+	railColor = Color3.fromRGB(236, 118, 158),
+	padColor = Color3.fromRGB(120, 240, 214),
+	propStyle = "reef",
+	groundColor = Color3.fromRGB(46, 60, 110),
 	atmosphere = {
-		clockTime = 16.5, -- warm golden-hour canyon
-		ambient = Color3.fromRGB(135, 110, 85),
-		outdoorAmbient = Color3.fromRGB(170, 135, 100),
-		fogColor = Color3.fromRGB(225, 180, 130),
-		fogStart = 350,
-		fogEnd = 2600,
+		clockTime = 17.6,
+		ambient = Color3.fromRGB(122, 98, 146),
+		outdoorAmbient = Color3.fromRGB(150, 118, 170),
+		fogColor = Color3.fromRGB(196, 132, 176),
+		fogStart = 450,
+		fogEnd = 3000,
 		brightness = 2.6,
-		haze = 2.6,
-		atmoColor = Color3.fromRGB(225, 185, 140),
-	},
-}
-local ICE: Theme = {
-	roadColor = Color3.fromRGB(178, 222, 248),
-	roadMaterial = Enum.Material.Ice,
-	railColor = Color3.fromRGB(70, 120, 200),
-	padColor = Color3.fromRGB(210, 235, 250),
-	ice = true,
-	propStyle = "ice",
-	groundColor = Color3.fromRGB(214, 230, 244),
-	atmosphere = {
-		clockTime = 9, -- cold overcast morning
-		ambient = Color3.fromRGB(150, 165, 185),
-		outdoorAmbient = Color3.fromRGB(175, 195, 215),
-		fogColor = Color3.fromRGB(205, 222, 238),
-		fogStart = 300,
-		fogEnd = 2200,
-		brightness = 2.2,
-		haze = 3.0,
-		atmoColor = Color3.fromRGB(210, 225, 240),
+		haze = 2.4,
+		atmoColor = Color3.fromRGB(236, 160, 196),
+		atmoDecay = Color3.fromRGB(196, 104, 150),
 	},
 }
 
@@ -212,9 +233,9 @@ local function finishRun(): { Segment }
 end
 
 local Tracks: { TrackDef } = {
-	-- ============ Episode 1: Sproutway (grassland) — ~60-72 s ============
+	-- ============ World 1: Windmill Vale ============
 	{
-		id = "e1t1", name = "Sprout Hill", episode = 1, order = 1, theme = GRASS, bossId = "chuck", rivalCruise = 44, timeLimit = 95,
+		id = "e1t1", name = "First Spill", world = 1, order = 1, theme = VALE, rivalId = "odette", rivalCruise = 44, timeLimit = 95,
 		segments = chain({
 			run(60, -5), run(90, -13),
 			esses(2, 46), run(70, -8, { boostPad = true }),
@@ -229,7 +250,7 @@ local Tracks: { TrackDef } = {
 		}),
 	},
 	{
-		id = "e1t2", name = "Meadow Spiral", episode = 1, order = 2, theme = GRASS, bossId = "blues", rivalCruise = 45, timeLimit = 95,
+		id = "e1t2", name = "Millrace Coil", world = 1, order = 2, theme = VALE, rivalId = "bram", rivalCruise = 45, timeLimit = 95,
 		segments = chain({
 			run(60, -10), sweep(70, -8, 40),
 			esses(2, 44), run(60, -16, { boostPad = true }),
@@ -244,7 +265,7 @@ local Tracks: { TrackDef } = {
 		}),
 	},
 	{
-		id = "e1t3", name = "Loop-de-Grove", episode = 1, order = 3, theme = GRASS, bossId = "bomb", rivalCruise = 46, timeLimit = 110,
+		id = "e1t3", name = "The Big Wheel", world = 1, order = 3, theme = VALE, rivalId = "junia", rivalCruise = 46, timeLimit = 110,
 		segments = chain({
 			run(50, -6), run(80, -18, { boostPad = true }),
 			loopSet(95), -- first big loop of the game
@@ -256,9 +277,9 @@ local Tracks: { TrackDef } = {
 			finishRun(),
 		}),
 	},
-	-- ============ Episode 2: Oink Canyon (desert) — ~74-100 s ============
+	-- ============ World 2: Kiln Canyon ============
 	{
-		id = "e2t1", name = "Dust Gulch", episode = 2, order = 1, theme = CANYON, bossId = "matilda", rivalCruise = 48, timeLimit = 110,
+		id = "e2t1", name = "Clay Chute", world = 2, order = 1, theme = KILN, rivalId = "corvin", rivalCruise = 48, timeLimit = 110,
 		segments = chain({
 			run(56, -7), sweep(80, -12, -30),
 			esses(3, 48), rollers(2), run(70, -15, { boostPad = true }), jump(50),
@@ -271,7 +292,7 @@ local Tracks: { TrackDef } = {
 		}),
 	},
 	{
-		id = "e2t2", name = "Hoodoo Helix", episode = 2, order = 2, theme = CANYON, bossId = "hal", rivalCruise = 49, timeLimit = 115,
+		id = "e2t2", name = "Chimney Stack", world = 2, order = 2, theme = KILN, rivalId = "sabela", rivalCruise = 49, timeLimit = 115,
 		segments = chain({
 			run(60, -11), sweep(50, -6, 70),
 			esses(2, 46), run(50, -16, { boostPad = true }),
@@ -286,7 +307,7 @@ local Tracks: { TrackDef } = {
 		}),
 	},
 	{
-		id = "e2t3", name = "Mesa Madness", episode = 2, order = 3, theme = CANYON, bossId = "stella", rivalCruise = 50, timeLimit = 140,
+		id = "e2t3", name = "Double Glaze", world = 2, order = 3, theme = KILN, rivalId = "dunstan", rivalCruise = 50, timeLimit = 140,
 		segments = chain({
 			run(50, -5), run(80, -22, { boostPad = true }),
 			loopSet(100), loopSet(100), -- double loop!
@@ -296,9 +317,9 @@ local Tracks: { TrackDef } = {
 			finishRun(),
 		}),
 	},
-	-- ============ Episode 3: Frostfall (ice) — ~85-110 s ============
+	-- ============ World 3: Lantern Glacier (icy, night) ============
 	{
-		id = "e3t1", name = "Powder Corkscrew", episode = 3, order = 1, theme = ICE, bossId = "terence", rivalCruise = 51, timeLimit = 125,
+		id = "e3t1", name = "Lamplighter Lane", world = 3, order = 1, theme = LANTERN, rivalId = "ingrid", rivalCruise = 51, timeLimit = 125,
 		segments = chain({
 			run(50, -8), sweep(70, -14, 35),
 			esses(2, 46), run(50, -3, { boostPad = true }),
@@ -312,7 +333,7 @@ local Tracks: { TrackDef } = {
 		}),
 	},
 	{
-		id = "e3t2", name = "Glacier Gap", episode = 3, order = 2, theme = ICE, bossId = "bubbles", rivalCruise = 53, timeLimit = 125,
+		id = "e3t2", name = "Icebreaker", world = 3, order = 2, theme = LANTERN, rivalId = "tobias", rivalCruise = 53, timeLimit = 125,
 		segments = chain({
 			run(50, -10), run(60, -18, { boostPad = true }), jump(50),
 			esses(2, 46), sweep(60, -14, -40),
@@ -325,7 +346,7 @@ local Tracks: { TrackDef } = {
 		}),
 	},
 	{
-		id = "e3t3", name = "Avalanche Apocalypse", episode = 3, order = 3, theme = ICE, bossId = "foreman", rivalCruise = 54, timeLimit = 155,
+		id = "e3t3", name = "The Long Dark", world = 3, order = 3, theme = LANTERN, rivalId = "maren", rivalCruise = 54, timeLimit = 155,
 		segments = chain({
 			run(46, -8), run(86, -26, { boostPad = true }), -- monster dive
 			loopSet(120),
@@ -339,6 +360,44 @@ local Tracks: { TrackDef } = {
 			finishRun(),
 		}),
 	},
+	-- ============ World 4: Stormglass Reef ============
+	{
+		id = "e4t1", name = "Tidepool Tumble", world = 4, order = 1, theme = REEF, rivalId = "calla", rivalCruise = 54, timeLimit = 130,
+		segments = chain({
+			run(60, -8), sweep(90, -10, 50),
+			rollers(2), esses(2, 54), run(70, -14, { boostPad = true }), jump(50),
+			sweep(120, -7, -80), rollers(2), spiral(1.25, 85),
+			run(90, -8), esses(3, 44), jump(48),
+			switchback(-9, -1), run(80, -12, { boostPad = true }), rollers(3),
+			sweep(110, -7, 70), jump(52), esses(2, 50),
+			finishRun(),
+		}),
+	},
+	{
+		id = "e4t2", name = "Lightning Ladder", world = 4, order = 2, theme = REEF, rivalId = "ferro", rivalCruise = 55, timeLimit = 140,
+		segments = chain({
+			run(60, -12), jump(46), run(70, -8), jump(50), -- a staircase of drops
+			sweep(90, -8, -60), loopSet(110),
+			esses(2, 56), run(80, -12, { boostPad = true }), jump(52),
+			switchback(-10), rollers(3), sweep(100, -6, 60),
+			esses(3, 48), run(80, -14, { boostPad = true }), jump(54),
+			switchback(-9, -1), rollers(2), esses(2, 46),
+			finishRun(),
+		}),
+	},
+	{
+		id = "e4t3", name = "Founders' Fall", world = 4, order = 3, theme = REEF, rivalId = "wren", rivalCruise = 57, timeLimit = 175,
+		segments = chain({
+			run(50, -8), run(90, -24, { boostPad = true }),
+			loopSet(115), esses(2, 50), jump(54),
+			sweep(100, -8, 65), spiral(1.5, 90),
+			run(90, -8), rollers(3), esses(3, 52), jump(50),
+			run(80, -10, { boostPad = true }), loopSet(120),
+			switchback(-11), esses(2, 48), rollers(3), jump(52),
+			sweep(120, -8, -75), esses(3, 46), run(90, -18, { boostPad = true }),
+			finishRun(),
+		}),
+	},
 }
 
 local byId: { [string]: TrackDef } = {}
@@ -346,22 +405,22 @@ for _, t in Tracks do
 	byId[t.id] = t
 end
 
-local EPISODE_NAMES = { "Sproutway", "Oink Canyon", "Frostfall" }
+local WORLDS = {
+	{ name = "Windmill Vale", blurb = "Harvest hills and creaking sails", stars = 0, color = Color3.fromRGB(224, 172, 66) },
+	{ name = "Kiln Canyon", blurb = "Brick chutes between smoking chimneys", stars = 12, color = Color3.fromRGB(206, 96, 64) },
+	{ name = "Lantern Glacier", blurb = "Slippery ice in the blue hour", stars = 30, color = Color3.fromRGB(96, 136, 214) },
+	{ name = "Stormglass Reef", blurb = "Glowing crystal on a violet coast", stars = 54, color = Color3.fromRGB(198, 100, 168) },
+}
 
-local function bossesOfEpisode(ep: number): { string }
-	local out = {}
-	for _, t in Tracks do
-		if t.episode == ep then
-			table.insert(out, t.bossId)
-		end
-	end
-	return out
+local function worldUnlocked(world: number, totalStars: number): boolean
+	local w = WORLDS[world]
+	return w ~= nil and totalStars >= w.stars
 end
 
 return {
 	list = Tracks,
 	byId = byId,
 	DEFAULT = "e1t1",
-	EPISODE_NAMES = EPISODE_NAMES,
-	bossesOfEpisode = bossesOfEpisode,
+	WORLDS = WORLDS,
+	worldUnlocked = worldUnlocked,
 }

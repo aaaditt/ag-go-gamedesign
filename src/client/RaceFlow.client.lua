@@ -1,5 +1,5 @@
 --!strict
--- M1 race loop (docs/13 W1.2–W1.5): timer from launch, finish detection
+-- Race loop: timer from launch, finish detection
 -- derived from the FinishPad at runtime, results overlay with retry.
 -- State machine: PreLaunch → Racing → Finished (signalled over ClientBus).
 
@@ -7,7 +7,14 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
-local Bus = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("ClientBus"))
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Bus = require(Shared:WaitForChild("ClientBus"))
+local K = require(Shared:WaitForChild("UIKit"))
+local Gadgets = require(Shared:WaitForChild("Gadgets"))
+local Rivals = require(Shared:WaitForChild("Rivals"))
+local Tracks = require(Shared:WaitForChild("Tracks"))
+local SplineUtil = require(Shared:WaitForChild("SplineUtil"))
+local RaceLine = require(Shared:WaitForChild("RaceLine"))
 
 local player = Players.LocalPlayer
 
@@ -15,83 +22,37 @@ local player = Players.LocalPlayer
 type RaceState = "PreLaunch" | "Racing" | "Finished"
 local state: RaceState = "PreLaunch"
 local raceStart = 0
-local bestTime: number? = nil
 
--- mode context (M4)
+-- event context
 local challenge: { [string]: any }? = nil
-local slalomPenalty = 0
-local chaseWins: { [string]: number } = {} -- bossId → session wins
-
--- ============ UI ============
-local gui = Instance.new("ScreenGui")
-gui.Name = "RaceHUD"
-gui.ResetOnSpawn = false
-gui.Parent = player:WaitForChild("PlayerGui")
-
-local timerLabel = Instance.new("TextLabel")
-timerLabel.Size = UDim2.new(0.14, 0, 0.06, 0)
-timerLabel.Position = UDim2.new(0.43, 0, 0.03, 0)
-timerLabel.BackgroundTransparency = 0.4
-timerLabel.BackgroundColor3 = Color3.fromRGB(20, 20, 25)
-timerLabel.TextScaled = true
-timerLabel.TextColor3 = Color3.new(1, 1, 1)
-timerLabel.Font = Enum.Font.GothamBold
-timerLabel.Text = ""
-timerLabel.Visible = false
-timerLabel.Parent = gui
-local timerCorner = Instance.new("UICorner")
-timerCorner.Parent = timerLabel
-
-local posLabel = Instance.new("TextLabel")
-posLabel.Size = UDim2.new(0.12, 0, 0.08, 0)
-posLabel.Position = UDim2.new(0.03, 0, 0.03, 0)
-posLabel.BackgroundTransparency = 0.4
-posLabel.BackgroundColor3 = Color3.fromRGB(20, 20, 25)
-posLabel.TextScaled = true
-posLabel.TextColor3 = Color3.fromRGB(255, 220, 90)
-posLabel.Font = Enum.Font.GothamBold
-posLabel.Text = ""
-posLabel.Visible = false
-posLabel.Parent = gui
-local posCorner = Instance.new("UICorner")
-posCorner.Parent = posLabel
-
+local gatePenalty = 0
 local PLACE_NAMES = { "1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th" }
 
--- fruit gauge (FruitSplat)
-local gaugeBack = Instance.new("Frame")
-gaugeBack.Size = UDim2.new(0.3, 0, 0.025, 0)
-gaugeBack.Position = UDim2.new(0.35, 0, 0.11, 0)
-gaugeBack.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
-gaugeBack.Visible = false
-gaugeBack.Parent = gui
-local gaugeFill = Instance.new("Frame")
-gaugeFill.Size = UDim2.new(0, 0, 1, 0)
-gaugeFill.BackgroundColor3 = Color3.fromRGB(230, 90, 200)
-gaugeFill.Parent = gaugeBack
-local gaugeText = Instance.new("TextLabel")
-gaugeText.Size = UDim2.new(1, 0, 1.6, 0)
-gaugeText.Position = UDim2.new(0, 0, -1.7, 0)
-gaugeText.BackgroundTransparency = 1
-gaugeText.TextScaled = true
-gaugeText.Font = Enum.Font.GothamBold
-gaugeText.TextColor3 = Color3.fromRGB(255, 180, 240)
-gaugeText.TextStrokeTransparency = 0.5
-gaugeText.Parent = gaugeBack
+-- ============ race HUD ============
+local gui = K.screen("RaceHUD", 1)
+local top = K.frame(gui, UDim2.fromOffset(460, 74), UDim2.new(0.5, 0, 0, 10), K.INK, 14)
+top.AnchorPoint = Vector2.new(0.5, 0)
+top.BackgroundTransparency = 0.08
+top.Visible = false
+K.fit(top)
+local timerLabel = K.text(top, "", 34, { Size = UDim2.new(1, 0, 0, 42), Position = UDim2.fromOffset(0, 4), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center })
+-- course strip: how far down the hill you are
+local strip = K.frame(top, UDim2.new(1, -40, 0, 8), UDim2.new(0, 20, 1, -20), K.INK2, 4)
+local stripFill = K.frame(strip, UDim2.fromScale(0, 1), UDim2.new(), K.TEAL, 4)
+local stripDot = K.frame(strip, UDim2.fromOffset(18, 18), UDim2.fromScale(0, 0.5), K.CORAL, 9)
+stripDot.AnchorPoint = Vector2.new(0.5, 0.5)
 
-local flashLabel = Instance.new("TextLabel")
-flashLabel.Size = UDim2.new(0.3, 0, 0.05, 0)
-flashLabel.Position = UDim2.new(0.35, 0, 0.16, 0)
-flashLabel.BackgroundTransparency = 1
-flashLabel.TextScaled = true
-flashLabel.Font = Enum.Font.GothamBold
-flashLabel.TextStrokeTransparency = 0.4
-flashLabel.Text = ""
-flashLabel.Parent = gui
+local posLabel = K.text(gui, "", 64, { Position = UDim2.fromOffset(24, 56), Size = UDim2.fromOffset(240, 84), RichText = true, FontFace = K.DISPLAY, TextStrokeTransparency = 0.4, Visible = false })
+K.fit(posLabel)
+local cogLabel = K.text(gui, "", 40, { Position = UDim2.fromOffset(24, 60), Size = UDim2.fromOffset(320, 60), FontFace = K.DISPLAY, TextColor3 = K.BRASS, TextStrokeTransparency = 0.4, Visible = false })
+K.fit(cogLabel)
+local flashLabel = K.text(gui, "", 34, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromScale(0.5, 0.15), Size = UDim2.fromOffset(600, 46), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center, TextStrokeTransparency = 0.35 })
+K.fit(flashLabel)
 
 local function flash(text: string, color: Color3)
 	flashLabel.Text = text
 	flashLabel.TextColor3 = color
+	K.pop(flashLabel)
 	task.delay(1.2, function()
 		if flashLabel.Text == text then
 			flashLabel.Text = ""
@@ -99,70 +60,35 @@ local function flash(text: string, color: Color3)
 	end)
 end
 
-local results = Instance.new("Frame")
-results.Size = UDim2.new(0.4, 0, 0.34, 0)
-results.Position = UDim2.new(0.3, 0, 0.28, 0)
-results.BackgroundColor3 = Color3.fromRGB(25, 25, 32)
-results.BackgroundTransparency = 0.06
+-- ============ results card ============
+local resultsGui = K.screen("Results", 15)
+local results = K.frame(resultsGui, UDim2.fromOffset(620, 410), UDim2.fromScale(0.5, 0.5), K.INK, 20)
+results.AnchorPoint = Vector2.new(0.5, 0.5)
 results.Visible = false
-results.Parent = gui
-local resultsCorner = Instance.new("UICorner")
-resultsCorner.CornerRadius = UDim.new(0, 14)
-resultsCorner.Parent = results
-
-local title = Instance.new("TextLabel")
-title.Size = UDim2.new(1, 0, 0.28, 0)
-title.BackgroundTransparency = 1
-title.TextScaled = true
-title.Font = Enum.Font.GothamBold
-title.TextColor3 = Color3.fromRGB(255, 220, 90)
-title.Text = "FINISH!"
-title.Parent = results
-
-local timeLabel = Instance.new("TextLabel")
-timeLabel.Size = UDim2.new(1, 0, 0.2, 0)
-timeLabel.Position = UDim2.new(0, 0, 0.3, 0)
-timeLabel.BackgroundTransparency = 1
-timeLabel.TextScaled = true
-timeLabel.Font = Enum.Font.Gotham
-timeLabel.TextColor3 = Color3.new(1, 1, 1)
-timeLabel.Parent = results
-
-local bestLabel = Instance.new("TextLabel")
-bestLabel.Size = UDim2.new(1, 0, 0.14, 0)
-bestLabel.Position = UDim2.new(0, 0, 0.52, 0)
-bestLabel.BackgroundTransparency = 1
-bestLabel.TextScaled = true
-bestLabel.Font = Enum.Font.Gotham
-bestLabel.TextColor3 = Color3.fromRGB(170, 220, 170)
-bestLabel.Parent = results
-
-local function makeButton(text: string, x: number): TextButton
-	local b = Instance.new("TextButton")
-	b.Size = UDim2.new(0.4, 0, 0.18, 0)
-	b.Position = UDim2.new(x, 0, 0.74, 0)
-	b.BackgroundColor3 = Color3.fromRGB(70, 140, 70)
-	b.TextScaled = true
-	b.Font = Enum.Font.GothamBold
-	b.TextColor3 = Color3.new(1, 1, 1)
-	b.Text = text
-	b.Parent = results
-	local c = Instance.new("UICorner")
-	c.CornerRadius = UDim.new(0, 10)
-	c.Parent = b
-	return b
+K.fit(results)
+local band = K.frame(results, UDim2.new(1, 0, 0, 108), UDim2.new(), K.TEAL, 20)
+local title = K.text(band, "", 52, { Size = UDim2.new(1, -40, 0, 64), Position = UDim2.fromOffset(20, 8), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center })
+local subtitle = K.text(band, "", 19, { Size = UDim2.new(1, -40, 0, 28), Position = UDim2.fromOffset(20, 70), TextXAlignment = Enum.TextXAlignment.Center })
+local starRow = K.text(results, "", 62, { Size = UDim2.new(1, 0, 0, 70), Position = UDim2.fromOffset(0, 118), TextXAlignment = Enum.TextXAlignment.Center, TextColor3 = K.BRASS })
+local timeLabel = K.text(results, "", 26, { Size = UDim2.fromOffset(270, 36), Position = UDim2.fromOffset(30, 196), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center })
+local coinLabel = K.text(results, "", 26, { Size = UDim2.fromOffset(270, 36), Position = UDim2.fromOffset(320, 196), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center, TextColor3 = K.BRASS })
+local newsLabel = K.text(results, "", 20, { Size = UDim2.new(1, -60, 0, 60), Position = UDim2.fromOffset(30, 240), TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Center, TextColor3 = K.GOOD, FontFace = K.BODY_BOLD })
+local function resultButton(text: string, x: number, color: Color3, onClick: () -> ())
+	K.button(results, text, UDim2.fromOffset(180, 56), UDim2.fromOffset(x, 326), color, onClick).TextSize = 24
 end
-
-local retryBtn = makeButton("RETRY", 0.07)
-local continueBtn = makeButton("KEEP DRIVING", 0.53)
-continueBtn.BackgroundColor3 = Color3.fromRGB(70, 100, 150)
-
-retryBtn.Activated:Connect(function()
+resultButton("RACE AGAIN", 24, K.CORAL, function()
 	results.Visible = false
 	Bus.fire("forceReset")
 end)
-continueBtn.Activated:Connect(function()
+resultButton("WORKSHOP", 220, K.INK3, function()
 	results.Visible = false
+	Bus.fire("forceReset")
+	Bus.fire("openGarage")
+end)
+resultButton("COURSES", 416, K.INK3, function()
+	results.Visible = false
+	Bus.fire("forceReset")
+	Bus.fire("openMap")
 end)
 
 -- ============ finish volume (derived from FinishPad at runtime) ============
@@ -199,6 +125,14 @@ local function inFinishVolume(pos: Vector3): boolean
 	return math.abs(localPos.X) <= h.X and math.abs(localPos.Y) <= h.Y and math.abs(localPos.Z) <= h.Z
 end
 
+-- ============ course progress ============
+local line: SplineUtil.Spline? = nil
+local lineHint = 1
+local function buildLine()
+	line = RaceLine.fromTrack(workspace:FindFirstChild("Track"))
+	lineHint = 1
+end
+
 -- ============ state transitions ============
 Bus.on("challenge", function(def)
 	challenge = def
@@ -206,113 +140,103 @@ end)
 
 Bus.on("gateMissed", function()
 	local penalty = challenge and challenge.gatePenalty or 4
-	slalomPenalty += penalty
-	flash(("MISSED GATE  −%ds!"):format(penalty), Color3.fromRGB(255, 90, 90))
+	gatePenalty += penalty
+	flash(("Missed gate: %d seconds lost"):format(penalty), K.BAD)
+end)
+Bus.on("gatePassed", function()
+	flash("Clean gate", K.GOOD)
+end)
+Bus.on("chargeGained", function()
+	flash("Gadget refilled", K.TEAL:Lerp(K.CREAM, 0.4))
 end)
 
-Bus.on("gatePassed", function()
-	flash("GATE ✓", Color3.fromRGB(120, 230, 130))
-end)
+local function hideHud()
+	top.Visible = false
+	posLabel.Visible = false
+	cogLabel.Visible = false
+end
 
 Bus.on("launch", function()
 	state = "Racing"
 	raceStart = os.clock()
-	slalomPenalty = 0
-	timerLabel.Visible = true
+	gatePenalty = 0
+	buildLine()
+	top.Visible = true
 	results.Visible = false
-	local mode = challenge and challenge.mode or "Race"
-	posLabel.Visible = (mode == "Race" or mode == "Versus" or mode == "ChampionChase")
-	gaugeBack.Visible = (mode == "FruitSplat")
+	timerLabel.TextColor3 = K.CREAM
+	local mode = challenge and challenge.mode or "GrandRace"
+	posLabel.Visible = mode == "GrandRace" or mode == "Duel" or mode == "Showdown"
+	cogLabel.Visible = mode == "CogRush"
 end)
 
 Bus.on("reset", function()
 	state = "PreLaunch"
-	timerLabel.Visible = false
-	posLabel.Visible = false
 	results.Visible = false
-	gaugeBack.Visible = false
-	slalomPenalty = 0
+	gatePenalty = 0
+	hideHud()
 end)
 
 local function finishRace(success: boolean, failReason: string?)
 	state = "Finished"
 	local t = os.clock() - raceStart
-	local mode = challenge and challenge.mode or "Race"
+	local mode = challenge and challenge.mode or "GrandRace"
 	local place = player:GetAttribute("RacePosition") :: number?
-	local total = player:GetAttribute("RacersTotal") :: number?
-
+	local head, sub, good = "Down in one piece", challenge and challenge.name or "", success
 	if not success then
-		title.Text = failReason or "FAILED!"
-		title.TextColor3 = Color3.fromRGB(255, 100, 90)
-		bestLabel.Text = "Try again!"
-	elseif mode == "ChampionChase" then
-		local bossId = challenge and challenge.bossId or "?"
+		head, sub = failReason or "Not this time", "Tune the rig and take another run."
+	elseif place and (mode == "GrandRace" or mode == "Duel" or mode == "Showdown") then
 		if place == 1 then
-			chaseWins[bossId] = (chaseWins[bossId] or 0) + 1
-			local wins = chaseWins[bossId]
-			local needed = challenge and challenge.winsNeeded or 3
-			if wins >= needed then
-				title.Text = "CHAMPION RECRUITED! ★"
-				title.TextColor3 = Color3.fromRGB(120, 255, 140)
-				bestLabel.Text = "They've joined your flock!"
-			else
-				title.Text = ("CHASE WIN %d/%d!"):format(wins, needed)
-				title.TextColor3 = Color3.fromRGB(255, 220, 90)
-				bestLabel.Text = "Beat them again!"
-			end
+			head = mode == "GrandRace" and "First place!" or "You beat them!"
 		else
-			title.Text = "THE CHAMPION ESCAPED!"
-			title.TextColor3 = Color3.fromRGB(255, 100, 90)
-			bestLabel.Text = ("Wins so far: %d/%d"):format(chaseWins[bossId] or 0, challenge and challenge.winsNeeded or 3)
+			head = mode == "GrandRace" and (PLACE_NAMES[place] or tostring(place)) .. " place" or "Beaten to the line"
+			good = mode == "GrandRace" and place <= 3
 		end
-	elseif (mode == "Race" or mode == "Versus") and place and total then
-		title.Text = ("%s / %d!"):format(PLACE_NAMES[place] or tostring(place), total)
-		title.TextColor3 = place == 1 and Color3.fromRGB(255, 220, 90) or Color3.fromRGB(220, 220, 230)
-		local isRecord = bestTime == nil or t < bestTime :: number
-		if isRecord then
-			bestTime = t
-		end
-		bestLabel.Text = isRecord and "NEW SESSION BEST!" or ("Session best: %.2fs"):format(bestTime :: number)
-	else
-		title.Text = mode == "FruitSplat" and "GAUGE CLEARED!" or "FINISH!"
-		title.TextColor3 = Color3.fromRGB(255, 220, 90)
-		local isRecord = bestTime == nil or t < bestTime :: number
-		if isRecord then
-			bestTime = t
-		end
-		bestLabel.Text = isRecord and "NEW SESSION BEST!" or ("Session best: %.2fs"):format(bestTime :: number)
 	end
-
-	timeLabel.Text = ("Time: %.2fs"):format(t)
+	title.Text = head
+	subtitle.Text = sub
+	band.BackgroundColor3 = good and K.TEAL or K.INK3
+	starRow.Text = K.stars(0, 3)
+	timeLabel.Text = ("Time  %.2f s"):format(t)
+	coinLabel.Text = ""
+	newsLabel.Text = ""
 	results.Visible = true
-	timerLabel.Visible = false
-	posLabel.Visible = false
-	gaugeBack.Visible = false
-	local reportRemote = ReplicatedStorage:FindFirstChild("Remotes")
-	reportRemote = reportRemote and reportRemote:FindFirstChild("ReportFinish")
-	if reportRemote and reportRemote:IsA("RemoteEvent") then
-		reportRemote:FireServer(success, t)
+	K.pop(results)
+	hideHud()
+	local report = ReplicatedStorage.Remotes:FindFirstChild("ReportFinish")
+	if report and report:IsA("RemoteEvent") then
+		report:FireServer(success, t)
 	end
-	Bus.fire("finished", t, place, success)
+	Bus.fire("finished", t, place, good)
 end
 
--- reward display (server-awarded coins/stars)
+-- the server decides stars, coins and unlocks; fill them in when it answers
 task.spawn(function()
 	local rewardRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("RewardFx", 30) :: RemoteEvent?
 	if not rewardRemote then
 		return
 	end
-	local rewardLabel = Instance.new("TextLabel")
-	rewardLabel.Size = UDim2.new(1, 0, 0.12, 0)
-	rewardLabel.Position = UDim2.new(0, 0, 0.62, 0)
-	rewardLabel.BackgroundTransparency = 1
-	rewardLabel.TextScaled = true
-	rewardLabel.Font = Enum.Font.GothamBold
-	rewardLabel.TextColor3 = Color3.fromRGB(255, 220, 90)
-	rewardLabel.Text = ""
-	rewardLabel.Parent = results
 	rewardRemote.OnClientEvent:Connect(function(data)
-		rewardLabel.Text = ("+%d 🪙   %s"):format(data.coins or 0, string.rep("★", data.stars or 0))
+		if not data.finish then
+			Bus.fire("toast", data.daily and ("Day %d in a row: +%d coins"):format(data.daily, data.coins) or ("+%d coins"):format(data.coins or 0))
+			return
+		end
+		coinLabel.Text = ("+%s coins"):format(K.comma(data.coins or 0))
+		for i = 1, data.stars or 0 do
+			task.wait(0.25)
+			starRow.Text = K.stars(i, 3)
+			Bus.fire("star")
+		end
+		local news = {}
+		if data.paint then
+			table.insert(news, ("%s hands over their paint: %s."):format(Rivals.byId[data.paint].name, Rivals.byId[data.paint].paintName))
+		end
+		if data.gadget then
+			table.insert(news, ("New gadget: %s."):format(Gadgets.byId[data.gadget].name))
+		end
+		if data.world then
+			table.insert(news, ("%s is open!"):format(Tracks.WORLDS[data.world].name))
+		end
+		newsLabel.Text = table.concat(news, " ")
 	end)
 end)
 
@@ -322,41 +246,45 @@ RunService.Heartbeat:Connect(function()
 		return
 	end
 	local elapsed = os.clock() - raceStart
-	local mode = challenge and challenge.mode or "Race"
+	local mode = challenge and challenge.mode or "GrandRace"
 
 	-- timer: count down in timed modes, up otherwise
-	if mode == "TimeBoom" or mode == "Slalom" then
-		local remaining = (challenge and challenge.timeLimit or 60) - elapsed - slalomPenalty
+	if mode == "BeatClock" or mode == "GateRun" then
+		local remaining = (challenge and challenge.timeLimit or 60) - elapsed - gatePenalty
 		timerLabel.Text = ("%.1f"):format(math.max(remaining, 0))
-		timerLabel.TextColor3 = remaining < 5 and Color3.fromRGB(255, 80, 80) or Color3.new(1, 1, 1)
+		timerLabel.TextColor3 = remaining < 5 and K.BAD or K.CREAM
 		if remaining <= 0 then
-			finishRace(false, "BOOM! 💥 OUT OF TIME")
+			finishRace(false, "Out of time")
 			return
 		end
 	else
 		timerLabel.Text = ("%.1f"):format(elapsed)
 	end
 
-	if mode == "FruitSplat" then
-		local count = (player:GetAttribute("FruitCount") :: number?) or 0
-		local target = challenge and challenge.fruitTarget or 20
-		gaugeFill.Size = UDim2.new(math.clamp(count / target, 0, 1), 0, 1, 0)
-		gaugeText.Text = ("FRUIT %d / %d"):format(count, target)
+	if mode == "CogRush" then
+		cogLabel.Text = ("Cogs %d / %d"):format((player:GetAttribute("CogCount") :: number?) or 0, challenge and challenge.cogTarget or 20)
 	end
-
 	local place = player:GetAttribute("RacePosition") :: number?
 	local total = player:GetAttribute("RacersTotal") :: number?
 	if place and total and posLabel.Visible then
-		posLabel.Text = ("%s/%d"):format(PLACE_NAMES[place] or tostring(place), total)
+		posLabel.Text = ('%s<font size="30"> / %d</font>'):format(PLACE_NAMES[place] or tostring(place), total)
+		posLabel.TextColor3 = place == 1 and K.BRASS or K.CREAM
 	end
 
 	local kart = workspace:FindFirstChild(player.Name .. "_Kart")
 	local chassis = kart and kart:FindFirstChild("Chassis")
+	if line and chassis and chassis:IsA("BasePart") then
+		local d, h = line:NearestDist(chassis.Position, lineHint)
+		lineHint = h
+		local f = math.clamp(d / line.total, 0, 1)
+		stripFill.Size = UDim2.fromScale(f, 1)
+		stripDot.Position = UDim2.fromScale(f, 0.5)
+	end
 	if chassis and chassis:IsA("BasePart") and inFinishVolume(chassis.Position) then
-		if mode == "FruitSplat" then
-			local count = (player:GetAttribute("FruitCount") :: number?) or 0
-			local target = challenge and challenge.fruitTarget or 20
-			finishRace(count >= target, count < target and "NOT ENOUGH FRUIT!" or nil)
+		if mode == "CogRush" then
+			local count = (player:GetAttribute("CogCount") :: number?) or 0
+			local target = challenge and challenge.cogTarget or 20
+			finishRace(count >= target, count < target and "Not enough cogs" or nil)
 		else
 			finishRace(true)
 		end

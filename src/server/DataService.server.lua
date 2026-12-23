@@ -1,6 +1,7 @@
 --!strict
--- M5 (docs/13 W5.3/W5.7 + W4.7): player profiles (DataStore), coins, parts,
--- loadout/stats publishing, finish validation → stars/coins/recruits.
+-- Player profiles (DataStore): coins, parts, three rig cards, gadget, paint,
+-- stars. Publishes everything the client shows as attributes, and validates
+-- finishes before paying out.
 
 local DataStoreService = game:GetService("DataStoreService")
 local HttpService = game:GetService("HttpService")
@@ -11,17 +12,22 @@ local RunService = game:GetService("RunService")
 
 local KartParts = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("KartParts"))
 local Challenges = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Challenges"))
-local Characters = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Characters"))
+local Gadgets = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Gadgets"))
 local Tracks = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Tracks"))
+local Rivals = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Rivals"))
 local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("GameConfig"))
 
--- every boss id (for the "recruited them all" milestone)
-local allBosses: { [string]: boolean } = {}
-for _, t in Tracks.list do
-	allBosses[t.bossId] = true
-end
-
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
+
+local function remote(name: string): RemoteEvent
+	local r = Instance.new("RemoteEvent")
+	r.Name = name
+	r.Parent = remotes
+	return r
+end
+local selectCardRemote = remote("SelectCard")
+local selectPaintRemote = remote("SelectPaint")
+local selectGadgetRemote = remote("SelectGadget")
 
 local buyPartRemote = Instance.new("RemoteEvent")
 buyPartRemote.Name = "BuyPart"
@@ -68,21 +74,31 @@ adminCoinsBus.Parent = ServerStorage
 
 local store = nil
 pcall(function()
-	store = DataStoreService:GetDataStore("PlayerProfiles_v1")
+	store = DataStoreService:GetDataStore("WorksProfiles_v1")
 end)
 
 type Profile = {
 	coins: number,
 	ownedParts: { [string]: boolean },
 	partLevels: { [string]: number },
-	loadout: { [string]: string },
-	characterId: string,
-	chaseWins: { [string]: number },
-	recruited: { [string]: boolean },
+	cards: { { loadout: { [string]: string }, paint: string } },
+	activeCard: number,
+	gadgetId: string,
+	rivalWins: { [string]: number },
+	rivalsBeaten: { [string]: boolean },
 	stars: { [string]: number },
 	bestTimes: { [string]: number },
 	settings: { [string]: any },
 }
+
+local function defaultCards()
+	local cards = {}
+	for i = 1, KartParts.CARD_COUNT do
+		local paint = Rivals.STARTER_PAINTS[(i - 1) % #Rivals.STARTER_PAINTS + 1].id
+		table.insert(cards, { loadout = table.clone(KartParts.DEFAULT_LOADOUT), paint = paint })
+	end
+	return cards
+end
 
 local function defaultProfile(): Profile
 	local owned = {}
@@ -93,10 +109,11 @@ local function defaultProfile(): Profile
 		coins = 300,
 		ownedParts = owned,
 		partLevels = {},
-		loadout = table.clone(KartParts.DEFAULT_LOADOUT),
-		characterId = Characters.DEFAULT,
-		chaseWins = {},
-		recruited = {},
+		cards = defaultCards(),
+		activeCard = 1,
+		gadgetId = Gadgets.DEFAULT,
+		rivalWins = {},
+		rivalsBeaten = {},
 		stars = {},
 		bestTimes = {},
 		settings = { music = 0.6, sfx = 0.8, shake = true, tutorialDone = false },
@@ -107,33 +124,62 @@ local profiles: { [Player]: Profile } = {}
 local launchTimes: { [Player]: number } = {}
 
 -- ============ attribute publishing ============
+local function totalStars(p: Profile): number
+	local n = 0
+	for _, stars in p.stars do
+		n += stars
+	end
+	return n
+end
+
+local function paintOwned(player: Player, p: Profile, id: string): boolean
+	for _, starter in Rivals.STARTER_PAINTS do
+		if starter.id == id then
+			return true
+		end
+	end
+	return Rivals.byId[id] ~= nil and (p.rivalsBeaten[id] == true or player:GetAttribute("AdminUnlockAll") == true)
+end
+
 local function publish(player: Player)
 	local p = profiles[player]
 	if not p then
 		return
 	end
-	local stats = KartParts.computeStats(p.loadout, p.partLevels)
+	local card = p.cards[p.activeCard]
+	local stats = KartParts.computeStats(card.loadout, p.partLevels)
+	local owned = {}
+	for id in p.ownedParts do
+		owned[id] = p.partLevels[id] or 1
+	end
 	player:SetAttribute("Coins", p.coins)
-	player:SetAttribute("CC", stats.cc)
+	player:SetAttribute("Rating", stats.rating)
 	player:SetAttribute("StatTopSpeed", stats.topSpeed)
 	player:SetAttribute("StatAccel", stats.accel)
 	player:SetAttribute("StatHandling", stats.handling)
-	player:SetAttribute("StatStrength", stats.strength)
-	player:SetAttribute("LoadoutJson", HttpService:JSONEncode(p.loadout))
-	local unlocked = { Characters.DEFAULT }
-	for id in p.recruited do
-		table.insert(unlocked, id)
-	end
-	player:SetAttribute("UnlockedChars", table.concat(unlocked, ","))
+	player:SetAttribute("StatDrift", stats.drift)
+	player:SetAttribute("StatAir", stats.air)
+	player:SetAttribute("StatTough", stats.tough)
+	player:SetAttribute("OwnedJson", HttpService:JSONEncode(owned))
+	player:SetAttribute("CardsJson", HttpService:JSONEncode(p.cards))
+	player:SetAttribute("ActiveCard", p.activeCard)
+	player:SetAttribute("GadgetId", p.gadgetId)
+	player:SetAttribute("RivalWinsJson", HttpService:JSONEncode(p.rivalWins))
 	player:SetAttribute("StarsJson", HttpService:JSONEncode(p.stars))
+	player:SetAttribute("BestTimesJson", HttpService:JSONEncode(p.bestTimes))
+	player:SetAttribute("TotalStars", totalStars(p))
 	player:SetAttribute("SettingsJson", HttpService:JSONEncode(p.settings))
 end
 
 -- ============ load/save ============
+-- A failed READ must never be followed by a save, or a brief outage would wipe
+-- the player's progress with defaults.
+local readFailed: { [Player]: boolean } = {}
+
 local function load(player: Player)
 	local profile = defaultProfile()
 	if store then
-		pcall(function()
+		local ok, err = pcall(function()
 			local saved = (store :: any):GetAsync("p_" .. player.UserId)
 			if saved then
 				for k, v in saved do
@@ -141,6 +187,23 @@ local function load(player: Player)
 				end
 			end
 		end)
+		if not ok then
+			readFailed[player] = true
+			warn(("[DataService] Could not read %s's save; this session won't be saved (%s)"):format(player.Name, tostring(err)))
+		end
+	end
+	if not player.Parent then
+		return
+	end
+	-- repair anything the current catalog doesn't recognise
+	for i = 1, KartParts.CARD_COUNT do
+		local card = profile.cards[i] or { loadout = {}, paint = Rivals.DEFAULT_PAINT }
+		card.loadout = KartParts.sanitize(card.loadout)
+		profile.cards[i] = card
+	end
+	profile.activeCard = math.clamp(profile.activeCard, 1, KartParts.CARD_COUNT)
+	if not Gadgets.byId[profile.gadgetId] then
+		profile.gadgetId = Gadgets.DEFAULT
 	end
 	profiles[player] = profile
 	publish(player)
@@ -166,12 +229,15 @@ end
 
 local function save(player: Player)
 	local p = profiles[player]
-	if not (p and store) then
+	if not (p and store) or readFailed[player] then
 		return
 	end
-	pcall(function()
-		(store :: any):SetAsync("p_" .. player.UserId, p)
+	local ok, err = pcall(function()
+		(store :: any):SetAsync("p_" .. player.UserId, p, { player.UserId })
 	end)
+	if not ok then
+		warn(("[DataService] Save failed for %s: %s"):format(player.Name, tostring(err)))
+	end
 end
 
 Players.PlayerAdded:Connect(load)
@@ -184,6 +250,16 @@ Players.PlayerRemoving:Connect(function(pl)
 	save(pl)
 	profiles[pl] = nil
 	launchTimes[pl] = nil
+	readFailed[pl] = nil
+end)
+-- autosave, so a server crash costs minutes rather than a session
+task.spawn(function()
+	while true do
+		task.wait(180)
+		for pl in table.clone(profiles) do
+			save(pl)
+		end
+	end
 end)
 game:BindToClose(function()
 	for pl in profiles do
@@ -212,7 +288,7 @@ equipPartRemote.OnServerEvent:Connect(function(player, slot, partId)
 	if not (p and part) or part.slot ~= slot or not p.ownedParts[part.id] then
 		return
 	end
-	p.loadout[slot] = part.id
+	p.cards[p.activeCard].loadout[part.slot] = part.id
 	publish(player)
 	rebuildKartBus:Fire(player)
 end)
@@ -233,6 +309,40 @@ upgradePartRemote.OnServerEvent:Connect(function(player, partId)
 	end
 	p.coins -= cost
 	p.partLevels[part.id] = level + 1
+	publish(player)
+end)
+
+-- ============ cards, paint, gadget ============
+selectCardRemote.OnServerEvent:Connect(function(player, index)
+	local p = profiles[player]
+	if not p or typeof(index) ~= "number" or not p.cards[index] or index == p.activeCard then
+		return
+	end
+	p.activeCard = index
+	publish(player)
+	rebuildKartBus:Fire(player)
+end)
+
+selectPaintRemote.OnServerEvent:Connect(function(player, id)
+	local p = profiles[player]
+	if not p or typeof(id) ~= "string" or not paintOwned(player, p, id) then
+		return
+	end
+	p.cards[p.activeCard].paint = id
+	publish(player)
+	rebuildKartBus:Fire(player)
+end)
+
+selectGadgetRemote.OnServerEvent:Connect(function(player, id)
+	local p = profiles[player]
+	local g = typeof(id) == "string" and Gadgets.byId[id]
+	if not (p and g) then
+		return
+	end
+	if totalStars(p) < g.starsNeeded and not player:GetAttribute("AdminUnlockAll") then
+		return
+	end
+	p.gadgetId = g.id
 	publish(player)
 end)
 
@@ -291,26 +401,25 @@ remotesLaunch.OnServerEvent:Connect(function(player)
 	player:SetAttribute("RunTainted", nil) -- a fresh run; admin skips re-taint it
 end)
 
-local function starsFor(def, success: boolean, t: number, place: number?): number
+local function starsFor(def, success: boolean, t: number, place: number?, cogs: number): number
 	if not success then
 		return 0
 	end
 	local mode = def.mode
-	if mode == "Race" or mode == "Versus" then
+	if mode == "GrandRace" or mode == "Duel" then
 		if place == 1 then
 			return 3
 		elseif place == 2 then
 			return 2
 		end
 		return place == 3 and 1 or 0
-	elseif mode == "TimeBoom" or mode == "Slalom" then
+	elseif mode == "BeatClock" or mode == "GateRun" then
 		local limit = def.timeLimit or 60
 		local margin = (limit - t) / limit
 		return margin >= 0.3 and 3 or margin >= 0.15 and 2 or 1
-	elseif mode == "FruitSplat" then
-		return 3 -- gauge cleared; finer criteria when episodes land (M6)
-	elseif mode == "ChampionChase" then
-		return 1 -- one star per win; accumulates to 3 via wins
+	elseif mode == "CogRush" then
+		local spare = cogs - (def.cogTarget or 0)
+		return spare >= 6 and 3 or spare >= 3 and 2 or 1
 	end
 	return 1
 end
@@ -328,45 +437,52 @@ reportFinishRemote.OnServerEvent:Connect(function(player, success, timeTaken)
 	end
 	launchTimes[player] = nil
 
-	if def.mode == "Race" then
+	if def.mode == "GrandRace" then
 		milestoneBus:Fire(player, "race")
 	end
 
 	local place = player:GetAttribute("RacePosition") :: number?
 	local coins = 0
 	local stars = 0
+	local cogs = (player:GetAttribute("CogCount") :: number?) or 0
+	if def.mode == "CogRush" and cogs < (def.cogTarget or 0) then
+		success = false -- the server's count decides, not the client's claim
+	end
+	local starsBefore = totalStars(p)
+	local wonPaint: string? = nil
 
 	if success then
 		coins = 100
-		if def.mode == "Race" or def.mode == "Versus" or def.mode == "ChampionChase" then
+		if def.mode == "GrandRace" or def.mode == "Duel" or def.mode == "Showdown" then
 			coins += place == 1 and 200 or place == 2 and 120 or place == 3 and 60 or 0
 		end
-		stars = starsFor(def, success, timeTaken, place)
+		stars = starsFor(def, success, timeTaken, place, cogs)
 		coins += stars * 50
-		if (p.stars[def.id] or 0) == 0 then
+		if (p.stars[def.id] or 0) == 0 and (stars > 0 or def.mode == "Showdown" and place == 1) then
 			coins += 300 -- first clear
 			milestoneBus:Fire(player, "clear")
 		end
 
-		-- Champion Chase recruitment (server-authoritative)
-		if def.mode == "ChampionChase" and place == 1 and def.bossId then
-			p.chaseWins[def.bossId] = (p.chaseWins[def.bossId] or 0) + 1
-			coins += 150 + p.chaseWins[def.bossId] * 100
-			if p.chaseWins[def.bossId] >= (def.winsNeeded or 3) and not p.recruited[def.bossId] then
-				p.recruited[def.bossId] = true
-				milestoneBus:Fire(player, "recruit", def.bossId)
-				local all = true
-				for boss in allBosses do
-					if not p.recruited[boss] then
-						all = false
-						break
+		if def.mode == "Showdown" and def.rivalId then
+			local wins = p.rivalWins[def.rivalId] or 0
+			if place == 1 then
+				wins += 1
+				p.rivalWins[def.rivalId] = wins
+				coins += 250
+				if wins >= (def.winsNeeded or 2) and not p.rivalsBeaten[def.rivalId] then
+					p.rivalsBeaten[def.rivalId] = true
+					wonPaint = def.rivalId
+					milestoneBus:Fire(player, "recruit", def.rivalId)
+					local all = true
+					for _, r in Rivals.list do
+						all = all and p.rivalsBeaten[r.id] == true
+					end
+					if all then
+						milestoneBus:Fire(player, "allRecruited")
 					end
 				end
-				if all then
-					milestoneBus:Fire(player, "allRecruited")
-				end
 			end
-			stars = math.min(p.chaseWins[def.bossId], 3)
+			stars = math.min(wins + (p.rivalsBeaten[def.rivalId] and 1 or 0), 3)
 		end
 
 		p.stars[def.id] = math.max(p.stars[def.id] or 0, stars)
@@ -383,7 +499,20 @@ reportFinishRemote.OnServerEvent:Connect(function(player, success, timeTaken)
 	end
 	p.coins += coins
 	publish(player)
-	rewardFxRemote:FireClient(player, { coins = coins, stars = stars })
+	local starsNow = totalStars(p)
+	local newGadget: string? = nil
+	for _, g in Gadgets.list do
+		if g.starsNeeded > starsBefore and g.starsNeeded <= starsNow then
+			newGadget = g.id
+		end
+	end
+	local newWorld: number? = nil
+	for i, w in Tracks.WORLDS do
+		if w.stars > starsBefore and w.stars <= starsNow then
+			newWorld = i
+		end
+	end
+	rewardFxRemote:FireClient(player, { finish = true, success = success, coins = coins, stars = stars, gadget = newGadget, world = newWorld, paint = wonPaint })
 
 	-- per-challenge best-time leaderboard (validated runs only, docs/13 W7.4);
 	-- runs where an admin skipped ahead never post a time (docs/15 P16)

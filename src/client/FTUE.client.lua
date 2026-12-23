@@ -35,8 +35,8 @@ gui.Parent = player:WaitForChild("PlayerGui")
 
 local banner = Instance.new("TextLabel")
 banner.Size = UDim2.new(0.6, 0, 0, 60)
-banner.Position = UDim2.new(0.2, 0, 0.08, 0)
-banner.BackgroundColor3 = Color3.fromRGB(20, 20, 28)
+banner.Position = UDim2.new(0.2, 0, 0.16, 0)
+banner.BackgroundColor3 = Color3.fromRGB(24, 32, 52)
 banner.BackgroundTransparency = 0.15
 banner.TextColor3 = Color3.new(1, 1, 1)
 banner.Font = Enum.Font.GothamMedium
@@ -50,12 +50,12 @@ corner.Parent = banner
 
 local skip = Instance.new("TextButton")
 skip.Size = UDim2.new(0, 90, 0, 26)
-skip.Position = UDim2.new(0.8, -94, 0.08, 2)
+skip.Position = UDim2.new(0.8, -94, 0.16, -30)
 skip.BackgroundColor3 = Color3.fromRGB(70, 70, 84)
 skip.TextColor3 = Color3.new(1, 1, 1)
 skip.Font = Enum.Font.Gotham
 skip.TextSize = 13
-skip.Text = "Skip ▶"
+skip.Text = "Skip"
 skip.Visible = false
 skip.Parent = gui
 local skipCorner = Instance.new("UICorner")
@@ -64,11 +64,11 @@ skipCorner.Parent = skip
 
 -- ============ step machine ============
 local steps = {
-	{ text = "Welcome to Downhill Flock Racers! HOLD SPACE to charge the slingshot — release in the GREEN to launch.", event = "launch", timeout = 14 },
-	{ text = "Steer with A / D (or the on-screen stick). It's a casual cruise — no need to floor it.", timeout = 5 },
-	{ text = "Hold SHIFT while turning, then release for a SKID BOOST. Hold longer for a bigger one!", event = "skidBoost", timeout = 8 },
-	{ text = "When you fly off a ramp, HOLD SPACE to GLIDE across the gap.", timeout = 6 },
-	{ text = "Press Q to fire your character's special POWER. Now go win the race!", timeout = 6 },
+	{ text = "Welcome to Tumbledown Works. Hold SPACE to build steam, then let go in the green.", event = "launch", timeout = 14 },
+	{ text = "Steer with A and D, and hold W for the engine. The hill does the rest.", timeout = 5 },
+	{ text = "Hold SHIFT while turning to skid. Let go for a boost; the longer the skid, the bigger the kick.", event = "skidBoost", timeout = 8 },
+	{ text = "Off a ramp? Hold SPACE to glide.", timeout = 6 },
+	{ text = "Press Q to use your gadget. Drive through glowing crates to refill it.", timeout = 6 },
 }
 
 local active = false
@@ -81,7 +81,7 @@ local function finish()
 	end
 	active = false
 	done = true
-	banner.Text = "Tutorial complete — have fun! (Replay it anytime from ⚙ Settings.)"
+	banner.Text = "That's everything. You can replay this from Settings."
 	banner.Visible = true
 	skip.Visible = false
 	saveRemote:FireServer(HttpService:JSONEncode({ tutorialDone = true }))

@@ -1,6 +1,6 @@
 --!strict
--- M4 server side: challenge selection, mode props (fruit, slalom gates),
--- bot configuration per mode, fruit smash validation, boss power vs player.
+-- Event selection, course props (cogs, gates, gadget crates), bot grid setup
+-- per event, and pickup validation.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -8,18 +8,18 @@ local ServerStorage = game:GetService("ServerStorage")
 
 local Challenges = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Challenges"))
 local SplineUtil = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("SplineUtil"))
+local RaceLine = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("RaceLine"))
 
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
 local launchRemote = remotes:WaitForChild("RequestLaunch") :: RemoteEvent
-local powerFxRemote = remotes:WaitForChild("PowerFx", 30) :: RemoteEvent
 
 local setChallengeRemote = Instance.new("RemoteEvent")
 setChallengeRemote.Name = "SetChallenge"
 setChallengeRemote.Parent = remotes
 
-local fruitSmashRemote = Instance.new("RemoteEvent")
-fruitSmashRemote.Name = "FruitSmash"
-fruitSmashRemote.Parent = remotes
+local collectRemote = Instance.new("RemoteEvent")
+collectRemote.Name = "CollectProp"
+collectRemote.Parent = remotes
 
 -- AIService consumes this to (re)configure the bot grid per challenge
 local botConfigBus = Instance.new("BindableEvent")
@@ -28,29 +28,7 @@ botConfigBus.Parent = ServerStorage
 
 -- ============ racing line (for prop placement) ============
 local function buildSpline(): SplineUtil.Spline?
-	local track = workspace:WaitForChild("Track", 120)
-	if not track then
-		return nil
-	end
-	local anchor = track:WaitForChild("RespawnNodes", 30)
-	anchor = anchor and anchor:WaitForChild("NodeAnchor", 30)
-	if not anchor then
-		return nil
-	end
-	local nodes = {}
-	for _, child in anchor:GetChildren() do
-		if child:IsA("Attachment") then
-			table.insert(nodes, child)
-		end
-	end
-	table.sort(nodes, function(a, b)
-		return a.Name < b.Name
-	end)
-	local points = {}
-	for _, n in nodes do
-		table.insert(points, n.WorldPosition)
-	end
-	return #points >= 2 and SplineUtil.new(points, 8) or nil
+	return RaceLine.fromTrack(workspace:WaitForChild("Track", 120))
 end
 
 local spline = buildSpline()
@@ -60,11 +38,11 @@ local propsFolder = Instance.new("Folder")
 propsFolder.Name = "ModeProps"
 propsFolder.Parent = workspace
 
-local fruitAlive: { [string]: BasePart } = {}
+local propAlive: { [string]: BasePart } = {}
 
 local function clearProps()
 	propsFolder:ClearAllChildren()
-	table.clear(fruitAlive)
+	table.clear(propAlive)
 end
 
 -- track swaps rebuild the placement spline and clear stale props
@@ -78,31 +56,74 @@ task.spawn(function()
 	end
 end)
 
-local FRUIT_COLORS = { Color3.fromRGB(230, 60, 60), Color3.fromRGB(255, 170, 40), Color3.fromRGB(170, 80, 220) }
+local SURFACE = -2.5 -- respawn nodes float 4 studs over the road centre; its top is 1.5 up
 
-local function spawnFruit(count: number)
+-- a spot `side` studs right of the line and `up` studs off the road surface
+local function onRoad(line: SplineUtil.Spline, d: number, side: number, up: number): Vector3
+	return (RaceLine.frameAt(line, d) * CFrame.new(side, SURFACE + up, 0)).Position
+end
+
+-- the first spot at or after `d` where the road is the right way up
+local function upright(line: SplineUtil.Spline, d: number): number
+	while line:UpAt(d).Y < 0.85 and d < line.total - 100 do
+		d += 20
+	end
+	return d
+end
+
+local function register(p: BasePart)
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.Parent = propsFolder
+	propAlive[p.Name] = p
+end
+
+-- brass cogs in short curving lines, so collecting them is a line to drive
+local function spawnCogs(count: number)
 	if not spline then
 		return
 	end
 	local line = spline :: SplineUtil.Spline
-	local from = 80
-	local span = line.total - 160
+	local span = line.total - 200
 	for i = 1, count do
-		local d = from + span * (i - 1) / math.max(count - 1, 1)
-		local tangent = line:TangentAt(d)
-		local right = tangent:Cross(Vector3.yAxis).Unit
-		local lateral = math.random(-14, 14)
-		local fruit = Instance.new("Part")
-		fruit.Shape = Enum.PartType.Ball
-		fruit.Size = Vector3.new(4, 4, 4)
-		fruit.Color = FRUIT_COLORS[(i % #FRUIT_COLORS) + 1]
-		fruit.Material = Enum.Material.Neon
-		fruit.Anchored = true
-		fruit.CanCollide = false
-		fruit.Name = "Fruit_" .. i
-		fruit.Position = line:PosAt(d) + right * lateral + Vector3.new(0, 2, 0)
-		fruit.Parent = propsFolder
-		fruitAlive[fruit.Name] = fruit
+		local d = 100 + span * (i - 1) / math.max(count - 1, 1)
+		local cog = Instance.new("Part")
+		cog.Shape = Enum.PartType.Cylinder
+		cog.Size = Vector3.new(1, 5, 5)
+		cog.Color = Color3.fromRGB(246, 188, 72)
+		cog.Material = Enum.Material.Neon
+		cog.Name = "Cog_" .. i
+		cog.Position = onRoad(line, d, math.sin(i * 0.9) * 17, 4)
+		register(cog)
+	end
+end
+
+-- gadget crates: rows of three across the road; each refills one charge
+local function spawnCrates()
+	if not spline then
+		return
+	end
+	local line = spline :: SplineUtil.Spline
+	local n = 0
+	local d = 420
+	while d < line.total - 250 do
+		d = upright(line, d)
+		do
+			for _, lane in { -15, 0, 15 } do
+				n += 1
+				local crate = Instance.new("Part")
+				crate.Size = Vector3.one * 4.5
+				crate.Color = Color3.fromRGB(120, 240, 214)
+				crate.Material = Enum.Material.Neon
+				crate.Transparency = 0.25
+				crate.Name = "Crate_" .. n
+				crate.Position = onRoad(line, d, lane, 4)
+				register(crate)
+			end
+		end
+		d += 560
 	end
 end
 
@@ -114,10 +135,9 @@ local function spawnGates(count: number)
 	local from = 100
 	local span = line.total - 220
 	for i = 1, count do
-		local d = from + span * (i - 1) / math.max(count - 1, 1)
+		local d = upright(line, from + span * (i - 1) / math.max(count - 1, 1))
 		local pos = line:PosAt(d)
-		local tangent = line:TangentAt(d)
-		local right = tangent:Cross(Vector3.yAxis).Unit
+		local right = RaceLine.frameAt(line, d).RightVector
 		local lateral = (i % 2 == 0) and 9 or -9 -- alternate sides
 		local gateCenter = pos + right * lateral + Vector3.new(0, 1, 0)
 		for _, side in { -1, 1 } do
@@ -153,9 +173,9 @@ setChallengeRemote.OnServerEvent:Connect(function(player, challengeId)
 	if not def then
 		return
 	end
-	-- CC gate (docs/06): kart must be powerful enough
-	local cc = (player:GetAttribute("CC") :: number?) or 0
-	if cc < def.ccRequired and not player:GetAttribute("AdminUnlockAll") then -- admin bypass (docs/15 P16)
+	-- rating gate: the rig must be built up enough
+	local rating = (player:GetAttribute("Rating") :: number?) or 0
+	if rating < def.ratingRequired and not player:GetAttribute("AdminUnlockAll") then -- admin bypass (docs/15 P16)
 		return
 	end
 	-- challenge must belong to the loaded track
@@ -164,18 +184,22 @@ setChallengeRemote.OnServerEvent:Connect(function(player, challengeId)
 	end
 	activeChallenge[player] = def.id
 	player:SetAttribute("ChallengeId", def.id)
-	player:SetAttribute("FruitCount", 0)
+	player:SetAttribute("CogCount", 0)
 
 	clearProps()
-	if def.mode == "FruitSplat" then
-		spawnFruit(def.fruitCount or 25)
-	elseif def.mode == "Slalom" then
+	if def.mode == "CogRush" then
+		spawnCogs(def.cogCount or 28)
+	elseif def.mode == "GateRun" then
 		spawnGates(def.gates or 10)
+	end
+	if def.bots > 0 then
+		spawnCrates()
 	end
 
 	botConfigBus:Fire({
 		count = def.bots,
 		cruiseOverride = def.rivalCruise,
+		rivalId = def.rivalId,
 	})
 end)
 
@@ -183,44 +207,43 @@ Players.PlayerRemoving:Connect(function(p)
 	activeChallenge[p] = nil
 end)
 
--- ============ fruit smashing (client reports, server validates) ============
-fruitSmashRemote.OnServerEvent:Connect(function(player, fruitName)
-	local fruit = typeof(fruitName) == "string" and fruitAlive[fruitName]
-	if not fruit then
+-- ============ pickups (client reports, server validates distance) ============
+local CRATE_RESPAWN = 4
+collectRemote.OnServerEvent:Connect(function(player, propName)
+	local prop = typeof(propName) == "string" and propAlive[propName]
+	if not prop then
 		return
 	end
 	local kart = workspace:FindFirstChild(player.Name .. "_Kart")
 	local chassis = kart and kart:FindFirstChild("Chassis")
-	if not (chassis and chassis:IsA("BasePart")) then
+	if not (chassis and chassis:IsA("BasePart")) or (chassis.Position - prop.Position).Magnitude > 26 then
 		return
 	end
-	if (chassis.Position - fruit.Position).Magnitude > 18 then
-		return -- too far: reject
+	propAlive[prop.Name] = nil
+	if prop.Name:sub(1, 4) == "Cog_" then
+		prop:Destroy()
+		player:SetAttribute("CogCount", ((player:GetAttribute("CogCount") :: number?) or 0) + 1)
+	else
+		local chargeBus = ServerStorage:FindFirstChild("GadgetChargeBus") :: BindableEvent?
+		if chargeBus then
+			chargeBus:Fire(player)
+		end
+		prop.Transparency = 1
+		task.delay(CRATE_RESPAWN, function()
+			if prop.Parent then
+				prop.Transparency = 0.25
+				propAlive[prop.Name] = prop
+			end
+		end)
 	end
-	fruitAlive[fruitName] = nil
-	fruit:Destroy()
-	player:SetAttribute("FruitCount", ((player:GetAttribute("FruitCount") :: number?) or 0) + 1)
 end)
 
--- ============ Champion Chase: boss strikes back (W3.5) ============
+-- a retry restores the cogs that were already collected
 launchRemote.OnServerEvent:Connect(function(player)
 	local def = Challenges.byId[activeChallenge[player] or ""]
-	if not def or def.mode ~= "ChampionChase" then
-		return
+	if def and def.mode == "CogRush" and ((player:GetAttribute("CogCount") :: number?) or 0) > 0 then
+		clearProps()
+		spawnCogs(def.cogCount or 28)
 	end
-	-- boss fires an enhanced power once, at a dramatic mid-race moment
-	task.delay(math.random(8, 16), function()
-		if player.Parent == nil then
-			return
-		end
-		if (player:GetAttribute("ChallengeId") :: string?) ~= def.id then
-			return
-		end
-		local shieldUntil = (player:GetAttribute("ShieldUntil") :: number?) or 0
-		if os.clock() < shieldUntil then
-			powerFxRemote:FireClient(player, { action = "shieldBlocked" })
-		else
-			powerFxRemote:FireClient(player, { action = "bossFreeze", duration = 1.6 })
-		end
-	end)
+	player:SetAttribute("CogCount", 0)
 end)

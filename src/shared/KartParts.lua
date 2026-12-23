@@ -1,81 +1,167 @@
 --!strict
--- Kart part catalog + stat/CC math (docs/03, docs/13 W5.1–W5.2).
--- Stats: topSpeed, accel, handling, strength (multipliers on Tuning bases).
--- CC = Σ (part baseCC × level). Levels 1–3, upgrade cost scales.
+-- Rig part catalog + stat maths. Six slots, any part goes with any other part.
+--
+-- Design rule: past the starter set, every part gives something up. Upgrading a
+-- part grows its STRENGTHS only; its weaknesses stay fixed. So there is no single
+-- best rig, only rigs that suit a course and a driver.
 
+export type StatName = "topSpeed" | "accel" | "handling" | "drift" | "air" | "tough"
 export type Part = {
 	id: string,
-	slot: "chassis" | "wheels" | "front" | "rear",
+	slot: string,
 	name: string,
-	cost: number, -- coins (0 = starter part)
-	baseCC: number,
-	topSpeed: number, -- multiplier deltas (+0.1 = +10%)
-	accel: number,
-	handling: number,
-	strength: number,
+	blurb: string,
+	cost: number, -- 0 = starter
+	rating: number,
 	color: Color3,
+	mods: { [string]: number }, -- +0.10 = +10 %
 }
 
-local Parts: { Part } = {
-	-- chassis
-	{ id = "crate", slot = "chassis", name = "Soapbox Crate", cost = 0, baseCC = 40, topSpeed = 0, accel = 0, handling = 0, strength = 0, color = Color3.fromRGB(160, 120, 70) },
-	{ id = "tub", slot = "chassis", name = "Rocket Tub", cost = 600, baseCC = 55, topSpeed = 0.08, accel = -0.02, handling = 0, strength = 0.04, color = Color3.fromRGB(230, 230, 240) },
-	{ id = "log", slot = "chassis", name = "Log Roller", cost = 900, baseCC = 60, topSpeed = 0.02, accel = 0.04, handling = -0.04, strength = 0.12, color = Color3.fromRGB(110, 75, 45) },
-	{ id = "aero", slot = "chassis", name = "Aero Shell", cost = 1500, baseCC = 75, topSpeed = 0.14, accel = 0.02, handling = 0.04, strength = -0.06, color = Color3.fromRGB(220, 60, 60) },
-	-- wheels
-	{ id = "wood", slot = "wheels", name = "Wooden Discs", cost = 0, baseCC = 25, topSpeed = 0, accel = 0, handling = 0, strength = 0, color = Color3.fromRGB(140, 100, 60) },
-	{ id = "rubber", slot = "wheels", name = "Rubber Slicks", cost = 500, baseCC = 35, topSpeed = 0.03, accel = 0.03, handling = 0.08, strength = 0, color = Color3.fromRGB(40, 40, 45) },
-	{ id = "monster", slot = "wheels", name = "Monster Treads", cost = 1100, baseCC = 45, topSpeed = -0.02, accel = 0.02, handling = 0.02, strength = 0.14, color = Color3.fromRGB(70, 70, 80) },
-	-- front
-	{ id = "none_f", slot = "front", name = "No Bumper", cost = 0, baseCC = 10, topSpeed = 0, accel = 0, handling = 0, strength = 0, color = Color3.fromRGB(120, 120, 120) },
-	{ id = "ram", slot = "front", name = "Ram Plank", cost = 400, baseCC = 20, topSpeed = -0.01, accel = 0, handling = 0, strength = 0.1, color = Color3.fromRGB(150, 110, 60) },
-	{ id = "beak", slot = "front", name = "Beak Cone", cost = 800, baseCC = 28, topSpeed = 0.06, accel = 0.01, handling = 0, strength = 0.02, color = Color3.fromRGB(250, 180, 50) },
-	-- rear
-	{ id = "none_r", slot = "rear", name = "No Spoiler", cost = 0, baseCC = 10, topSpeed = 0, accel = 0, handling = 0, strength = 0, color = Color3.fromRGB(120, 120, 120) },
-	{ id = "spoiler", slot = "rear", name = "Plank Spoiler", cost = 450, baseCC = 22, topSpeed = 0.02, accel = 0, handling = 0.06, strength = 0, color = Color3.fromRGB(90, 90, 100) },
-	{ id = "rockets", slot = "rear", name = "Bottle Rockets", cost = 1000, baseCC = 30, topSpeed = 0.05, accel = 0.08, handling = -0.02, strength = 0, color = Color3.fromRGB(200, 60, 60) },
+local STATS = { "topSpeed", "accel", "handling", "drift", "air", "tough" }
+local STAT_LABELS: { [string]: string } = {
+	topSpeed = "Top speed",
+	accel = "Pull",
+	handling = "Steering",
+	drift = "Skid charge",
+	air = "Air time",
+	tough = "Toughness",
+}
+
+local SLOTS = { "frame", "engine", "wheels", "nose", "wing", "block" }
+local SLOT_LABELS: { [string]: string } = {
+	frame = "Frame",
+	engine = "Engine",
+	wheels = "Wheels",
+	nose = "Nose",
+	wing = "Wing",
+	block = "Block",
+}
+
+local function rgb(r: number, g: number, b: number): Color3
+	return Color3.fromRGB(r, g, b)
+end
+
+local list: { Part } = {
+	-- FRAME: the body shape
+	{ id = "crate", slot = "frame", name = "Packing Crate", blurb = "Four planks and a dream.", cost = 0, rating = 16, color = rgb(170, 126, 78), mods = {} },
+	{ id = "bathtub", slot = "frame", name = "Cast-Iron Tub", blurb = "Hard to stop. Hard to start.", cost = 500, rating = 24, color = rgb(226, 230, 232), mods = { tough = 0.22, topSpeed = 0.05, accel = -0.08 } },
+	{ id = "canoe", slot = "frame", name = "Split Canoe", blurb = "Long, light and floaty.", cost = 750, rating = 27, color = rgb(150, 92, 52), mods = { air = 0.2, topSpeed = 0.05, tough = -0.1 } },
+	{ id = "needle", slot = "frame", name = "Needle Shell", blurb = "Slips through the wind. Hates corners.", cost = 1400, rating = 34, color = rgb(214, 64, 58), mods = { topSpeed = 0.15, handling = -0.07, tough = -0.08 } },
+	{ id = "beetle", slot = "frame", name = "Beetle Pod", blurb = "Round, low and very willing to turn.", cost = 1600, rating = 35, color = rgb(58, 150, 120), mods = { handling = 0.14, drift = 0.1, topSpeed = -0.04 } },
+	-- ENGINE: pull vs top end
+	{ id = "windup", slot = "engine", name = "Wind-Up Spring", blurb = "Give the key a few turns.", cost = 0, rating = 16, color = rgb(186, 160, 96), mods = {} },
+	{ id = "kettle", slot = "engine", name = "Kettle Boiler", blurb = "Whistles when it's happy. Great pull.", cost = 450, rating = 24, color = rgb(196, 108, 62), mods = { accel = 0.18, topSpeed = -0.03 } },
+	{ id = "twin", slot = "engine", name = "Twin Piston", blurb = "An honest all-rounder.", cost = 900, rating = 29, color = rgb(120, 126, 138), mods = { accel = 0.08, topSpeed = 0.07, air = -0.05 } },
+	{ id = "turbine", slot = "engine", name = "Jar Turbine", blurb = "Slow to spool, then it never stops.", cost = 1500, rating = 36, color = rgb(92, 180, 206), mods = { topSpeed = 0.18, accel = -0.1 } },
+	{ id = "coil", slot = "engine", name = "Storm Coil", blurb = "Instant snap. Rattles the bolts loose.", cost = 1800, rating = 37, color = rgb(150, 110, 236), mods = { accel = 0.24, drift = 0.08, tough = -0.14 } },
+	-- WHEELS: grip vs skid
+	{ id = "spools", slot = "wheels", name = "Cable Spools", blurb = "They were round enough.", cost = 0, rating = 16, color = rgb(158, 116, 70), mods = {} },
+	{ id = "slicks", slot = "wheels", name = "Soft Slicks", blurb = "Sticky rubber for tidy lines.", cost = 400, rating = 24, color = rgb(232, 88, 70), mods = { handling = 0.14, drift = -0.06 } },
+	{ id = "casters", slot = "wheels", name = "Trolley Casters", blurb = "They'd rather go sideways.", cost = 700, rating = 27, color = rgb(196, 200, 208), mods = { drift = 0.24, handling = -0.05 } },
+	{ id = "tractor", slot = "wheels", name = "Tractor Lugs", blurb = "Rolls over trouble.", cost = 1000, rating = 31, color = rgb(238, 176, 48), mods = { tough = 0.2, accel = 0.06, topSpeed = -0.05 } },
+	{ id = "wire", slot = "wheels", name = "Wire Racers", blurb = "Thin, fast and fragile.", cost = 1500, rating = 34, color = rgb(80, 196, 190), mods = { topSpeed = 0.1, handling = 0.06, tough = -0.12 } },
+	-- NOSE: front aero
+	{ id = "bare", slot = "nose", name = "Bare Board", blurb = "Flat. Honest. Draughty.", cost = 0, rating = 16, color = rgb(150, 116, 76), mods = {} },
+	{ id = "cone", slot = "nose", name = "Paper Cone", blurb = "Cheap way to cheat the wind.", cost = 350, rating = 23, color = rgb(246, 226, 180), mods = { topSpeed = 0.06, tough = -0.04 } },
+	{ id = "plough", slot = "nose", name = "Snow Plough", blurb = "Shrugs off stalls and shoves.", cost = 600, rating = 26, color = rgb(238, 168, 44), mods = { tough = 0.18, topSpeed = -0.03 } },
+	{ id = "splitter", slot = "nose", name = "Low Splitter", blurb = "Pins the front wheels down.", cost = 950, rating = 30, color = rgb(56, 62, 76), mods = { handling = 0.12, air = -0.08 } },
+	{ id = "lamp", slot = "nose", name = "Lighthouse Lens", blurb = "Smooth glass, smoother air.", cost = 1300, rating = 33, color = rgb(255, 226, 130), mods = { topSpeed = 0.07, drift = 0.07, accel = -0.04 } },
+	-- WING: rear aero
+	{ id = "hoop", slot = "wing", name = "Roll Hoop", blurb = "It's there if you need it.", cost = 0, rating = 16, color = rgb(160, 164, 172), mods = {} },
+	{ id = "plank", slot = "wing", name = "Plank Spoiler", blurb = "Presses the back end into the road.", cost = 400, rating = 24, color = rgb(172, 118, 66), mods = { handling = 0.09, topSpeed = -0.02 } },
+	{ id = "kite", slot = "wing", name = "Box Kite", blurb = "Hang in the air like you mean it.", cost = 700, rating = 27, color = rgb(238, 96, 84), mods = { air = 0.28, handling = -0.04 } },
+	{ id = "fins", slot = "wing", name = "Twin Fins", blurb = "Holds a slide steady while it charges.", cost = 1000, rating = 30, color = rgb(70, 110, 190), mods = { drift = 0.18, topSpeed = 0.03, air = -0.05 } },
+	{ id = "biplane", slot = "wing", name = "Biplane Stack", blurb = "Two wings. Twice the opinion.", cost = 1500, rating = 34, color = rgb(206, 60, 72), mods = { air = 0.16, handling = 0.1, topSpeed = -0.05 } },
+	-- BLOCK: what you bolt on for weight
+	{ id = "sandbag", slot = "block", name = "Sandbag", blurb = "Sits there. Does its job.", cost = 0, rating = 16, color = rgb(206, 186, 140), mods = {} },
+	{ id = "anvil", slot = "block", name = "Anvil", blurb = "Gravity's best friend.", cost = 500, rating = 25, color = rgb(74, 78, 90), mods = { topSpeed = 0.1, tough = 0.08, accel = -0.08, air = -0.08 } },
+	{ id = "cork", slot = "block", name = "Cork Crate", blurb = "Weighs nothing. Bounces off things.", cost = 600, rating = 26, color = rgb(210, 160, 104), mods = { accel = 0.12, air = 0.1, tough = -0.08 } },
+	{ id = "gyro", slot = "block", name = "Gyro Drum", blurb = "Keeps you pointing the right way.", cost = 1100, rating = 31, color = rgb(230, 180, 70), mods = { handling = 0.1, air = 0.08, accel = -0.05 } },
+	{ id = "battery", slot = "block", name = "Pickle Battery", blurb = "Feeds the skid charge. Smells odd.", cost = 1300, rating = 33, color = rgb(120, 190, 84), mods = { drift = 0.2, accel = 0.06, topSpeed = -0.04 } },
 }
 
 local byId: { [string]: Part } = {}
-for _, p in Parts do
+local bySlot: { [string]: { Part } } = {}
+for _, slot in SLOTS do
+	bySlot[slot] = {}
+end
+for _, p in list do
 	byId[p.id] = p
+	table.insert(bySlot[p.slot], p)
 end
 
-local SLOTS = { "chassis", "wheels", "front", "rear" }
-local DEFAULT_LOADOUT: { [string]: string } = { chassis = "crate", wheels = "wood", front = "none_f", rear = "none_r" }
-local MAX_LEVEL = 3
+local DEFAULT_LOADOUT: { [string]: string } =
+	{ frame = "crate", engine = "windup", wheels = "spools", nose = "bare", wing = "hoop", block = "sandbag" }
+local MAX_LEVEL = 5
+local LEVEL_MOD_BONUS = 0.2 -- each level past 1 adds this share to a part's strengths
+local LEVEL_FLAT = 0.006 -- and this much of every stat, so starter parts improve too
+local LEVEL_RATING = 0.35
 
 local function upgradeCost(part: Part, level: number): number
-	return math.floor((part.cost * 0.5 + 200) * level)
+	return math.floor((150 + part.cost * 0.25) * level)
 end
 
-export type Stats = { topSpeed: number, accel: number, handling: number, strength: number, cc: number }
+export type Stats = {
+	topSpeed: number,
+	accel: number,
+	handling: number,
+	drift: number,
+	air: number,
+	tough: number,
+	rating: number,
+}
 
--- loadout: slot → partId; levels: partId → level (1..3)
 local function computeStats(loadout: { [string]: string }, levels: { [string]: number }): Stats
-	local stats = { topSpeed = 1, accel = 1, handling = 1, strength = 1, cc = 0 }
-	for _, slot in SLOTS do
-		local part = byId[loadout[slot] or DEFAULT_LOADOUT[slot]]
-		if not part then
-			continue
-		end
-		local level = math.clamp(levels[part.id] or 1, 1, MAX_LEVEL)
-		local levelBonus = 1 + (level - 1) * 0.25 -- each level adds 25% of the part's deltas
-		stats.topSpeed += part.topSpeed * levelBonus
-		stats.accel += part.accel * levelBonus
-		stats.handling += part.handling * levelBonus
-		stats.strength += part.strength * levelBonus
-		stats.cc += part.baseCC * level
+	local out: { [string]: number } = { rating = 0 }
+	for _, s in STATS do
+		out[s] = 1
 	end
-	return stats
+	for _, slot in SLOTS do
+		local part = byId[loadout[slot] or ""] or byId[DEFAULT_LOADOUT[slot]]
+		local level = math.clamp(levels[part.id] or 1, 1, MAX_LEVEL)
+		for _, s in STATS do
+			local m = part.mods[s] or 0
+			if m > 0 then
+				m *= 1 + (level - 1) * LEVEL_MOD_BONUS
+			end
+			out[s] += m + (level - 1) * LEVEL_FLAT
+		end
+		out.rating += part.rating * (1 + (level - 1) * LEVEL_RATING)
+	end
+	for _, s in STATS do
+		out[s] = math.clamp(out[s], 0.7, 1.7)
+	end
+	out.rating = math.floor(out.rating + 0.5)
+	return (out :: any) :: Stats
+end
+
+-- a safe loadout from anything (old saves, bad data): unknown or misplaced parts
+-- fall back to the starter for that slot
+local function sanitize(raw: any): { [string]: string }
+	local out = table.clone(DEFAULT_LOADOUT)
+	if type(raw) == "table" then
+		for _, slot in SLOTS do
+			local part = byId[raw[slot]]
+			if part and part.slot == slot then
+				out[slot] = part.id
+			end
+		end
+	end
+	return out
 end
 
 return {
-	list = Parts,
+	list = list,
 	byId = byId,
+	bySlot = bySlot,
+	STATS = STATS,
+	STAT_LABELS = STAT_LABELS,
 	SLOTS = SLOTS,
+	SLOT_LABELS = SLOT_LABELS,
 	DEFAULT_LOADOUT = DEFAULT_LOADOUT,
 	MAX_LEVEL = MAX_LEVEL,
+	CARD_COUNT = 3,
 	upgradeCost = upgradeCost,
 	computeStats = computeStats,
+	sanitize = sanitize,
 }

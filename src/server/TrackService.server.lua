@@ -36,7 +36,7 @@ ocean.CFrame = CFrame.new(0, -200, 0)
 ocean.Color = Color3.fromRGB(80, 140, 200)
 ocean.Parent = workspace
 
--- docs/15 P4: per-episode atmosphere. Lighting is global and replicates to all
+-- docs/15 P4: per-world atmosphere. Lighting is global and replicates to all
 -- clients, so set it once when a track becomes active. (No other script writes
 -- Lighting, so there's nothing to fight.)
 local function applyAtmosphere(def: Tracks.TrackDef)
@@ -56,6 +56,7 @@ local function applyAtmosphere(def: Tracks.TrackDef)
 	a.Density = 0.32
 	a.Haze = atmo.haze
 	a.Color = atmo.atmoColor
+	a.Decay = atmo.atmoDecay or Color3.fromRGB(106, 112, 125)
 	ocean.Color = def.theme.groundColor
 end
 
@@ -114,26 +115,13 @@ local function loadTrack(id: string)
 	end
 end
 
--- episode gating (server-side mirror of the UI rule)
-local function episodeUnlockedFor(player: Player, episode: number): boolean
-	if episode <= 1 or player:GetAttribute("AdminUnlockAll") then -- admin bypass (docs/15 P16)
-		return true
-	end
-	local unlocked = "," .. (((player:GetAttribute("UnlockedChars") :: string?) or "")) .. ","
-	for _, bossId in Tracks.bossesOfEpisode(episode - 1) do
-		if not string.find(unlocked, "," .. bossId .. ",", 1, true) then
-			return false
-		end
-	end
-	return true
-end
-
 selectTrackRemote.OnServerEvent:Connect(function(player, trackId)
 	local def = typeof(trackId) == "string" and Tracks.byId[trackId]
 	if not def then
 		return
 	end
-	if not episodeUnlockedFor(player, def.episode) then
+	local stars = (player:GetAttribute("TotalStars") :: number?) or 0
+	if not Tracks.worldUnlocked(def.world, stars) and not player:GetAttribute("AdminUnlockAll") then
 		return
 	end
 	loadTrack(def.id)

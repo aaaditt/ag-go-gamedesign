@@ -4,6 +4,7 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TracksConfig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Tracks"))
+local RaceLine = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("RaceLine"))
 
 -- KEEP IN SYNC with tools/tracklint.py (GEN), which validates every track offline.
 local ROAD_WIDTH = 56 -- widened from 42 (playtest feedback)
@@ -20,6 +21,7 @@ local KICK_PITCH_DELTA_PER_STEP = 6
 local GAP_DROP = 16
 local LAND_PITCH = -10
 local NODE_EVERY = 50
+local LINE_EVERY = 17 -- driving-line marks: close enough to trace a loop smoothly
 -- docs/15 P4: start high enough that even the long new tracks (which descend
 -- 500–800 studs) stay above Tuning.FallY (-120) for the whole lap.
 local START_CF = CFrame.new(0, 1100, 0)
@@ -82,11 +84,13 @@ function TrackGen.Build(def: TracksConfig.TrackDef): Folder
 	local function label(target: BasePart, face: Enum.NormalId, text: string, textColor: Color3)
 		local gui = Instance.new("SurfaceGui")
 		gui.Face = face
+		gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+		gui.PixelsPerStud = 30
 		local t = Instance.new("TextLabel")
 		t.Size = UDim2.fromScale(1, 1)
 		t.BackgroundTransparency = 1
 		t.TextScaled = true
-		t.Font = Enum.Font.GothamBlack
+		t.Font = Enum.Font.Oswald
 		t.Text = text
 		t.TextColor3 = textColor
 		t.Parent = gui
@@ -129,18 +133,66 @@ function TrackGen.Build(def: TracksConfig.TrackDef): Folder
 		node.WorldCFrame = cf * CFrame.new(0, 4, 0)
 	end
 
-	-- start pad + slingshot posts + spawns
+	-- the line bots drive and progress is measured on (see RaceLine). Unlike the
+	-- respawn nodes it runs through the loops, upside down included.
+	local lineAnchor = Instance.new("Part")
+	lineAnchor.Name = "DrivingLine"
+	lineAnchor.Anchored = true
+	lineAnchor.Transparency = 1
+	lineAnchor.CanCollide, lineAnchor.CanQuery, lineAnchor.CanTouch = false, false, false
+	lineAnchor.Size = Vector3.one
+	lineAnchor.CFrame = CFrame.new(0, -500, 0)
+	lineAnchor.Parent = trackFolder
+	local lineIndex, sinceMark = 0, 0
+	local function markLine(cf: CFrame)
+		lineIndex += 1
+		sinceMark = 0
+		local mark = Instance.new("Attachment")
+		mark.Name = string.format("L%04d", lineIndex)
+		mark.Parent = lineAnchor
+		mark.WorldCFrame = cf * CFrame.new(0, RaceLine.HEIGHT, 0)
+	end
+
+	-- start pad + the steam launcher: a boiler behind the grid driving two long
+	-- brass rams, with rails that point the rig down the hill
 	local pad = makePart(Vector3.new(ROAD_WIDTH, ROAD_THICKNESS, 40), START_CF, theme.padColor, "StartPad")
-	local forkCF = START_CF * CFrame.new(0, 0, -8)
-	makePart(Vector3.new(2, 14, 2), forkCF * CFrame.new(-8, 8, 0), Color3.fromRGB(110, 70, 40), "SlingPostL")
-	makePart(Vector3.new(2, 14, 2), forkCF * CFrame.new(8, 8, 0), Color3.fromRGB(110, 70, 40), "SlingPostR")
-	archway(START_CF * CFrame.new(0, 0, -16), theme.railColor, "START", "StartBeam")
+	pad.Material = Enum.Material.WoodPlanks
+	local BRASS = Color3.fromRGB(222, 170, 72)
+	local INK = Color3.fromRGB(38, 44, 60)
+	local alongZ = CFrame.Angles(0, math.rad(90), 0)
+	local function drum(size: Vector3, cf: CFrame, color: Color3)
+		decorPart(size, cf, color, "Launcher", Enum.Material.Metal).Shape = Enum.PartType.Cylinder
+	end
+	drum(Vector3.new(30, 13, 13), START_CF * CFrame.new(0, 8, 28), Color3.fromRGB(196, 108, 62))
+	for _, x in { -10, 0, 10 } do
+		drum(Vector3.new(1.2, 14, 14), START_CF * CFrame.new(x, 8, 28), INK)
+	end
+	for _, side in { -1, 1 } do
+		drum(Vector3.new(15, 3, 3), START_CF * CFrame.new(side * 11, 20, 28) * CFrame.Angles(0, 0, math.rad(90)), INK) -- chimneys
+		drum(Vector3.new(16, 2.4, 2.4), START_CF * CFrame.new(side * 2.2, 3.4, 13) * alongZ, BRASS) -- rams
+		drum(Vector3.new(7, 1.2, 1.2), START_CF * CFrame.new(side * 2.2, 3.4, 4) * alongZ, WHITE)
+		decorPart(Vector3.new(0.6, 0.5, 30), START_CF * CFrame.new(side * 5, ROAD_THICKNESS / 2 + 0.25, -3), BRASS, "LaunchRail", Enum.Material.Metal)
+		local vent = Instance.new("ParticleEmitter")
+		vent.Name = "Steam"
+		vent.Rate = 5
+		vent.Lifetime = NumberRange.new(2, 3.5)
+		vent.Speed = NumberRange.new(5, 9)
+		vent.Size = NumberSequence.new(3, 9)
+		vent.Transparency = NumberSequence.new(0.55, 1)
+		vent.SpreadAngle = Vector2.new(12, 12)
+		local top = Instance.new("Attachment")
+		top.Parent = pad
+		top.WorldCFrame = START_CF * CFrame.new(side * 11, 28, 28)
+		vent.Parent = top
+	end
+	archway(START_CF * CFrame.new(0, 0, -16), theme.railColor, def.name:upper(), "StartBeam")
 
 	local kartSpawn = Instance.new("Attachment")
 	kartSpawn.Name = "KartSpawn"
 	kartSpawn.Parent = pad
 	kartSpawn.WorldCFrame = START_CF * CFrame.new(0, 4, -5)
 	dropNode(START_CF * CFrame.new(0, 0, -5))
+	markLine(START_CF * CFrame.new(0, 0, -5))
 
 	-- (no SpawnLocation here — players spawn in the Lobby, docs/14)
 
@@ -185,7 +237,7 @@ function TrackGen.Build(def: TracksConfig.TrackDef): Folder
 				decorPart(
 					Vector3.new(3, 0.3, STEP + STEP_OVERLAP),
 					mid * CFrame.new(side * (ROAD_WIDTH / 2 - 1.5), ROAD_THICKNESS / 2 + 0.15, 0),
-					dashToggle and Color3.fromRGB(215, 40, 40) or WHITE,
+					dashToggle and theme.railColor or WHITE,
 					"Curb"
 				)
 			end
@@ -257,6 +309,10 @@ function TrackGen.Build(def: TracksConfig.TrackDef): Folder
 				local mid = stepped * CFrame.new(0, 0, -stepLen / 2)
 				placeStep(mid, segIdx, false, true, false)
 				cursor = stepped * CFrame.new(0, 0, -stepLen) * CFrame.Angles(math.rad(-currentPitch), 0, 0)
+				sinceMark += stepLen
+				if sinceMark >= LINE_EVERY then
+					markLine(stepped * CFrame.new(0, 0, -stepLen))
+				end
 				sinceNode += stepLen
 				-- respawn nodes only on the right-side-up (bottom) part of the loop
 				local p = (currentPitch - loopStart) % 360
@@ -278,8 +334,10 @@ function TrackGen.Build(def: TracksConfig.TrackDef): Folder
 			gapMarker.CanCollide = false
 			gapMarker.CanQuery = false
 			gapMarker.CanTouch = false
+			markLine(cursor)
 			cursor = cursor * CFrame.new(0, -GAP_DROP, -segDef.length)
 			currentPitch = LAND_PITCH
+			markLine(cursor)
 			sinceNode = 0
 			continue
 		end
@@ -318,6 +376,10 @@ function TrackGen.Build(def: TracksConfig.TrackDef): Folder
 			end
 			cursor = stepped * CFrame.new(0, 0, -stepLen) * CFrame.Angles(math.rad(-currentPitch), 0, 0)
 				* CFrame.Angles(0, math.rad(yawPerStep / 2), 0)
+			sinceMark += stepLen
+			if sinceMark >= LINE_EVERY then
+				markLine(cursor * CFrame.Angles(math.rad(currentPitch), 0, 0))
+			end
 			sinceNode += stepLen
 			if sinceNode >= NODE_EVERY and not segDef.gap then
 				dropNode(cursor)
@@ -368,8 +430,9 @@ function TrackGen.Build(def: TracksConfig.TrackDef): Folder
 			)
 		end
 	end
-	archway(finishCF * CFrame.new(0, 0, 20), theme.railColor, "FINISH — " .. def.name, "FinishBanner")
+	archway(finishCF * CFrame.new(0, 0, 20), theme.railColor, "FINISH", "FinishBanner")
 	dropNode(cursor * CFrame.new(0, 0, -25))
+	markLine(cursor * CFrame.new(0, 0, -25))
 
 	return trackFolder
 end

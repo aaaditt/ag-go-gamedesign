@@ -279,3 +279,13 @@ centre-line dashes, or reduce `BOT_COUNT`.
   beside right-side-up road. (4) Themed distant valley floor (CanCollide off).
   (5) Kart hood + head/tail lights. Start height raised 400→1100 so the long new
   tracks stay above FallY for the whole lap. `rojo build` clean.
+- 2026-12-23 — **P17: Tumbledown Works.** The game is now an original racer (design:
+  docs/17). New: 30 parts in 6 slots with 3 rig cards, 10 gadgets, 12 rivals and paints,
+  6 events per course, 12 courses in 4 worlds, new lobby, UI kit and HUD, admin Autopilot.
+  First build playtested in Studio by Claude: Autopilot finished all 12 courses with no
+  respawns (45-101 s, starter rig). Bugs found and fixed that way: missed jumps repeating
+  forever after a respawn; players left behind when a course change rebuilt the kart;
+  LEAVE not returning players to the lobby; Roblox's player list blocking the top-right
+  buttons; bots skipping every loop; camera outside the road in loops; rigs driving off
+  the end after the finish. Not tested: touch layout, group races with 2+ players, saving
+  between sessions, Gate Run / Duel / Showdown through the menu.

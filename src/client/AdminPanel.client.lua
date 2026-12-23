@@ -1,8 +1,8 @@
 --!strict
--- docs/15 P16: 🛠 ADMIN test panel. Only appears for players the server flagged
+-- docs/15 P16: ADMIN test panel. Only appears for players the server flagged
 -- IsAdmin (everyone in Studio; the creator + GameConfig.adminUserIds live).
---   * Unlock everything (episodes, CC-gated challenges, characters) — a bypass
---   * Play any of the 9 tracks in one click
+--   * Unlock everything (worlds, rated events, gadgets, paints) — a bypass
+--   * Play any track in one click
 --   * +10,000 coins for trying garage parts
 --   * Skip ahead checkpoints mid-race to preview a track (no leaderboard time)
 -- Every action is re-validated on the server (AdminService.server.lua).
@@ -32,20 +32,20 @@ gui.DisplayOrder = 10
 gui.Parent = player:WaitForChild("PlayerGui")
 
 local toggle = Instance.new("TextButton")
-toggle.Size = UDim2.new(0.1, 0, 0.05, 0)
-toggle.Position = UDim2.new(0.25, 0, 0.01, 0)
+toggle.Size = UDim2.fromOffset(96, 34)
+toggle.Position = UDim2.new(0, 18, 1, -54)
 toggle.BackgroundColor3 = Color3.fromRGB(170, 60, 60)
-toggle.TextScaled = true
+toggle.TextSize = 16
 toggle.Font = Enum.Font.GothamBold
 toggle.TextColor3 = Color3.new(1, 1, 1)
-toggle.Text = "🛠 ADMIN"
+toggle.Text = "ADMIN"
 toggle.Parent = gui
 local toggleCorner = Instance.new("UICorner")
 toggleCorner.Parent = toggle
 
 local panel = Instance.new("ScrollingFrame")
-panel.Size = UDim2.new(0, 380, 0, 500)
-panel.Position = UDim2.new(0.25, 0, 0.08, 0)
+panel.Size = UDim2.new(0, 360, 1, -130)
+panel.Position = UDim2.new(0, 18, 0, 60)
 panel.BackgroundColor3 = Color3.fromRGB(24, 24, 30)
 panel.BackgroundTransparency = 0.05
 panel.BorderSizePixel = 0
@@ -121,10 +121,10 @@ place(info)
 
 local function renderInfo()
 	local active = Tracks.byId[(workspace:GetAttribute("ActiveTrackId") :: string?) or ""]
-	info.Text = ("Track: %s   ·   Coins: %d   ·   CC: %d"):format(
+	info.Text = ("Track: %s   ·   Coins: %d   ·   Rating: %d"):format(
 		active and active.name or "—",
 		(player:GetAttribute("Coins") :: number?) or 0,
-		(player:GetAttribute("CC") :: number?) or 0
+		(player:GetAttribute("Rating") :: number?) or 0
 	)
 end
 
@@ -138,12 +138,11 @@ local function renderUnlock()
 end
 
 heading("Play any track")
-local EP_COLORS = { Color3.fromRGB(70, 120, 70), Color3.fromRGB(140, 100, 55), Color3.fromRGB(60, 100, 150) }
-for ep = 1, #Tracks.EPISODE_NAMES do
-	heading(("Episode %d · %s"):format(ep, Tracks.EPISODE_NAMES[ep]), Color3.fromRGB(190, 190, 200))
+for ep, world in Tracks.WORLDS do
+	heading(world.name, Color3.fromRGB(190, 190, 200))
 	for _, track in Tracks.list do
-		if track.episode == ep then
-			button(("▶  %s"):format(track.name), EP_COLORS[ep], function()
+		if track.world == ep then
+			button(("▶  %s"):format(track.name), world.color:Lerp(Color3.new(), 0.45), function()
 				selectTrackRemote:FireServer(track.id)
 				-- then drop straight into the kart (a no-op if already in play mode)
 				task.delay(0.3, function()
@@ -159,6 +158,13 @@ heading("Test tools")
 button("+10,000 coins", Color3.fromRGB(150, 120, 40), function()
 	adminRemote:FireServer("giveCoins", 10000)
 end)
+local pilot: TextButton
+pilot = button("Autopilot: OFF", Color3.fromRGB(60, 110, 120), function()
+	local now = not player:GetAttribute("Autopilot")
+	player:SetAttribute("Autopilot", now)
+	player:SetAttribute("AutopilotGo", now or nil)
+	pilot.Text = "Autopilot: " .. (now and "ON" or "OFF")
+end)
 for _, count in { 5, 20 } do
 	button(("⏩  Skip ahead %d checkpoints (mid-race)"):format(count), Color3.fromRGB(80, 80, 140), function()
 		adminRemote:FireServer("markSkipped")
@@ -169,7 +175,7 @@ end
 for _, attr in { "AdminUnlockAll" } do
 	player:GetAttributeChangedSignal(attr):Connect(renderUnlock)
 end
-for _, attr in { "Coins", "CC" } do
+for _, attr in { "Coins", "Rating" } do
 	player:GetAttributeChangedSignal(attr):Connect(renderInfo)
 end
 workspace:GetAttributeChangedSignal("ActiveTrackId"):Connect(renderInfo)

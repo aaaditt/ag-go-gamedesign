@@ -1,33 +1,58 @@
-# Downhill Flock Racers (working title)
+# Tumbledown Works
 
-A Roblox recreation of the spirit of **Angry Birds Go!** — the discontinued 2013 downhill kart racer. Full design docs in [docs/](docs/README.md). Built with [Rojo](https://rojo.space) (binary vendored in `bin/`, not committed).
+A Roblox downhill racer about an inventors' league that races homemade rigs. You bolt
+a rig together from parts, let off the steam launcher, and fall down a mountain faster
+than the other inventors would like. Built with [Rojo](https://rojo.space)
+(binary in `bin/`, not committed).
 
-> ⚠️ Working title only. Ships with 100% original branding — see [docs/07 §4 (IP)](docs/07-roblox-implementation-plan.md).
+Everything in it is original: name, characters, courses, look. The game design is in
+[docs/17](docs/17-tumbledown-works.md); build history is in [docs/15](docs/15-production-overhaul.md).
 
-## Current status: Phase 1 — driving-feel prototype
+## What's in it
 
-Greybox hill + one kart. Goal: make driving FUN before building anything else.
+- **12 courses in 4 worlds**: Windmill Vale, Kiln Canyon, Lantern Glacier, Stormglass Reef.
+- **Rigs**: 30 parts over 6 slots (frame, engine, wheels, nose, wing, block). Any mix fits,
+  and every part trades one thing for another. Three rig cards to save different builds.
+- **10 gadgets**, unlocked with stars; crates on the course refill them.
+- **6 events per course**: Grand Race, Beat the Clock, Cog Rush, Gate Run, Duel, Showdown.
+- **12 rivals**, each with a paint you win by beating them.
 
-**Controls (PC):** hold **Space** to charge the slingshot (release in the green) · **W/S** throttle/brake · **A/D** steer · hold **Shift** to skid (3 charge stages → release for boost) · hold **Space** in the air to **glide** · **R** reset to start. Orange neon strips = boost pads. Full mechanics spec: [docs/12](docs/12-driving-mechanics-spec.md).
+## Controls
 
-## Running it (feel-test loop)
+| | Keyboard | Gamepad |
+|---|---|---|
+| Launch (release in the green) / glide in the air | Space | A |
+| Steer | A / D | Left stick |
+| Engine / brake | W / S | R2 / L2 |
+| Skid (hold, release for a boost) | Left Shift | R1 |
+| Gadget | Q | X |
+| Restart | R | Y |
 
-1. **One-time:** open Roblox Studio → any new Baseplate → delete the baseplate part. Install the Rojo Studio plugin: run `bin\rojo.exe plugin install` (or get "Rojo" from the Creator Marketplace plugins).
-2. Start the sync server from this folder: `bin\rojo.exe serve`
-3. In Studio: Plugins tab → Rojo → **Connect** (localhost:34872).
-4. Press **Play** (F5). The track builds itself at runtime; your kart spawns on the start pad.
-5. Tell Claude what feels wrong → numbers live in [src/shared/Tuning.lua](src/shared/Tuning.lua) → Rojo syncs edits live → just press Play again.
+Touch has on-screen buttons.
+
+## Running it
+
+1. `bin\rojo.exe plugin install` once, then `bin\rojo.exe serve` from this folder.
+2. In Studio, open a place without a baseplate: Plugins → Rojo → Connect, then press Play.
+
+Or build a place file: `bin\rojo.exe build default.project.json -o game.rbxl`.
+
+## Checks
+
+```
+python tools/tracklint.py     jumps clear, road doesn't cross itself, course length
+python tools/luacheck.py      block structure
+python tools/globalcheck.py   names used before they are declared
+```
+
+In Studio everyone is an admin: the ADMIN panel can load any course, unlock everything,
+and switch on **Autopilot**, which drives a full lap by itself.
 
 ## Layout
 
 ```
-default.project.json   Rojo mapping (src/* → Roblox services)
-src/shared/Tuning.lua  every feel number (THE file for feel-testing)
-src/server/            TrackBuilder (procedural greybox hill), KartService (spawn/seat/ownership/respawn)
-src/client/            KartController (driving model), CameraRig (chase cam)
-docs/                  complete design documentation (01–10)
+src/shared/   Tuning (every feel number), Tracks, KartParts, KartModel, Gadgets,
+              Rivals, Challenges, RaceLine (the line bots and positions use), UIKit
+src/server/   TrackGen, SceneryGen, LobbyGen, KartService, AIService, DataService...
+src/client/   KartController (driving), CameraRig, RaceFlow, GarageUI (Workshop)...
 ```
-
-## Phase roadmap
-
-See [docs/07-roblox-implementation-plan.md](docs/07-roblox-implementation-plan.md). Phase 1 (now) → real race vs bots → powers & characters → modes & track kit → garage & economy → multiplayer & hub → ship.

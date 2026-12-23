@@ -17,7 +17,7 @@ local player = Players.LocalPlayer
 local gui = Instance.new("ScreenGui")
 gui.Name = "TouchHUD"
 gui.ResetOnSpawn = false
-gui.Visible = false
+gui.Enabled = false
 gui.Parent = player:WaitForChild("PlayerGui")
 
 local function holdButton(text: string, pos: UDim2, size: UDim2, color: Color3, onDown: () -> (), onUp: () -> ()): TextButton
@@ -64,8 +64,8 @@ end, function()
 	end
 end)
 
--- right cluster: gas / skid / sling+glide
-holdButton("GAS", UDim2.new(0.86, 0, 0.55, 0), UDim2.new(0.1, 0, 0.13, 0), Color3.fromRGB(70, 140, 70), function()
+-- right cluster: gas / skid / launch+glide
+holdButton("GAS", UDim2.new(0.62, 0, 0.74, 0), UDim2.new(0.1, 0, 0.13, 0), Color3.fromRGB(70, 140, 70), function()
 	InputState.throttle = true
 end, function()
 	InputState.throttle = false
@@ -75,7 +75,7 @@ holdButton("SKID", UDim2.new(0.74, 0, 0.74, 0), UDim2.new(0.1, 0, 0.16, 0), Colo
 end, function()
 	InputState.drift = false
 end)
-holdButton("SLING /\nGLIDE", UDim2.new(0.86, 0, 0.74, 0), UDim2.new(0.1, 0, 0.16, 0), Color3.fromRGB(180, 80, 80), function()
+holdButton("STEAM /\nGLIDE", UDim2.new(0.86, 0, 0.74, 0), UDim2.new(0.1, 0, 0.16, 0), Color3.fromRGB(180, 80, 80), function()
 	InputState.launchHeld = true
 	InputState.glideHeld = true
 end, function()
@@ -85,7 +85,7 @@ end)
 
 -- visible only in play mode
 Bus.on("playMode", function(active: boolean)
-	gui.Visible = active
+	gui.Enabled = active
 	InputState.steer = 0
 	InputState.throttle = false
 	InputState.drift = false

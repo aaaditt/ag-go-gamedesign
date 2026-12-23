@@ -1,7 +1,7 @@
 --!strict
 -- docs/15 P13: builds the WORLD around the active track — smooth terrain valleys
--- and mountains, chasms under jumps, a lake, forests/rocks/cacti/pines and clouds,
--- all themed per episode. Runs async (yields between batches) and aborts cleanly
+-- and mountains, chasms under jumps, water, props, landmarks and clouds, with a
+-- different set for each world. Runs async (yields between batches) and aborts cleanly
 -- if another track loads mid-build.
 --
 -- Clearance BY CONSTRUCTION (terrain can never poke through the road):
@@ -10,6 +10,7 @@
 --   * mountains only start rising RISE_START studs from the nearest road;
 --   * props are only planted PROP_MIN_DIST+ studs from the nearest road.
 
+local CollectionService = game:GetService("CollectionService")
 local TracksConfig = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Tracks"))
 
 local SceneryGen = {}
@@ -28,7 +29,7 @@ local LOBBY_RADIUS, LOBBY_CLEAR = 380, 140
 local SAMPLE_EVERY = 3 -- use every Nth road piece as a height sample
 local FILLS_PER_FRAME = 25
 local PROP_MIN_DIST, PROP_MAX_DIST = 150, 1000
-local MAX_PROPS = 450
+local MAX_PROPS = 420
 local CLOUDS = 28
 
 type Palette = {
@@ -40,51 +41,54 @@ type Palette = {
 	water: Color3?,
 	colors: { [Enum.Material]: Color3 },
 	propChance: number,
+	cloud: Color3,
+	landmarkEvery: number, -- one landmark per this many props
 }
 
+local function rgb(r: number, g: number, b: number): Color3
+	return Color3.fromRGB(r, g, b)
+end
+
 local PALETTES: { [string]: Palette } = {
-	grass = {
-		valley = Enum.Material.LeafyGrass,
-		slope = Enum.Material.Grass,
-		peak = Enum.Material.Rock,
-		cap = Enum.Material.Snow,
-		lake = Enum.Material.Water,
-		water = Color3.fromRGB(58, 142, 170),
+	vale = {
+		valley = Enum.Material.Grass, slope = Enum.Material.LeafyGrass, peak = Enum.Material.Ground, cap = Enum.Material.LeafyGrass,
+		lake = Enum.Material.Water, water = rgb(46, 132, 138),
 		colors = {
-			[Enum.Material.LeafyGrass] = Color3.fromRGB(106, 170, 78),
-			[Enum.Material.Grass] = Color3.fromRGB(88, 148, 66),
-			[Enum.Material.Rock] = Color3.fromRGB(128, 122, 112),
-			[Enum.Material.Snow] = Color3.fromRGB(240, 244, 250),
+			[Enum.Material.Grass] = rgb(212, 172, 84),
+			[Enum.Material.LeafyGrass] = rgb(158, 158, 74),
+			[Enum.Material.Ground] = rgb(150, 112, 78),
 		},
-		propChance = 0.42,
+		propChance = 0.42, cloud = rgb(255, 240, 220), landmarkEvery = 16,
 	},
-	canyon = {
-		valley = Enum.Material.Sand,
-		slope = Enum.Material.Sandstone,
-		peak = Enum.Material.Rock,
-		cap = Enum.Material.Sandstone,
-		lake = nil,
-		water = nil,
+	kiln = {
+		valley = Enum.Material.Ground, slope = Enum.Material.Sandstone, peak = Enum.Material.Rock, cap = Enum.Material.Sandstone,
+		lake = nil, water = nil,
 		colors = {
-			[Enum.Material.Sand] = Color3.fromRGB(222, 178, 122),
-			[Enum.Material.Sandstone] = Color3.fromRGB(196, 118, 72),
-			[Enum.Material.Rock] = Color3.fromRGB(150, 92, 62),
+			[Enum.Material.Ground] = rgb(168, 86, 60),
+			[Enum.Material.Sandstone] = rgb(206, 128, 92),
+			[Enum.Material.Rock] = rgb(112, 66, 66),
 		},
-		propChance = 0.24,
+		propChance = 0.34, cloud = rgb(246, 206, 176), landmarkEvery = 7,
 	},
-	ice = {
-		valley = Enum.Material.Snow,
-		slope = Enum.Material.Glacier,
-		peak = Enum.Material.Rock,
-		cap = Enum.Material.Snow,
-		lake = Enum.Material.Glacier, -- frozen lake
-		water = nil,
+	lantern = {
+		valley = Enum.Material.Snow, slope = Enum.Material.Glacier, peak = Enum.Material.Slate, cap = Enum.Material.Snow,
+		lake = Enum.Material.Glacier, water = nil,
 		colors = {
-			[Enum.Material.Snow] = Color3.fromRGB(238, 244, 252),
-			[Enum.Material.Glacier] = Color3.fromRGB(168, 208, 236),
-			[Enum.Material.Rock] = Color3.fromRGB(104, 110, 126),
+			[Enum.Material.Snow] = rgb(176, 196, 232),
+			[Enum.Material.Glacier] = rgb(92, 132, 190),
+			[Enum.Material.Slate] = rgb(62, 70, 104),
 		},
-		propChance = 0.32,
+		propChance = 0.36, cloud = rgb(96, 110, 156), landmarkEvery = 4,
+	},
+	reef = {
+		valley = Enum.Material.Sand, slope = Enum.Material.Basalt, peak = Enum.Material.Basalt, cap = Enum.Material.Slate,
+		lake = Enum.Material.Water, water = rgb(70, 60, 150),
+		colors = {
+			[Enum.Material.Sand] = rgb(196, 150, 176),
+			[Enum.Material.Basalt] = rgb(78, 66, 110),
+			[Enum.Material.Slate] = rgb(140, 112, 164),
+		},
+		propChance = 0.4, cloud = rgb(238, 178, 206), landmarkEvery = 6,
 	},
 }
 
@@ -162,97 +166,187 @@ local function tint(rng: Random, base: Color3, amount: number): Color3
 end
 
 local BALL = Enum.PartType.Ball
+local CYL = Enum.PartType.Cylinder
+local UP = CFrame.Angles(0, 0, math.rad(90)) -- stands a cylinder upright
 
-local function grassProp(folder: Folder, at: Vector3, rng: Random)
+type PropFn = (Folder, Vector3, Random) -> ()
+
+local function pillar(folder: Folder, at: Vector3, height: number, width: number, color: Color3, material: Enum.Material): Part
+	return decor(folder, Vector3.new(height, width, width), CFrame.new(at + Vector3.new(0, height / 2, 0)) * UP, color, material, CYL)
+end
+
+-- ===== Windmill Vale =====
+local function valeProp(folder: Folder, at: Vector3, rng: Random)
 	local roll = rng:NextNumber()
-	if roll < 0.55 then -- round leafy tree: trunk + a cluster of three canopy balls
-		local h = rng:NextNumber(18, 34)
-		decor(folder, Vector3.new(3, h, 3), CFrame.new(at + Vector3.new(0, h / 2 - 2, 0)), tint(rng, Color3.fromRGB(104, 70, 42), 0.1), Enum.Material.Wood)
-		local leaf = tint(rng, Color3.fromRGB(74, 140, 62), 0.15)
-		decor(folder, Vector3.one * h * 0.9, CFrame.new(at + Vector3.new(0, h, 0)), leaf, Enum.Material.Grass, BALL)
-		decor(folder, Vector3.one * h * 0.6, CFrame.new(at + Vector3.new(h * 0.32, h * 0.8, h * 0.1)), tint(rng, leaf, 0.08), Enum.Material.Grass, BALL)
-		decor(folder, Vector3.one * h * 0.55, CFrame.new(at + Vector3.new(-h * 0.28, h * 0.78, -h * 0.15)), tint(rng, leaf, 0.08), Enum.Material.Grass, BALL)
-	elseif roll < 0.75 then -- pine: trunk + three shrinking tiers
-		local h = rng:NextNumber(22, 40)
-		decor(folder, Vector3.new(2.4, h * 0.5, 2.4), CFrame.new(at + Vector3.new(0, h * 0.25 - 1, 0)), Color3.fromRGB(92, 62, 38), Enum.Material.Wood)
-		local green = tint(rng, Color3.fromRGB(52, 108, 64), 0.12)
-		for i = 0, 2 do
-			local s = h * (0.62 - i * 0.16)
-			decor(folder, Vector3.new(s, s * 0.8, s), CFrame.new(at + Vector3.new(0, h * (0.42 + i * 0.22), 0)), green, Enum.Material.Grass, BALL)
-		end
-	elseif roll < 0.9 then -- mossy boulder
-		local s = rng:NextNumber(9, 22)
-		decor(folder, Vector3.new(s, s * 0.75, s * 0.9), CFrame.new(at + Vector3.new(0, s * 0.2, 0)), tint(rng, Color3.fromRGB(122, 120, 112), 0.1), Enum.Material.Rock, BALL)
-	else -- bush cluster
+	if roll < 0.6 then -- harvest tree: amber, rust or olive crown
+		local h = rng:NextNumber(16, 30)
+		local crowns = { rgb(226, 146, 52), rgb(196, 84, 50), rgb(150, 152, 66) }
+		local leaf = tint(rng, crowns[rng:NextInteger(1, 3)], 0.1)
+		pillar(folder, at - Vector3.new(0, 2, 0), h, 3, rgb(96, 66, 48), Enum.Material.Wood)
+		decor(folder, Vector3.one * h * 0.85, CFrame.new(at + Vector3.new(0, h, 0)), leaf, Enum.Material.Grass, BALL)
+		decor(folder, Vector3.one * h * 0.55, CFrame.new(at + Vector3.new(h * 0.34, h * 0.78, 0)), tint(rng, leaf, 0.1), Enum.Material.Grass, BALL)
+	elseif roll < 0.88 then -- a field of round hay bales
 		for _ = 1, 3 do
-			local s = rng:NextNumber(5, 9)
-			decor(folder, Vector3.one * s, CFrame.new(at + Vector3.new(rng:NextNumber(-5, 5), s * 0.35, rng:NextNumber(-5, 5))), tint(rng, Color3.fromRGB(86, 150, 70), 0.15), Enum.Material.Grass, BALL)
+			local p = at + Vector3.new(rng:NextNumber(-16, 16), 3, rng:NextNumber(-16, 16))
+			decor(folder, Vector3.new(6, 8, 8), CFrame.new(p) * CFrame.Angles(0, rng:NextNumber(0, 3), 0), tint(rng, rgb(230, 190, 98), 0.06), Enum.Material.Fabric, CYL)
+		end
+	else -- split-rail fence
+		local yaw = CFrame.Angles(0, rng:NextNumber(0, 3), 0)
+		for i = 0, 3 do
+			decor(folder, Vector3.new(1, 7, 1), CFrame.new(at) * yaw * CFrame.new(i * 9, 2, 0), rgb(132, 98, 70), Enum.Material.Wood)
+		end
+		for _, y in { 2.5, 4.6 } do
+			decor(folder, Vector3.new(28, 0.8, 0.5), CFrame.new(at) * yaw * CFrame.new(13.5, y, 0), rgb(150, 112, 78), Enum.Material.Wood)
 		end
 	end
 end
 
-local function canyonProp(folder: Folder, at: Vector3, rng: Random)
+local function windmill(folder: Folder, at: Vector3, rng: Random)
+	local yaw = CFrame.new(at) * CFrame.Angles(0, rng:NextNumber(0, math.pi * 2), 0)
+	for i = 0, 4 do -- tapering tower
+		local w = 26 - i * 3.2
+		decor(folder, Vector3.new(14.5, w, w), yaw * CFrame.new(0, 4 + i * 14, 0) * UP, i % 2 == 0 and rgb(250, 238, 212) or rgb(38, 142, 136), Enum.Material.WoodPlanks, CYL)
+	end
+	decor(folder, Vector3.one * 18, yaw * CFrame.new(0, 70, 0), rgb(204, 88, 58), Enum.Material.WoodPlanks, BALL)
+	local rotor = Instance.new("Model")
+	rotor.Name = "Rotor"
+	local hub = decor(folder, Vector3.new(6, 5, 5), yaw * CFrame.new(0, 68, -12) * CFrame.Angles(0, math.rad(90), 0), rgb(222, 170, 72), Enum.Material.Metal, CYL)
+	hub.Parent = rotor
+	rotor.PrimaryPart = hub
+	for k = 0, 3 do
+		local arm = yaw * CFrame.new(0, 68, -13) * CFrame.Angles(0, 0, math.rad(k * 90))
+		decor(folder, Vector3.new(1.4, 44, 1), arm * CFrame.new(0, 22, 0), rgb(110, 78, 54), Enum.Material.Wood).Parent = rotor
+		decor(folder, Vector3.new(9, 32, 0.4), arm * CFrame.new(5, 26, 0), rgb(255, 246, 224), Enum.Material.Fabric).Parent = rotor
+	end
+	rotor:SetAttribute("SpinAxis", Vector3.xAxis)
+	rotor:SetAttribute("SpinSpeed", rng:NextNumber(0.35, 0.7))
+	rotor.Parent = folder
+	CollectionService:AddTag(rotor, "Spinner")
+end
+
+-- ===== Kiln Canyon =====
+local function kilnProp(folder: Folder, at: Vector3, rng: Random)
 	local roll = rng:NextNumber()
-	if roll < 0.4 then -- hoodoo: stacked, shrinking, alternating-tone slabs
-		local y = -3
-		local w = rng:NextNumber(14, 24)
-		for i = 1, 3 do
-			local h = rng:NextNumber(10, 22)
-			local tone = i % 2 == 0 and Color3.fromRGB(214, 150, 96) or Color3.fromRGB(184, 104, 64)
-			decor(folder, Vector3.new(w, h, w * rng:NextNumber(0.8, 1)), CFrame.new(at + Vector3.new(0, y + h / 2, 0)) * CFrame.Angles(0, rng:NextNumber(0, math.pi), 0), tint(rng, tone, 0.06), Enum.Material.Sandstone)
-			y += h
-			w *= rng:NextNumber(0.6, 0.8)
+	if roll < 0.45 then -- giant glazed pot
+		local s = rng:NextNumber(8, 17)
+		local glazes = { rgb(52, 178, 176), rgb(204, 98, 62), rgb(242, 222, 180), rgb(52, 62, 92) }
+		local glaze = glazes[rng:NextInteger(1, 4)]
+		decor(folder, Vector3.one * s, CFrame.new(at + Vector3.new(0, s * 0.42, 0)), glaze, Enum.Material.SmoothPlastic, BALL)
+		pillar(folder, at + Vector3.new(0, s * 0.82, 0), s * 0.3, s * 0.55, glaze, Enum.Material.SmoothPlastic)
+		pillar(folder, at + Vector3.new(0, s * 1.08, 0), s * 0.1, s * 0.75, rgb(242, 222, 180), Enum.Material.SmoothPlastic)
+	elseif roll < 0.75 then -- stacks of bricks waiting to be fired
+		local yaw = CFrame.new(at) * CFrame.Angles(0, rng:NextNumber(0, 3), 0)
+		for i = 0, rng:NextInteger(1, 3) do
+			decor(folder, Vector3.new(14 - i * 3, 5, 9 - i), yaw * CFrame.new(i, 2 + i * 5, 0), tint(rng, rgb(190, 88, 62), 0.12), Enum.Material.Brick)
 		end
-	elseif roll < 0.75 then -- saguaro cactus: column + two elbow arms
-		local h = rng:NextNumber(14, 24)
-		local green = tint(rng, Color3.fromRGB(78, 128, 70), 0.1)
-		decor(folder, Vector3.new(3.6, h, 3.6), CFrame.new(at + Vector3.new(0, h / 2 - 1, 0)), green, Enum.Material.Grass)
+	else -- wind-worn arch
+		local h, w = rng:NextNumber(22, 40), rng:NextNumber(18, 30)
+		local yaw = CFrame.new(at) * CFrame.Angles(0, rng:NextNumber(0, 3), 0)
+		local tone = tint(rng, rgb(196, 112, 80), 0.08)
 		for _, side in { -1, 1 } do
-			local armY = h * rng:NextNumber(0.4, 0.6)
-			decor(folder, Vector3.new(4, 2.6, 2.6), CFrame.new(at + Vector3.new(side * 3.2, armY, 0)), green, Enum.Material.Grass)
-			decor(folder, Vector3.new(2.6, h * 0.35, 2.6), CFrame.new(at + Vector3.new(side * 5, armY + h * 0.16, 0)), green, Enum.Material.Grass)
+			decor(folder, Vector3.new(9, h, 10), yaw * CFrame.new(side * w / 2, h / 2 - 3, 0) * CFrame.Angles(0, 0, side * 0.12), tone, Enum.Material.Sandstone)
 		end
-	else -- sun-baked boulders
-		for _ = 1, 2 do
-			local s = rng:NextNumber(8, 18)
-			decor(folder, Vector3.new(s, s * 0.7, s), CFrame.new(at + Vector3.new(rng:NextNumber(-6, 6), s * 0.2, rng:NextNumber(-6, 6))), tint(rng, Color3.fromRGB(170, 104, 70), 0.1), Enum.Material.Rock, BALL)
-		end
+		decor(folder, Vector3.new(w + 14, 9, 11), yaw * CFrame.new(0, h, 0), tone, Enum.Material.Sandstone)
 	end
 end
 
-local function iceProp(folder: Folder, at: Vector3, rng: Random)
+local function bottleKiln(folder: Folder, at: Vector3, rng: Random)
+	local k = rng:NextNumber(0.8, 1.5)
+	local widths = { 40, 43, 41, 34, 25, 18, 15, 15 }
+	for i, w in widths do
+		pillar(folder, at + Vector3.new(0, (i - 1) * 9 * k - 5, 0), 9.4 * k, w * k, i % 3 == 0 and rgb(140, 62, 52) or rgb(184, 84, 60), Enum.Material.Brick)
+	end
+	decor(folder, Vector3.new(12 * k, 14 * k, 46 * k), CFrame.new(at + Vector3.new(0, 4 * k, 0)), rgb(255, 150, 60), Enum.Material.Neon) -- fire doors
+	local top = pillar(folder, at + Vector3.new(0, 66 * k, 0), 3, 17 * k, rgb(52, 62, 92), Enum.Material.Metal)
+	local smoke = Instance.new("ParticleEmitter")
+	smoke.Rate = 2
+	smoke.Lifetime = NumberRange.new(6, 9)
+	smoke.Speed = NumberRange.new(8, 13)
+	smoke.Size = NumberSequence.new(10, 34)
+	smoke.Transparency = NumberSequence.new(0.5, 1)
+	smoke.Color = ColorSequence.new(rgb(214, 190, 180))
+	smoke.EmissionDirection = Enum.NormalId.Right -- a standing cylinder's +X is up
+	smoke.Parent = top
+end
+
+-- ===== Lantern Glacier =====
+local function lanternProp(folder: Folder, at: Vector3, rng: Random)
 	local roll = rng:NextNumber()
-	if roll < 0.6 then -- snowy pine: trunk, dark tiers, snow cap
+	if roll < 0.6 then -- dark fir under snow
 		local h = rng:NextNumber(22, 42)
-		decor(folder, Vector3.new(2.4, h * 0.5, 2.4), CFrame.new(at + Vector3.new(0, h * 0.25 - 1, 0)), Color3.fromRGB(90, 62, 42), Enum.Material.Wood)
-		for i = 0, 2 do
-			local s = h * (0.62 - i * 0.16)
-			decor(folder, Vector3.new(s, s * 0.8, s), CFrame.new(at + Vector3.new(0, h * (0.42 + i * 0.22), 0)), tint(rng, Color3.fromRGB(58, 102, 88), 0.1), Enum.Material.Grass, BALL)
+		for i = 0, 3 do
+			local w = h * (0.6 - i * 0.14)
+			pillar(folder, at + Vector3.new(0, h * (0.12 + i * 0.2), 0), h * 0.16, w, rgb(36, 72, 86), Enum.Material.Grass)
+			pillar(folder, at + Vector3.new(0, h * (0.28 + i * 0.2), 0), h * 0.03, w * 0.92, rgb(212, 226, 250), Enum.Material.Snow)
 		end
-		decor(folder, Vector3.one * h * 0.22, CFrame.new(at + Vector3.new(0, h * 0.98, 0)), Color3.fromRGB(245, 248, 252), Enum.Material.Snow, BALL)
-	elseif roll < 0.8 then -- ice crystal cluster
+		pillar(folder, at - Vector3.new(0, 2, 0), h * 0.2, 2.5, rgb(76, 56, 52), Enum.Material.Wood)
+	else -- shards of old ice
 		for _ = 1, 3 do
-			local h = rng:NextNumber(10, 26)
-			local crystal = decor(folder, Vector3.new(3.5, h, 3.5), CFrame.new(at + Vector3.new(rng:NextNumber(-4, 4), h * 0.4, rng:NextNumber(-4, 4))) * CFrame.Angles(rng:NextNumber(-0.35, 0.35), rng:NextNumber(0, math.pi), rng:NextNumber(-0.35, 0.35)), tint(rng, Color3.fromRGB(150, 210, 245), 0.08), Enum.Material.Ice)
-			crystal.Transparency = 0.2
+			local h = rng:NextNumber(12, 34)
+			local shard = decor(folder, Vector3.new(5, h, 5), CFrame.new(at + Vector3.new(rng:NextNumber(-7, 7), h * 0.35, rng:NextNumber(-7, 7))) * CFrame.Angles(rng:NextNumber(-0.4, 0.4), rng:NextNumber(0, 3), rng:NextNumber(-0.4, 0.4)), rgb(120, 176, 238), Enum.Material.Glass)
+			shard.Transparency = 0.25
 		end
-	else -- snow-capped rock
-		local s = rng:NextNumber(10, 22)
-		decor(folder, Vector3.new(s, s * 0.7, s), CFrame.new(at + Vector3.new(0, s * 0.15, 0)), Color3.fromRGB(106, 112, 126), Enum.Material.Rock, BALL)
-		decor(folder, Vector3.new(s * 0.8, s * 0.35, s * 0.8), CFrame.new(at + Vector3.new(0, s * 0.42, 0)), Color3.fromRGB(242, 246, 252), Enum.Material.Snow, BALL)
 	end
 end
 
-local PROP_BUILDERS: { [string]: (Folder, Vector3, Random) -> () } = {
-	grass = grassProp,
-	canyon = canyonProp,
-	ice = iceProp,
-}
+local function lanternTree(folder: Folder, at: Vector3, rng: Random)
+	local h = rng:NextNumber(34, 56)
+	pillar(folder, at - Vector3.new(0, 3, 0), h, 2.4, rgb(52, 54, 78), Enum.Material.Metal)
+	local yaw = CFrame.new(at + Vector3.new(0, h - 5, 0)) * CFrame.Angles(0, rng:NextNumber(0, 3), 0)
+	decor(folder, Vector3.new(30, 1.4, 1.4), yaw, rgb(52, 54, 78), Enum.Material.Metal)
+	for _, x in { -14, 0, 14 } do
+		local drop = rng:NextNumber(5, 12)
+		decor(folder, Vector3.new(0.3, drop, 0.3), yaw * CFrame.new(x, -drop / 2, 0), rgb(52, 54, 78), Enum.Material.Metal)
+		decor(folder, Vector3.one * 7.5, yaw * CFrame.new(x, -drop - 3, 0), x == 0 and rgb(255, 206, 120) or rgb(255, 142, 74), Enum.Material.Neon, BALL)
+	end
+end
 
-local function cloud(folder: Folder, at: Vector3, rng: Random)
+-- ===== Stormglass Reef =====
+local REEF_GLOW = { rgb(120, 240, 214), rgb(236, 118, 158), rgb(160, 130, 255) }
+local function reefProp(folder: Folder, at: Vector3, rng: Random)
+	local roll = rng:NextNumber()
+	if roll < 0.5 then -- branching coral
+		local color = tint(rng, REEF_GLOW[rng:NextInteger(2, 3)], 0.12)
+		for k = 0, 4 do
+			local h = rng:NextNumber(12, 26)
+			local cf = CFrame.new(at) * CFrame.Angles(0, k * 1.26, 0) * CFrame.Angles(0, 0, rng:NextNumber(0.25, 0.65))
+			decor(folder, Vector3.new(h, 2.6, 2.6), cf * CFrame.new(0, h / 2 - 1, 0) * UP, color, Enum.Material.Sand, CYL)
+			decor(folder, Vector3.one * 4.2, cf * CFrame.new(0, h - 1, 0), tint(rng, color, 0.15), Enum.Material.Sand, BALL)
+		end
+	elseif roll < 0.8 then -- basalt columns
+		for _ = 1, 5 do
+			local h = rng:NextNumber(10, 38)
+			pillar(folder, at + Vector3.new(rng:NextNumber(-9, 9), -4, rng:NextNumber(-9, 9)), h, 7, tint(rng, rgb(84, 74, 116), 0.1), Enum.Material.Basalt)
+		end
+	else -- giant shell
+		local s = rng:NextNumber(9, 16)
+		for i = 0, 3 do
+			local d = s * (1 - i * 0.22)
+			decor(folder, Vector3.one * d, CFrame.new(at + Vector3.new(i * s * 0.38, s * 0.3 + i * 1.5, 0)), i % 2 == 0 and rgb(255, 226, 214) or rgb(236, 158, 170), Enum.Material.SmoothPlastic, BALL)
+		end
+	end
+end
+
+local function stormglass(folder: Folder, at: Vector3, rng: Random)
+	local color = REEF_GLOW[rng:NextInteger(1, 3)]
+	for k = 1, 5 do
+		local h = k == 1 and rng:NextNumber(60, 100) or rng:NextNumber(22, 50)
+		local lean = k == 1 and 0.12 or 0.5
+		local w = h * 0.16
+		local cf = CFrame.new(at) * CFrame.Angles(rng:NextNumber(-lean, lean), rng:NextNumber(0, 3), rng:NextNumber(-lean, lean))
+		local glass = decor(folder, Vector3.new(w, h, w), cf * CFrame.new(0, h * 0.4, 0), color, Enum.Material.Glass)
+		glass.Transparency = 0.35
+		decor(folder, Vector3.new(w * 0.4, h * 0.9, w * 0.4), cf * CFrame.new(0, h * 0.4, 0), color, Enum.Material.Neon)
+	end
+end
+
+local PROP_BUILDERS: { [string]: PropFn } = { vale = valeProp, kiln = kilnProp, lantern = lanternProp, reef = reefProp }
+local LANDMARKS: { [string]: PropFn } = { vale = windmill, kiln = bottleKiln, lantern = lanternTree, reef = stormglass }
+
+local function cloud(folder: Folder, at: Vector3, rng: Random, color: Color3)
 	for _ = 1, rng:NextInteger(3, 6) do
 		local s = rng:NextNumber(40, 95)
-		local puff = decor(folder, Vector3.new(s, s * 0.6, s), CFrame.new(at + Vector3.new(rng:NextNumber(-60, 60), rng:NextNumber(-8, 12), rng:NextNumber(-40, 40))), Color3.fromRGB(250, 252, 255), Enum.Material.SmoothPlastic, BALL)
+		local puff = decor(folder, Vector3.new(s, s * 0.6, s), CFrame.new(at + Vector3.new(rng:NextNumber(-60, 60), rng:NextNumber(-8, 12), rng:NextNumber(-40, 40))), color, Enum.Material.SmoothPlastic, BALL)
 		puff.Transparency = rng:NextNumber(0.08, 0.25)
 		puff.CastShadow = false
 	end
@@ -262,8 +356,9 @@ end
 function SceneryGen.Build(def: TracksConfig.TrackDef, track: Instance)
 	generation += 1
 	local myGen = generation
-	local palette = PALETTES[def.theme.propStyle] or PALETTES.grass
-	local buildProp = PROP_BUILDERS[def.theme.propStyle] or grassProp
+	local palette = PALETTES[def.theme.propStyle] or PALETTES.vale
+	local buildProp = PROP_BUILDERS[def.theme.propStyle] or valeProp
+	local buildLandmark = LANDMARKS[def.theme.propStyle] or windmill
 	local terrain = workspace.Terrain
 
 	local old = workspace:FindFirstChild("Scenery")
@@ -380,8 +475,13 @@ function SceneryGen.Build(def: TracksConfig.TrackDef, track: Instance)
 				local px, pz = c.x + rng:NextNumber(-34, 34), c.z + rng:NextNumber(-34, 34)
 				local hit = workspace:Raycast(Vector3.new(px, maxY + 900, pz), Vector3.new(0, -3200, 0), rayParams)
 				if hit and hit.Material ~= Enum.Material.Water and hit.Material ~= Enum.Material.Glacier then
-					buildProp(folder, hit.Position, rng)
 					placed += 1
+					-- landmarks are wide: keep them well back from the road
+					if placed % palette.landmarkEvery == 0 and c.d > PROP_MIN_DIST + 50 then
+						buildLandmark(folder, hit.Position, rng)
+					else
+						buildProp(folder, hit.Position, rng)
+					end
 				end
 			end
 			if i % 150 == 0 then
@@ -393,7 +493,7 @@ function SceneryGen.Build(def: TracksConfig.TrackDef, track: Instance)
 		end
 
 		for _ = 1, CLOUDS do
-			cloud(folder, Vector3.new(rng:NextNumber(minX, maxX), maxY + rng:NextNumber(120, 420), rng:NextNumber(minZ, maxZ)), rng)
+			cloud(folder, Vector3.new(rng:NextNumber(minX, maxX), maxY + rng:NextNumber(120, 420), rng:NextNumber(minZ, maxZ)), rng, palette.cloud)
 		end
 	end)
 end

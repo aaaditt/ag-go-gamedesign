@@ -6,7 +6,7 @@ local SplineUtil = {}
 SplineUtil.__index = SplineUtil
 
 export type Spline = typeof(setmetatable(
-	{} :: { samples: { Vector3 }, cumDist: { number }, total: number },
+	{} :: { samples: { Vector3 }, cumDist: { number }, total: number, perSeg: number, ups: { Vector3 }? },
 	SplineUtil
 ))
 
@@ -17,7 +17,7 @@ local function catmullRom(p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3, t:
 		* ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3)
 end
 
-function SplineUtil.new(points: { Vector3 }, samplesPerSegment: number?): Spline
+function SplineUtil.new(points: { Vector3 }, samplesPerSegment: number?, ups: { Vector3 }?): Spline
 	assert(#points >= 2, "spline needs at least 2 points")
 	local perSeg = samplesPerSegment or 8
 	local samples: { Vector3 } = {}
@@ -41,7 +41,7 @@ function SplineUtil.new(points: { Vector3 }, samplesPerSegment: number?): Spline
 		end
 	end
 
-	return setmetatable({ samples = samples, cumDist = cumDist, total = total }, SplineUtil)
+	return setmetatable({ samples = samples, cumDist = cumDist, total = total, perSeg = perSeg, ups = ups }, SplineUtil)
 end
 
 -- index of the last sample at or before distance d (binary search)
@@ -67,6 +67,18 @@ function SplineUtil.PosAt(self: Spline, d: number): Vector3
 	local segLen = self.cumDist[i + 1] - self.cumDist[i]
 	local alpha = segLen > 0 and (d - self.cumDist[i]) / segLen or 0
 	return self.samples[i]:Lerp(self.samples[i + 1], alpha)
+end
+
+-- the road's own up direction (world up when the points carried none)
+function SplineUtil.UpAt(self: Spline, d: number): Vector3
+	local ups = self.ups
+	if not ups then
+		return Vector3.yAxis
+	end
+	local t = (indexAt(self, math.clamp(d, 0, self.total)) - 1) / self.perSeg
+	local i = math.clamp(math.floor(t) + 1, 1, #ups)
+	local up = ups[i]:Lerp(ups[math.min(i + 1, #ups)], t % 1)
+	return up.Magnitude > 0.05 and up.Unit or ups[i]
 end
 
 function SplineUtil.TangentAt(self: Spline, d: number): Vector3

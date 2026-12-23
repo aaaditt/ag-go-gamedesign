@@ -39,13 +39,37 @@ local lobbyFolder = lobby :: Folder
 
 local inPlayMode: { [Player]: boolean } = {}
 
+-- The kart has just been destroyed, but the player's client still controls the
+-- character and may hold it in the old seat for a moment, which undoes a single
+-- teleport. Repeat until they are actually standing in the yard.
 local function teleportToLobby(player: Player)
 	local character = player.Character
 	local root = character and character:FindFirstChild("HumanoidRootPart")
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 	local spawnPlatform = lobbyFolder:FindFirstChild("SpawnPlatform") :: BasePart?
-	if root and root:IsA("BasePart") and spawnPlatform then
-		root.CFrame = spawnPlatform.CFrame * CFrame.new(0, 4, 0)
+	if not (character and root and root:IsA("BasePart") and humanoid and spawnPlatform) then
+		return
 	end
+	local target = spawnPlatform.CFrame * CFrame.new(0, 4, 0)
+	local arrived = 0
+	for _ = 1, 30 do
+		if inPlayMode[player] or player.Character ~= character or humanoid.Health <= 0 then
+			return -- already racing again, or respawning in the lobby anyway
+		end
+		if not humanoid.SeatPart and (root.Position - target.Position).Magnitude < 60 then
+			arrived += 1
+			if arrived >= 3 then -- stayed there: the client agrees
+				return
+			end
+		else
+			arrived = 0
+			humanoid.Sit = false
+			root.AssemblyLinearVelocity = Vector3.zero
+			character:PivotTo(target)
+		end
+		task.wait(0.1)
+	end
+	warn(("[LobbyService] could not return %s to the lobby"):format(player.Name))
 end
 
 local function enterPlay(player: Player)
@@ -59,9 +83,10 @@ end
 
 local function exitToLobby(player: Player)
 	inPlayMode[player] = nil
+	player:SetAttribute("InGroupRace", nil)
 	despawnKartBus:Fire(player)
-	teleportToLobby(player)
 	lobbyUiRemote:FireClient(player, { action = "enteredLobby" })
+	teleportToLobby(player)
 end
 
 -- portal touch wiring (by anchor name; survives full lobby redesigns)
@@ -84,12 +109,14 @@ local function onPortalTouch(portalName: string, hit: BasePart)
 		lobbyUiRemote:FireClient(player, { action = "openGarage" })
 	elseif portalName == "MapBoard" then
 		lobbyUiRemote:FireClient(player, { action = "openMap" })
+	elseif portalName == "GadgetStand" then
+		lobbyUiRemote:FireClient(player, { action = "openGadgets" })
 	elseif portalName == "MultiplayerPortal" then
 		lobbyUiRemote:FireClient(player, { action = "joinMpQueue" })
 	end
 end
 
-for _, name in { "PlayPortal", "GaragePortal", "MapBoard", "MultiplayerPortal" } do
+for _, name in { "PlayPortal", "GaragePortal", "MapBoard", "MultiplayerPortal", "GadgetStand" } do
 	task.spawn(function()
 		local anchor = lobbyFolder:WaitForChild(name, 30)
 		if anchor and anchor:IsA("BasePart") then
@@ -100,6 +127,22 @@ for _, name in { "PlayPortal", "GaragePortal", "MapBoard", "MultiplayerPortal" }
 			warn(("[LobbyService] Lobby anchor '%s' missing — that portal is dead until restored"):format(name))
 		end
 	end)
+end
+
+-- A new character always stands in the lobby (KartService drops the kart), so play
+-- mode has to end too, or PLAY would stay a no-op and the race HUD would stick.
+local function watchCharacter(player: Player)
+	player.CharacterAdded:Connect(function()
+		if inPlayMode[player] then
+			inPlayMode[player] = nil
+			player:SetAttribute("InGroupRace", nil)
+			lobbyUiRemote:FireClient(player, { action = "enteredLobby" })
+		end
+	end)
+end
+Players.PlayerAdded:Connect(watchCharacter)
+for _, p in Players:GetPlayers() do
+	watchCharacter(p)
 end
 
 enterPlayRemote.OnServerEvent:Connect(enterPlay)

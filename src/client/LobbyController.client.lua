@@ -1,74 +1,103 @@
 --!strict
--- docs/14 client side: routes lobby portal actions to the right UI,
--- shows the BACK TO LOBBY button in play mode, toasts.
+-- The dock (Courses / Workshop / Gadgets / Leave), the wallet, toasts, and the
+-- synchronised countdown for group races.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local Bus = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("ClientBus"))
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Bus = require(Shared:WaitForChild("ClientBus"))
+local K = require(Shared:WaitForChild("UIKit"))
 
 local player = Players.LocalPlayer
+
+-- Roblox's own player list sits in the top-right corner and swallows clicks meant for
+-- LEAVE, the settings gear and DONE. The race HUD already shows who is where.
+task.spawn(function()
+	local StarterGui = game:GetService("StarterGui")
+	for _, kind in { Enum.CoreGuiType.PlayerList, Enum.CoreGuiType.Backpack } do
+		for _ = 1, 20 do -- can fail while the core scripts are still starting
+			if pcall(StarterGui.SetCoreGuiEnabled, StarterGui, kind, false) then
+				break
+			end
+			task.wait(0.25)
+		end
+	end
+end)
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
 local lobbyUiRemote = remotes:WaitForChild("LobbyUi") :: RemoteEvent
 local exitToLobbyRemote = remotes:WaitForChild("ExitToLobby") :: RemoteEvent
 
-local gui = Instance.new("ScreenGui")
-gui.Name = "LobbyHUD"
-gui.ResetOnSpawn = false
-gui.Parent = player:WaitForChild("PlayerGui")
+local gui = K.screen("Dock", 3)
+local dock = K.frame(gui, UDim2.fromOffset(172, 330), UDim2.new(0, 18, 0.5, 0))
+dock.AnchorPoint = Vector2.new(0, 0.5)
+K.fit(dock)
+K.list(dock, 9)
 
-local backBtn = Instance.new("TextButton")
-backBtn.Size = UDim2.new(0.11, 0, 0.055, 0)
-backBtn.Position = UDim2.new(0.87, 0, 0.01, 0)
-backBtn.BackgroundColor3 = Color3.fromRGB(160, 70, 70)
-backBtn.TextScaled = true
-backBtn.Font = Enum.Font.GothamBold
-backBtn.TextColor3 = Color3.new(1, 1, 1)
-backBtn.Text = "⌂ LOBBY"
-backBtn.Visible = false
-backBtn.Parent = gui
-local corner = Instance.new("UICorner")
-corner.Parent = backBtn
+local wallet = K.frame(dock, UDim2.new(1, 0, 0, 78), UDim2.new(), K.INK, 12)
+local coins = K.text(wallet, "", 22, { Position = UDim2.fromOffset(14, 8), Size = UDim2.new(1, -20, 0, 30), FontFace = K.DISPLAY, TextColor3 = K.BRASS })
+local stars = K.text(wallet, "", 20, { Position = UDim2.fromOffset(14, 40), Size = UDim2.new(1, -20, 0, 28), FontFace = K.DISPLAY })
+local function drawWallet()
+	coins.Text = K.comma((player:GetAttribute("Coins") :: number?) or 0) .. " coins"
+	stars.Text = ("★ %d    Rig %d"):format((player:GetAttribute("TotalStars") :: number?) or 0, (player:GetAttribute("Rating") :: number?) or 0)
+end
+for _, a in { "Coins", "TotalStars", "Rating" } do
+	player:GetAttributeChangedSignal(a):Connect(drawWallet)
+end
+drawWallet()
 
-local toast = Instance.new("TextLabel")
-toast.Size = UDim2.new(0.4, 0, 0.05, 0)
-toast.Position = UDim2.new(0.3, 0, 0.12, 0)
-toast.BackgroundColor3 = Color3.fromRGB(25, 25, 32)
-toast.BackgroundTransparency = 0.25
-toast.TextScaled = true
-toast.Font = Enum.Font.Gotham
-toast.TextColor3 = Color3.new(1, 1, 1)
-toast.Visible = false
-toast.Parent = gui
-local tCorner = Instance.new("UICorner")
-tCorner.Parent = toast
+local function dockButton(order: number, text: string, color: Color3, onClick: () -> ()): TextButton
+	local b = K.button(dock, text, UDim2.new(1, 0, 0, 52), UDim2.new(), color, onClick)
+	b.LayoutOrder = order
+	b.TextSize = 24
+	return b
+end
+dockButton(1, "COURSES", K.TEAL, function()
+	Bus.fire("openMap")
+end)
+dockButton(2, "WORKSHOP", K.BRASS:Lerp(K.INK, 0.25), function()
+	Bus.fire("openGarage")
+end)
+dockButton(3, "GADGETS", K.INK3, function()
+	Bus.fire("openGadgets")
+end)
+local leave = dockButton(4, "LEAVE COURSE", K.INK2, function()
+	exitToLobbyRemote:FireServer()
+end)
+leave.TextSize = 19
+leave.Visible = false
 
+-- while racing, only a small way out remains
+local quit = K.button(gui, "LEAVE", UDim2.fromOffset(92, 36), UDim2.new(1, -76, 0, 12), K.INK, function()
+	exitToLobbyRemote:FireServer()
+end)
+quit.AnchorPoint = Vector2.new(1, 0)
+quit.TextSize = 17
+quit.Visible = false
+
+-- ============ toast ============
+local toast = K.text(gui, "", 20, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 96), Size = UDim2.fromOffset(520, 48), BackgroundTransparency = 0.05, BackgroundColor3 = K.INK, TextXAlignment = Enum.TextXAlignment.Center, Visible = false })
+K.corner(toast, 10)
+K.fit(toast)
+local toastGui = K.screen("Toasts", 40)
+toast.Parent = toastGui
+local token = 0
 local function showToast(text: string)
+	token += 1
+	local mine = token
 	toast.Text = text
 	toast.Visible = true
-	task.delay(2.5, function()
-		if toast.Text == text then
+	task.delay(2.8, function()
+		if token == mine then
 			toast.Visible = false
 		end
 	end)
 end
+Bus.on("toast", showToast)
 
-backBtn.Activated:Connect(function()
-	exitToLobbyRemote:FireServer()
-end)
-
--- multiplayer queue + synchronized countdown
-local countdownLabel = Instance.new("TextLabel")
-countdownLabel.Size = UDim2.new(0.2, 0, 0.18, 0)
-countdownLabel.Position = UDim2.new(0.4, 0, 0.3, 0)
-countdownLabel.BackgroundTransparency = 1
-countdownLabel.TextScaled = true
-countdownLabel.Font = Enum.Font.GothamBold
-countdownLabel.TextColor3 = Color3.fromRGB(255, 220, 90)
-countdownLabel.TextStrokeTransparency = 0.3
-countdownLabel.Visible = false
-countdownLabel.Parent = gui
-
+-- ============ group race countdown ============
+local count = K.text(gui, "", 150, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.36), Size = UDim2.fromOffset(400, 200), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center, TextStrokeTransparency = 0.3, Visible = false })
+K.fit(count)
 task.spawn(function()
 	local groupRace = remotes:WaitForChild("GroupRace", 60) :: RemoteEvent?
 	if not groupRace then
@@ -79,40 +108,44 @@ task.spawn(function()
 			return
 		end
 		Bus.fire("launchLock", true)
-		countdownLabel.Visible = true
+		count.Visible = true
 		for i = data.seconds or 3, 1, -1 do
-			countdownLabel.Text = tostring(i)
+			count.Text = tostring(i)
+			K.pop(count)
+			Bus.fire("countTick")
 			task.wait(1)
 		end
-		countdownLabel.Text = "GO!"
+		count.Text = "GO!"
 		Bus.fire("launchLock", false)
 		task.delay(1, function()
-			countdownLabel.Visible = false
+			count.Visible = false
 		end)
 	end)
 end)
 
+-- ============ routing ============
 lobbyUiRemote.OnClientEvent:Connect(function(data: { action: string, text: string? })
-	if data.action == "joinMpQueue" then
+	local a = data.action
+	if a == "joinMpQueue" then
 		local joinQueue = remotes:FindFirstChild("JoinMpQueue")
 		if joinQueue and joinQueue:IsA("RemoteEvent") then
 			joinQueue:FireServer()
 		end
-		return
-	end
-	if data.action == "enteredPlay" then
-		backBtn.Visible = true
-		Bus.fire("playMode", true)
+	elseif a == "enteredPlay" or a == "enteredLobby" then
+		leave.Visible = a == "enteredPlay"
+		Bus.fire("playMode", a == "enteredPlay")
 		Bus.fire("reset")
-	elseif data.action == "enteredLobby" then
-		backBtn.Visible = false
-		Bus.fire("playMode", false)
-		Bus.fire("reset")
-	elseif data.action == "openGarage" then
-		Bus.fire("openGarage")
-	elseif data.action == "openMap" then
-		Bus.fire("openMap")
-	elseif data.action == "toast" then
+	elseif a == "openGarage" or a == "openMap" or a == "openGadgets" then
+		Bus.fire(a)
+	elseif a == "toast" then
 		showToast(data.text or "")
 	end
+end)
+Bus.on("launch", function()
+	dock.Visible = false
+	quit.Visible = true
+end)
+Bus.on("reset", function()
+	dock.Visible = true
+	quit.Visible = false
 end)

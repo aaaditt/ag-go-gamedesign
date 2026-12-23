@@ -7,6 +7,6 @@ return {
 	throttle = false,
 	brake = false,
 	drift = false,
-	launchHeld = false, -- pre-launch sling charge
+	launchHeld = false, -- pre-launch boiler charge
 	glideHeld = false, -- airborne glide
 }

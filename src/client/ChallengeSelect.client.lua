@@ -1,133 +1,98 @@
 --!strict
--- M6: pre-launch challenge picker for the LOADED track. Rebuilds when the
--- track changes; locks rungs whose CC requirement exceeds the kart's CC.
+-- Event list for the loaded course, on the right of the start line.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local Challenges = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Challenges"))
-local Bus = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("ClientBus"))
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Challenges = require(Shared:WaitForChild("Challenges"))
+local Tracks = require(Shared:WaitForChild("Tracks"))
+local Bus = require(Shared:WaitForChild("ClientBus"))
+local K = require(Shared:WaitForChild("UIKit"))
 
 local player = Players.LocalPlayer
 local setChallengeRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("SetChallenge") :: RemoteEvent
 
-local gui = Instance.new("ScreenGui")
-gui.Name = "ChallengeHUD"
-gui.ResetOnSpawn = false
-gui.Parent = player:WaitForChild("PlayerGui")
+local gui = K.screen("EventList", 1)
+local panel = K.frame(gui, UDim2.fromOffset(310, 520), UDim2.new(1, -20, 0.5, 10), K.INK, 16)
+panel.AnchorPoint = Vector2.new(1, 0.5)
+panel.BackgroundTransparency = 0.08
+panel.Visible = false
+K.fit(panel)
+local title = K.text(panel, "", 28, { Position = UDim2.fromOffset(18, 10), Size = UDim2.new(1, -36, 0, 36), FontFace = K.DISPLAY, TextColor3 = K.BRASS })
+local rows = K.frame(panel, UDim2.new(1, -24, 1, -60), UDim2.fromOffset(12, 50))
+K.list(rows, 7)
 
-local panel = Instance.new("Frame")
-panel.Size = UDim2.new(0.16, 0, 0.56, 0)
-panel.Position = UDim2.new(0.02, 0, 0.18, 0)
-panel.BackgroundColor3 = Color3.fromRGB(25, 25, 32)
-panel.BackgroundTransparency = 0.2
-panel.Visible = false -- shown when entering play mode (docs/14)
-panel.Parent = gui
-local corner = Instance.new("UICorner")
-corner.CornerRadius = UDim.new(0, 10)
-corner.Parent = panel
+local chosen: string? = nil
+local inPlay = false
 
-local layout = Instance.new("UIListLayout")
-layout.Padding = UDim.new(0, 6)
-layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-layout.VerticalAlignment = Enum.VerticalAlignment.Center
-layout.SortOrder = Enum.SortOrder.LayoutOrder
-layout.Parent = panel
-
-local header = Instance.new("TextLabel")
-header.Size = UDim2.new(0.9, 0, 0.08, 0)
-header.BackgroundTransparency = 1
-header.TextScaled = true
-header.Font = Enum.Font.GothamBold
-header.TextColor3 = Color3.fromRGB(255, 220, 90)
-header.Text = "CHALLENGES"
-header.LayoutOrder = 0
-header.Parent = panel
-
-local activeId: string? = nil
-local buttons: { TextButton } = {}
-
-local function starsFor(challengeId: string): number
-	local ok, stars = pcall(function()
-		local json = player:GetAttribute("StarsJson") :: string?
-		return json and game:GetService("HttpService"):JSONDecode(json)[challengeId] or 0
-	end)
-	return ok and stars or 0
+local function pick(def: Challenges.ChallengeDef)
+	chosen = def.id
+	setChallengeRemote:FireServer(def.id)
+	Bus.fire("challenge", def)
 end
 
-local function rebuild()
-	for _, b in buttons do
-		b:Destroy()
-	end
-	table.clear(buttons)
-
-	local trackId = (workspace:GetAttribute("ActiveTrackId") :: string?) or "e1t1"
-	local cc = (player:GetAttribute("CC") :: number?) or 0
-	local ladder = Challenges.ladderFor(trackId)
-	activeId = nil
-
-	for i, def in ladder do
-		local locked = cc < def.ccRequired and not player:GetAttribute("AdminUnlockAll") -- admin bypass (docs/15 P16)
-		local b = Instance.new("TextButton")
-		b.Size = UDim2.new(0.9, 0, 0.115, 0)
-		b.TextScaled = true
-		b.Font = Enum.Font.Gotham
-		b.TextColor3 = locked and Color3.fromRGB(150, 150, 160) or Color3.new(1, 1, 1)
-		local stars = starsFor(def.id)
-		b.Text = locked and ("🔒 %s (%d CC)"):format(def.name, def.ccRequired)
-			or ("%s %s"):format(def.name, string.rep("★", stars))
-		b.BackgroundColor3 = Color3.fromRGB(50, 50, 62)
-		b.LayoutOrder = i
-		b.Parent = panel
-		local c = Instance.new("UICorner")
-		c.CornerRadius = UDim.new(0, 8)
-		c.Parent = b
-		table.insert(buttons, b)
-
+local function draw()
+	K.clear(rows)
+	local trackId = (workspace:GetAttribute("ActiveTrackId") :: string?) or Tracks.DEFAULT
+	local rating = (player:GetAttribute("Rating") :: number?) or 0
+	local stars = K.json(player:GetAttribute("StarsJson"))
+	title.Text = Tracks.byId[trackId].name:upper()
+	for i, def in Challenges.ladderFor(trackId) do
+		local locked = rating < def.ratingRequired and not player:GetAttribute("AdminUnlockAll")
+		local on = def.id == chosen
+		local b = K.new("TextButton", { Size = UDim2.new(1, 0, 0, 68), LayoutOrder = i, BackgroundColor3 = on and K.TEAL:Lerp(K.INK, 0.3) or K.INK2, Text = "", AutoButtonColor = not locked }, rows) :: TextButton
+		K.corner(b, 9)
+		local dim = locked and 0.45 or 0
+		K.text(b, def.name, 20, { Position = UDim2.fromOffset(12, 5), Size = UDim2.new(1, -84, 0, 28), FontFace = K.DISPLAY, TextTransparency = dim, TextTruncate = Enum.TextTruncate.AtEnd })
+		K.text(b, locked and ("Needs a %d-rated rig"):format(def.ratingRequired) or def.blurb, 14, { Position = UDim2.fromOffset(12, 31), Size = UDim2.new(1, -20, 0, 34), TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, TextColor3 = locked and K.BAD or K.SAND })
+		K.text(b, K.stars(stars[def.id] or 0, 3), 18, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -10, 0, 6), Size = UDim2.fromOffset(66, 26), TextXAlignment = Enum.TextXAlignment.Right, TextColor3 = K.BRASS, TextTransparency = dim })
 		if not locked then
 			b.Activated:Connect(function()
-				activeId = def.id
-				setChallengeRemote:FireServer(def.id)
-				Bus.fire("challenge", def)
-				for _, other in buttons do
-					other.BackgroundColor3 = Color3.fromRGB(50, 50, 62)
-				end
-				b.BackgroundColor3 = Color3.fromRGB(80, 150, 80)
+				pick(def)
+				draw()
 			end)
-			-- auto-select the first unlocked rung
-			if not activeId then
-				activeId = def.id
-				setChallengeRemote:FireServer(def.id)
-				Bus.fire("challenge", def)
-				b.BackgroundColor3 = Color3.fromRGB(80, 150, 80)
-			end
 		end
 	end
 end
 
-task.delay(1.5, rebuild)
+-- pick the first event when a course loads (or keep the current one if it fits)
+local function sync()
+	local trackId = (workspace:GetAttribute("ActiveTrackId") :: string?) or Tracks.DEFAULT
+	local current = chosen and Challenges.byId[chosen]
+	if current and current.trackId == trackId then
+		pick(current)
+	else
+		pick(Challenges.ladderFor(trackId)[1])
+	end
+	draw()
+end
+
 workspace:GetAttributeChangedSignal("ActiveTrackId"):Connect(function()
-	task.delay(0.3, rebuild)
+	task.delay(0.3, sync)
 end)
-for _, attr in { "CC", "AdminUnlockAll" } do
+for _, attr in { "Rating", "StarsJson", "AdminUnlockAll" } do
 	player:GetAttributeChangedSignal(attr):Connect(function()
 		if panel.Visible then
-			rebuild()
+			draw()
 		end
 	end)
 end
-
-local inPlayMode = false
 Bus.on("playMode", function(active: boolean)
-	inPlayMode = active
-	panel.Visible = active
-	if active then
-		rebuild()
+	inPlay = active
+	panel.Visible = active and not player:GetAttribute("InGroupRace")
+	if active and not player:GetAttribute("InGroupRace") then
+		sync()
+	elseif active then
+		Bus.fire("challenge", Challenges.ladderFor((workspace:GetAttribute("ActiveTrackId") :: string?) or Tracks.DEFAULT)[1])
 	end
 end)
 Bus.on("launch", function()
 	panel.Visible = false
 end)
 Bus.on("reset", function()
-	panel.Visible = inPlayMode
+	panel.Visible = inPlay and not player:GetAttribute("InGroupRace")
+	if panel.Visible then
+		draw()
+	end
 end)

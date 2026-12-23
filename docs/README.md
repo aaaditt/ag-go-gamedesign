@@ -1,4 +1,8 @@
-# Angry Birds GO! → Roblox: Complete Game Documentation
+# Documentation
+
+> **Start with [17 — Tumbledown Works](17-tumbledown-works.md), the current design.** The
+> project began as a recreation of Angry Birds Go! and is now an original game. Docs 01–10
+> are kept as genre research only.
 
 This folder is the single source of truth for recreating **Angry Birds Go!** (Rovio/Exient, December 2013) — the discontinued downhill kart-racing game — as a Roblox experience built in Roblox Studio and published to the Roblox platform.
 
@@ -23,6 +27,7 @@ This folder is the single source of truth for recreating **Angry Birds Go!** (Ro
 | [13-master-build-plan.md](13-master-build-plan.md) | **Execution roadmap** (M0–M8) with milestone checkboxes |
 | [14-world-and-lobby-structure.md](14-world-and-lobby-structure.md) | Lobby-first world structure; hub plaza + portals |
 | [15-production-overhaul.md](15-production-overhaul.md) | **Living tracker** for the slow/long/pretty production overhaul |
+| [17-tumbledown-works.md](17-tumbledown-works.md) | **Current design** |
 | [16-studio-test-protocol.md](16-studio-test-protocol.md) | **In-Studio verification protocol** — the playtest gate script |
 
 ## How to use these docs

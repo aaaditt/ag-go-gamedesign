@@ -12,12 +12,14 @@ return {
 	EngineAccel = 18, -- studs/s^2 while holding W
 	CoastDecel = 4, -- studs/s^2 bleed when not holding W on flat/uphill
 	BrakeDecel = 30, -- studs/s^2 while holding S
+	FinishDecel = 150, -- after the finish line: stops a 72-speed rig in ~17 studs
 	DownhillMaxSpeed = 72, -- absolute ceiling from gravity alone
+	DownhillStatShare = 0.7, -- how much of a rig's top-speed stat lifts that ceiling
 	ExcessDecay = 5, -- studs/s^2 bleed when above your current cap (kept momentum)
 	SlopeAccelFactor = 1.3, -- multiplier on g·sin(slope): gentler downhill pull
 	UphillDecelFactor = 0.8, -- climbing genuinely costs speed
 
-	-- Slingshot launch
+	-- Steam launch
 	LaunchChargeTime = 1.5,
 	LaunchMaxSpeed = 68,
 	LaunchSweetZone = { 0.85, 1.0 },

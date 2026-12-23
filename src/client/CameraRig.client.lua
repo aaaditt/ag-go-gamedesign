@@ -15,6 +15,7 @@ local player = Players.LocalPlayer
 local camera = workspace.CurrentCamera
 
 local smoothedPos: Vector3? = nil
+local smoothedUp = Vector3.yAxis
 
 -- ============ camera shake (docs/15 P10), honoring the settings toggle ============
 local shakeEnabled = true
@@ -51,6 +52,7 @@ RunService.RenderStepped:Connect(function(dt)
 	local chassis = kart and kart:FindFirstChild("Chassis")
 	if not chassis or not chassis:IsA("BasePart") then
 		camera.CameraType = Enum.CameraType.Custom
+		smoothedPos, smoothedUp = nil, Vector3.yAxis
 		return
 	end
 
@@ -63,11 +65,24 @@ RunService.RenderStepped:Connect(function(dt)
 	local look = chassis.CFrame.LookVector
 	local flatLook = Vector3.new(look.X, 0, look.Z)
 	flatLook = flatLook.Magnitude > 0.01 and flatLook.Unit or Vector3.zAxis
-	local dist = Tuning.CameraDistance * (1 + 0.15 * speedFrac)
-	local targetPos = chassis.Position - flatLook * dist + Vector3.new(0, Tuning.CameraHeight, 0)
+	-- On ordinary road the camera stays level with the world. As the road tips over
+	-- (loops) it moves into the rig's own frame; a world-level camera would end up on
+	-- the outside of the loop, looking at the back of the road.
+	local rigUp = chassis.CFrame.UpVector
+	local tipped = math.clamp((0.8 - rigUp.Y) / 0.35, 0, 1)
+	local forward = flatLook:Lerp(look, tipped)
+	forward = forward.Magnitude > 0.05 and forward.Unit or look
+	local wantUp = Vector3.yAxis:Lerp(rigUp, tipped)
+	local up = smoothedUp:Lerp(wantUp, math.clamp((6 + 8 * tipped) * dt, 0, 1))
+	smoothedUp = up.Magnitude > 0.05 and up.Unit or rigUp
 
-	smoothedPos = smoothedPos and smoothedPos:Lerp(targetPos, math.clamp(8 * dt, 0, 1)) or targetPos
-	camera.CFrame = CFrame.lookAt(smoothedPos :: Vector3, chassis.Position + flatLook * 8 + Vector3.new(0, 2, 0))
+	local dist = Tuning.CameraDistance * (1 + 0.15 * speedFrac)
+	local targetPos = chassis.Position - forward * dist + smoothedUp * Tuning.CameraHeight
+	if smoothedPos and (smoothedPos - targetPos).Magnitude > 150 then
+		smoothedPos = nil -- respawned or changed course: cut, don't fly there
+	end
+	smoothedPos = smoothedPos and smoothedPos:Lerp(targetPos, math.clamp((8 + 10 * tipped) * dt, 0, 1)) or targetPos
+	camera.CFrame = CFrame.lookAt(smoothedPos :: Vector3, chassis.Position + forward * 8 + smoothedUp * 2, smoothedUp)
 	camera.FieldOfView = Tuning.CameraFOVBase + (Tuning.CameraFOVMax - Tuning.CameraFOVBase) * speedFrac
 
 	-- decaying random shake offset on top of the framed shot

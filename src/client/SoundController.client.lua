@@ -32,14 +32,23 @@ refreshVolumes()
 player:GetAttributeChangedSignal("SettingsJson"):Connect(refreshVolumes)
 
 -- ============ one-shot SFX ============
-local function playOne(key: string, scale: number?)
+local function playOne(key: string, scale: number?, pitch: number?)
 	local id = SFX[key]
 	if not id or id == 0 then
 		return
 	end
+	-- an entry is an asset id, or { file, pitch, volume } for a sound that ships
+	-- with the Roblox client
 	local s = Instance.new("Sound")
-	s.SoundId = "rbxassetid://" .. tostring(id)
-	s.Volume = sfxVol * (scale or 1)
+	if type(id) == "table" then
+		s.SoundId = id[1]
+		s.PlaybackSpeed = id[2] * (pitch or 1)
+		s.Volume = sfxVol * (scale or 1) * id[3]
+	else
+		s.SoundId = "rbxassetid://" .. tostring(id)
+		s.PlaybackSpeed = pitch or 1
+		s.Volume = sfxVol * (scale or 1)
+	end
 	s.Parent = SoundService
 	s:Play()
 	s.Ended:Once(function()
@@ -79,7 +88,26 @@ end)
 Bus.on("finished", function(_t: number, _place: number, success: boolean)
 	playOne(success and "finishWin" or "finishLose")
 end)
-for _, e in { "openGarage", "openMap", "challenge" } do
+local cogRun = 0
+Bus.on("cog", function() -- a run of cogs climbs in pitch
+	cogRun = math.min(cogRun + 1, 12)
+	local mine = cogRun
+	playOne("coin", 1, 1 + cogRun * 0.05)
+	task.delay(4, function()
+		if cogRun == mine then
+			cogRun = 0
+		end
+	end)
+end)
+Bus.on("star", function()
+	playOne("star")
+end)
+for event, key in { crate = "crate", gadgetUsed = "gadget", incoming = "incoming", landed = "land", bought = "buy", fitted = "uiClick", countTick = "uiClick" } do
+	Bus.on(event, function()
+		playOne(key)
+	end)
+end
+for _, e in { "openGarage", "openMap", "openGadgets", "challenge" } do
 	Bus.on(e, function()
 		playOne("uiOpen", 0.6)
 	end)

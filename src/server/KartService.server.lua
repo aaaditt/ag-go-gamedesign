@@ -8,7 +8,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerStorage = game:GetService("ServerStorage")
 
 local Tuning = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Tuning"))
-local KartParts = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("KartParts"))
+local Rivals = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Rivals"))
 local KartModel = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("KartModel"))
 
 local remotes = Instance.new("Folder")
@@ -59,35 +59,29 @@ local function buildKart(player: Player): Model
 	chassis.Parent = kart
 	kart.PrimaryPart = chassis
 
-	-- visual assembly from the player's loadout (docs/13 W5.5)
-	local loadout = table.clone(KartParts.DEFAULT_LOADOUT)
+	-- the look comes from the player's active rig card
+	local card: any = nil
 	pcall(function()
-		local json = player:GetAttribute("LoadoutJson") :: string?
-		if json then
-			for slot, id in HttpService:JSONDecode(json) do
-				loadout[slot] = id
-			end
-		end
+		local cards = HttpService:JSONDecode(player:GetAttribute("CardsJson") :: string)
+		card = cards[(player:GetAttribute("ActiveCard") :: number?) or 1]
 	end)
-	-- the kart's look, built from the garage loadout (docs/15 P15)
 	KartModel.Build(kart, chassis, {
-		chassis = loadout.chassis,
-		wheels = loadout.wheels,
-		front = loadout.front,
-		rear = loadout.rear,
+		loadout = card and card.loadout or {},
+		paint = Rivals.paintColor(card and card.paint),
 	}, true)
 
 	local seat = Instance.new("Seat")
 	seat.Size = Vector3.new(3, 1, 3)
 	seat.Color = Color3.fromRGB(50, 50, 50)
-	seat.CFrame = chassis.CFrame * CFrame.new(0, 1.5, 1)
+	seat.Transparency = 1
+	seat.CFrame = chassis.CFrame * CFrame.new(0, 2.1, 0.8)
 	seat.Parent = kart
 	local seatWeld = Instance.new("WeldConstraint")
 	seatWeld.Part0 = chassis
 	seatWeld.Part1 = seat
 	seatWeld.Parent = chassis
 
-	-- Lock the rider in: Space is the slingshot key, NOT "jump out of the kart"
+	-- Lock the rider in: Space is the launch key, NOT "jump out of the kart"
 	seat:GetPropertyChangedSignal("Occupant"):Connect(function()
 		local occupant = seat.Occupant
 		if occupant then
@@ -133,6 +127,33 @@ local function placeKart(player: Player, cf: CFrame, anchored: boolean)
 	chassis.Anchored = anchored
 end
 
+-- Seat:Sit() is silently ignored while the humanoid is still leaving another seat
+-- (every kart rebuild), which would launch an empty kart and drop the player into
+-- the void. So put the rider next to the seat and ask until it has actually worked.
+local function seatRider(player: Player, kart: Model, character: Model)
+	local humanoid = character:WaitForChild("Humanoid", 5)
+	local seat = kart:FindFirstChildOfClass("Seat")
+	if not (humanoid and humanoid:IsA("Humanoid") and seat) then
+		return
+	end
+	for _ = 1, 30 do
+		if kartsByPlayer[player] ~= kart or player.Character ~= character or humanoid.Health <= 0 then
+			return -- replaced or gone: someone else is handling it
+		end
+		if seat.Occupant == humanoid then
+			return
+		end
+		if humanoid.SeatPart and humanoid.SeatPart ~= seat then
+			humanoid.Sit = false
+		else
+			character:PivotTo(seat.CFrame * CFrame.new(0, 3, 0))
+			seat:Sit(humanoid)
+		end
+		task.wait(0.1)
+	end
+	warn(("[KartService] could not seat %s"):format(player.Name))
+end
+
 local function spawnKartFor(player: Player, character: Model)
 	local old = kartsByPlayer[player]
 	if old then
@@ -142,12 +163,10 @@ local function spawnKartFor(player: Player, character: Model)
 	local kart = buildKart(player)
 	kartsByPlayer[player] = kart
 	kart.Parent = workspace
-	placeKart(player, getSpawnCFrame(), true) -- anchored until slingshot launch
+	placeKart(player, getSpawnCFrame(), true) -- anchored until launch
 
-	local humanoid = character:WaitForChild("Humanoid") :: Humanoid
-	local seat = kart:FindFirstChildOfClass("Seat") :: Seat
 	task.wait(0.2) -- let physics settle before seating
-	seat:Sit(humanoid)
+	seatRider(player, kart, character)
 	-- NOTE: network ownership is granted at launch — SetNetworkOwner errors on anchored parts
 end
 
@@ -199,7 +218,7 @@ task.spawn(function()
 	end
 	bus.Event:Connect(function(player: Player)
 		local character = player.Character
-		if character then
+		if character and kartsByPlayer[player] then -- on foot in the lobby: nothing to rebuild
 			spawnKartFor(player, character)
 		end
 	end)
@@ -224,13 +243,10 @@ end)
 respawnRemote.OnServerEvent:Connect(function(player, nodeIdx)
 	local nodes = getNodes()
 	local idx = math.clamp(tonumber(nodeIdx) or 1, 1, #nodes)
-	placeKart(player, nodes[idx].WorldCFrame, idx == 1) -- node 1 = start pad, re-anchor for sling
+	placeKart(player, nodes[idx].WorldCFrame, idx == 1) -- node 1 = start pad, re-anchor for launch
 	local character = player.Character
-	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 	local kart = kartsByPlayer[player]
-	local seat = kart and kart:FindFirstChildOfClass("Seat")
-	if humanoid and seat and humanoid.SeatPart ~= seat then
-		task.wait(0.1)
-		seat:Sit(humanoid)
+	if character and kart then
+		seatRider(player, kart, character)
 	end
 end)

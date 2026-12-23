@@ -6,7 +6,7 @@
 --
 -- Admins get two server-set player attributes (clients can't forge attributes):
 --   IsAdmin         shows the 🛠 ADMIN panel (AdminPanel.client.lua)
---   AdminUnlockAll  every lock (episodes, CC challenges, characters) is bypassed.
+--   AdminUnlockAll  every lock (worlds, event rating gates, gadgets) is bypassed.
 -- Unlock-all is a *bypass*, not a change to the saved profile, so turning it off
 -- restores normal progression exactly.
 
