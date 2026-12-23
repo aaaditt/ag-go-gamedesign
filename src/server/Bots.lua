@@ -25,6 +25,7 @@ local RUBBERBAND_RANGE = 700 -- studs of gap at which the full factor applies
 local RUBBERBAND_MIN, RUBBERBAND_MAX = 0.85, 1.25
 local SLOPE_SPEED_BONUS = 1.4 -- downhill tangent multiplier cap
 local SEND_EVERY = 1 / 15
+local PAD_HALF = 25 -- the line ends mid finish pad; racers are home at its near edge
 
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
 local gridRemote = Instance.new("RemoteEvent") -- who is on the grid
@@ -49,11 +50,12 @@ type Grid = {
 	pace: number,
 	bots: { Bot },
 	moving: boolean,
+	home: { [any]: boolean }, -- bots and players that have crossed the line
 	lastAttack: number,
 	sinceSend: number,
 	sincePlaces: number,
 }
-type Progress = { dist: number, hint: number }
+type Progress = { dist: number, hint: number, place: number? } -- place: set at the finish
 
 local Bots = {}
 
@@ -63,7 +65,7 @@ local progress: { [Player]: Progress } = {}
 local function progressOf(player: Player): Progress
 	local p = progress[player]
 	if not p then
-		p = { dist = 0, hint = 1 }
+		p = { dist = 0, hint = 1, place = nil }
 		progress[player] = p
 	end
 	return p
@@ -86,6 +88,7 @@ end
 
 local function lineUp(grid: Grid)
 	grid.moving = false
+	table.clear(grid.home)
 	for i, bot in grid.bots do
 		bot.dist = -(i * 9) -- staggered behind the line
 		bot.finished = false
@@ -104,6 +107,7 @@ function Bots.setUp(heat: RaceState.Heat, config: Config)
 		pace = WORLD_PACE[Tracks.byId[heat.courseId].world] or 1,
 		bots = {},
 		moving = false,
+		home = {},
 		lastAttack = 0,
 		sinceSend = 0,
 		sincePlaces = 0,
@@ -286,6 +290,9 @@ local function moveBots(heat: RaceState.Heat, grid: Grid, lead: number, now: num
 		local slow = now < bot.slowUntil and 0.5 or 1
 		maybeAttack(heat, grid, bot, now)
 		bot.dist += bot.cruise * rubber * slope * slow * dt
+		if bot.dist >= grid.line.total - PAD_HALF then
+			grid.home[bot] = true
+		end
 		if bot.dist >= grid.line.total then
 			bot.finished = true
 			bot.dist = grid.line.total
@@ -293,21 +300,46 @@ local function moveBots(heat: RaceState.Heat, grid: Grid, lead: number, now: num
 	end
 end
 
+-- Everyone already home is ahead, wherever they stopped; the rest go by distance.
+local function placeOf(heat: RaceState.Heat, grid: Grid, player: Player): number
+	local mine = progressOf(player).dist
+	local ahead = 0
+	for racer in grid.home do
+		ahead += racer ~= player and 1 or 0
+	end
+	for _, bot in grid.bots do
+		ahead += not grid.home[bot] and bot.dist > mine and 1 or 0
+	end
+	for other in heat.members do
+		ahead += other ~= player and not grid.home[other] and progressOf(other).dist > math.max(mine, 5) and 1 or 0
+	end
+	return ahead + 1
+end
+
+-- The place that pays is fixed here, the moment the server accepts the finish. Whoever
+-- isn't home yet is behind, even if their last known distance says otherwise.
+RaceState.onFinish(function(player)
+	local heat = RaceState.currentHeat(player)
+	local grid = heat and grids[heat]
+	if not grid then
+		return
+	end
+	local place = 1
+	for racer in grid.home do
+		place += racer ~= player and 1 or 0
+	end
+	grid.home[player] = true
+	progressOf(player).place = place
+	player:SetAttribute("RacePosition", place)
+end)
+
 local function publishPlaces(heat: RaceState.Heat, grid: Grid)
 	local started = 0
 	for player in heat.members do
 		started += progressOf(player).dist > 5 and 1 or 0
 	end
 	for player in heat.members do
-		local mine = progressOf(player).dist
-		local ahead = 0
-		for _, bot in grid.bots do
-			ahead += bot.dist > mine and 1 or 0
-		end
-		for other in heat.members do
-			ahead += other ~= player and progressOf(other).dist > math.max(mine, 5) and 1 or 0
-		end
-		player:SetAttribute("RacePosition", ahead + 1)
+		player:SetAttribute("RacePosition", progressOf(player).place or placeOf(heat, grid, player))
 		player:SetAttribute("RacersTotal", #grid.bots + math.max(started, 1))
 	end
 end

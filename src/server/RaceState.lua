@@ -53,6 +53,7 @@ local groups: { [Heat]: boolean } = {}
 local nextHeatId = 1
 
 local launchListeners: { (Player) -> () } = {}
+local finishListeners: { (Player) -> () } = {}
 local clearListeners: { (Player) -> () } = {}
 local closeListeners: { (Heat) -> () } = {}
 local leaveListeners: { (Player) -> () } = {}
@@ -225,10 +226,17 @@ function RaceState.begin(player: Player): (boolean, string?)
 end
 
 -- finished: the run is over, but its checkpoints still count for a rescue respawn
+function RaceState.onFinish(fn: (Player) -> ())
+	table.insert(finishListeners, fn)
+end
+
 function RaceState.finish(player: Player)
 	local run = runs[player]
-	if run then
+	if run and run.racing then
 		run.racing = false
+		for _, fn in finishListeners do
+			fn(player)
+		end
 	end
 end
 

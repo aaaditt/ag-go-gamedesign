@@ -306,3 +306,6 @@ centre-line dashes, or reduce `BOT_COUNT`.
   Removes the course lock that a third security review showed could be held forever. Gate Run
   needs half the gates. Group races have crates and a spread-out grid. Tested in Studio with
   three real clients (`StudioTestService:ExecuteMultiplayerTestAsync`).
+- 2026-12-23 — **P20.1: finishing order.** The place that pays is fixed when the server
+  accepts the finish: everyone already home counts as ahead. Before, a finished rival's
+  distance stopped at the end of the course, so arriving later could still tie for 1st.
