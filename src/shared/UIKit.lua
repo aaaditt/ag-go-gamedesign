@@ -4,6 +4,7 @@
 -- Panels are authored in pixels for a 1280x720 screen and scaled to fit.
 
 local TweenService = game:GetService("TweenService")
+local Bus = require(script.Parent:WaitForChild("ClientBus"))
 
 local K = {}
 
@@ -103,7 +104,10 @@ function K.button(parent: Instance, text: string, size: UDim2, pos: UDim2, color
 		TextColor3 = K.CREAM,
 	}, parent) :: TextButton
 	K.corner(b, 8)
-	b.Activated:Connect(onClick)
+	b.Activated:Connect(function()
+		Bus.fire("uiClick")
+		onClick()
+	end)
 	return b
 end
 

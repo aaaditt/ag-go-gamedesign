@@ -46,20 +46,23 @@ RunService.Heartbeat:Connect(function()
 
 	-- cogs and crates: feedback is instant here, the server confirms
 	for _, prop in props:GetChildren() do
-		if not prop:IsA("BasePart") then
-			continue
-		end
 		local kind = prop.Name:match("^(%a+)_")
-		if kind ~= "Cog" and kind ~= "Crate" then
+		if not prop:IsA("PVInstance") or kind ~= "Cog" and kind ~= "Crate" then
 			continue
 		end
-		prop.CFrame = CFrame.new(prop.Position) * CFrame.Angles(0, os.clock() * 2.2, 0)
-		if prop.Transparency < 0.5 and (reported[prop] or 0) < os.clock() and (chassis.Position - prop.Position).Magnitude < 9.5 then
+		local at = prop:GetPivot().Position
+		prop:PivotTo(CFrame.new(at) * CFrame.Angles(0, os.clock() * 2.2, 0))
+		local face = (prop:IsA("Model") and prop.PrimaryPart or prop) :: BasePart
+		local pieces: { Instance } = prop:IsA("Model") and prop:GetChildren() or { prop }
+		if face.Transparency < 0.5 and (reported[prop] or 0) < os.clock() and (chassis.Position - at).Magnitude < 9.5 then
 			reported[prop] = os.clock() + 2
-			prop.LocalTransparencyModifier = 1
-			task.delay(2, function()
-				prop.LocalTransparencyModifier = 0
-			end)
+			local function veil(amount: number)
+				for _, piece in pieces do
+					(piece :: BasePart).LocalTransparencyModifier = amount
+				end
+			end
+			veil(1)
+			task.delay(2, veil, 0)
 			collectRemote:FireServer(prop.Name)
 			Bus.fire(kind == "Cog" and "cog" or "crate")
 		end

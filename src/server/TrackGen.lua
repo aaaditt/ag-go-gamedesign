@@ -225,7 +225,9 @@ function TrackGen.Build(def: TracksConfig.TrackDef, origin: Vector3): Folder
 		for _, side in { -1, 1 } do
 			-- barrier stripes alternate accent/white; inside loops they glow
 			local rail = makePart(
-				Vector3.new(1.5, RAIL_HEIGHT, STEP + 3),
+				-- the coloured pieces are a little fatter: where two overlap on a bend,
+				-- one clearly covers the other instead of both flickering through
+				Vector3.new(1.5, RAIL_HEIGHT, STEP + 3) + (dashToggle and Vector3.new(0.5, 0.4, 0) or Vector3.zero),
 				mid * CFrame.new(side * (ROAD_WIDTH / 2 + 0.75), RAIL_HEIGHT / 2 + ROAD_THICKNESS / 2, 0),
 				dashToggle and theme.railColor or WHITE,
 				"Rail"
@@ -272,6 +274,8 @@ function TrackGen.Build(def: TracksConfig.TrackDef, origin: Vector3): Folder
 			decorPart(Vector3.new(0.8, RAIL_HEIGHT + 5, 0.8), mid * CFrame.new(signX, (RAIL_HEIGHT + 5) / 2, 0), Color3.fromRGB(60, 60, 66), "SignPost", Enum.Material.Metal)
 			local board = decorPart(Vector3.new(9, 5, 0.6), mid * CFrame.new(signX, RAIL_HEIGHT + 6, 0), Color3.fromRGB(255, 205, 40), "TurnSign")
 			label(board, Enum.NormalId.Back, yawPerStep > 0 and "<<<" or ">>>", CHECKER_DARK)
+			-- only the bend you are in: the next one may turn the other way
+			;(board:FindFirstChildOfClass("SurfaceGui") :: SurfaceGui).MaxDistance = 170
 		end
 		if not spiralLike and stepCount % FLAG_EVERY == 0 then
 			local side = (stepCount // FLAG_EVERY) % 2 == 0 and 1 or -1

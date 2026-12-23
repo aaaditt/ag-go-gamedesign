@@ -24,6 +24,8 @@ return {
 	LaunchMaxSpeed = 68,
 	LaunchSweetZone = { 0.85, 1.0 },
 	LaunchPerfectBonus = 1.1,
+	LaunchOverSteam = 1.25, -- the bar runs on past the green to here
+	LaunchOverSteamPenalty = 0.75, -- and holding that long costs speed
 
 	-- Steering
 	SteerRateDeg = 95, -- deg/s baseline
@@ -35,6 +37,8 @@ return {
 	DriftGrip = 3.2,
 	DriftStageTimes = { 1.0, 2.2, 3.5 }, -- s held to reach stage 1/2/3
 	DriftBoostSpeeds = { 60, 66, 72 }, -- cap during release boost per stage
+	DriftBoostKick = { 5, 9, 14 }, -- studs/s added to whatever speed you carry
+	DriftBoostCeiling = 92,
 	DriftBoostDurations = { 1.0, 1.5, 2.2 }, -- s of boost per stage
 	DriftChargeSteerBonus = 1.6, -- charge rate multiplier at full steering input
 

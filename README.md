@@ -11,11 +11,12 @@ Everything in it is original: name, characters, courses, look. The game design i
 ## What's in it
 
 - **12 courses in 4 worlds**: Windmill Vale, Kiln Canyon, Lantern Glacier, Stormglass Reef.
-- **Rigs**: 30 parts over 6 slots (frame, engine, wheels, nose, wing, block). Any mix fits,
+- **Rigs**: 33 parts over 6 slots (frame, engine, wheels, nose, wing, block). Any mix fits,
   and every part trades one thing for another. Three rig cards to save different builds.
 - **10 gadgets**, unlocked with stars; crates on the course refill them.
 - **6 events per course**: Grand Race, Beat the Clock, Cog Rush, Gate Run, Duel, Showdown.
 - **12 rivals**, each with a paint you win by beating them.
+- **Three daily jobs**, best times, and a yard where everyone's rig is on show.
 
 ## Controls
 
@@ -26,7 +27,8 @@ Everything in it is original: name, characters, courses, look. The game design i
 | Engine / brake | W / S | R2 / L2 |
 | Skid (hold, release for a boost) | Left Shift | R1 |
 | Gadget | Q | X |
-| Restart | R | Y |
+| Back on the road (hold: restart) | R | Y |
+| Horn | H | L1 |
 
 Touch has on-screen buttons.
 

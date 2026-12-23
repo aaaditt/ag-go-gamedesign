@@ -10,6 +10,7 @@ local ServerStorage = game:GetService("ServerStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Course = require(Shared:WaitForChild("Course"))
 local Tracks = require(Shared:WaitForChild("Tracks"))
+local Bots = require(script.Parent:WaitForChild("Bots"))
 local RaceState = require(script.Parent:WaitForChild("RaceState"))
 
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
@@ -29,6 +30,7 @@ local QUEUE_WINDOW = 12 -- seconds after first joiner before the race starts
 local GRID = 8
 local queue: { Player } = {}
 local queueTimer: thread? = nil
+local startsAt = 0
 
 local function startGroupRace()
 	queueTimer = nil
@@ -44,7 +46,7 @@ local function startGroupRace()
 	end
 
 	local courseId = Course.idOf(racers[1])
-	RaceState.startGroup(racers, courseId)
+	local heat = RaceState.startGroup(racers, courseId)
 	for _, p in racers do
 		spawnKartBus:Fire(p)
 		lobbyUiRemote:FireClient(p, { action = "enteredPlay" })
@@ -54,6 +56,8 @@ local function startGroupRace()
 	for _, p in racers do
 		groupRaceRemote:FireClient(p, { action = "countdown", seconds = 3 })
 	end
+	task.wait(3)
+	Bots.go(heat)
 end
 
 joinQueueRemote.OnServerEvent:Connect(function(player)
@@ -61,20 +65,26 @@ joinQueueRemote.OnServerEvent:Connect(function(player)
 		return
 	end
 	table.insert(queue, player)
-	local course = Tracks.byId[Course.idOf(queue[1])].name
-	for _, p in queue do
-		lobbyUiRemote:FireClient(p, {
-			action = "toast",
-			text = ("Racing %s soon. Racers so far: %d"):format(course, #queue),
-		})
-	end
 	if #queue >= GRID then
 		if queueTimer then
 			task.cancel(queueTimer)
 		end
 		startGroupRace()
 	elseif not queueTimer then
+		startsAt = os.clock() + QUEUE_WINDOW
 		queueTimer = task.delay(QUEUE_WINDOW, startGroupRace)
+		task.spawn(function() -- everyone waiting sees the same clock
+			while queueTimer and #queue > 0 do
+				local course = Tracks.byId[Course.idOf(queue[1])].name
+				for _, p in queue do
+					lobbyUiRemote:FireClient(p, {
+						action = "toast",
+						text = ("%s starts in %d. Racers: %d"):format(course, math.max(math.ceil(startsAt - os.clock()), 0), #queue),
+					})
+				end
+				task.wait(1)
+			end
+		end)
 	end
 end)
 

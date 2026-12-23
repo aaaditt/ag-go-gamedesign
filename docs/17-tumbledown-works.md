@@ -46,8 +46,12 @@ between parts still matters at max level. Stats act on the real driving model
 - Use `Course.of(player)` / `player.CourseId`; there is no `workspace.Track` any more. A
   hand-edited `Track` saved in the place still replaces the generated one for its course.
 - **A Gate Run needs at least half the gates**, or it doesn't count.
+- **The yard is the shop window.** `Showroom` parks everyone's rig there and puts the last
+  Grand Race winner's on the turntable, so building a good-looking rig is worth it.
+- **Daily jobs never punish.** Missing a day loses nothing; `Jobs` picks the same three for all.
 - Bots warn 1.3 s before they hit a player, so there is time to raise a Glass Dome.
 
 ## Owner to do
 
-Music, engine and wind audio (`GameConfig.sounds`), badge and product ids, publishing.
+Listen to the audio (`GameConfig.sounds`, `loops`, `music`): it was picked by description
+and checked to load, but nobody has judged how it sounds. Badge and product ids, publishing.

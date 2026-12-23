@@ -69,6 +69,14 @@ local function sync()
 	draw()
 end
 
+-- "next event" on the results card: may be on another course
+Bus.on("pickEvent", function(def: Challenges.ChallengeDef)
+	chosen = def.id
+	if def.trackId == Course.idOf(player) then
+		sync()
+	end
+end)
+
 player:GetAttributeChangedSignal("CourseId"):Connect(function()
 	task.delay(0.3, sync)
 end)

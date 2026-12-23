@@ -3,7 +3,8 @@
 -- boosts, glide, boost pads — on hover suspension (docs/11). Owning client.
 --
 -- Controls: W/S throttle/brake · A/D steer · Shift hold = skid (release = boost)
---           Space = launch charge at start, GLIDE while airborne · R = reset
+--           Space = launch charge at start, GLIDE while airborne
+--           R = back on the road · hold R = restart
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -14,6 +15,9 @@ local Tuning = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Tu
 local Bus = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("ClientBus"))
 local K = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("UIKit"))
 local InputState = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("InputState"))
+local Prompts = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Prompts"))
+local RaceLine = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("RaceLine"))
+local SplineUtil = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("SplineUtil"))
 local Course = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Course"))
 
 local player = Players.LocalPlayer
@@ -53,6 +57,15 @@ local offTrackTime = 0 -- seconds resting on scenery instead of the track
 local lastNodeIdx = 1
 local raceOver = false -- crossed the line: roll to a stop
 
+-- where the road goes, to notice walls and wrong turns
+local road: SplineUtil.Spline? = nil
+local roadHint = 1
+local lastPos: Vector3? = nil
+local covered = 0 -- studs per second really travelled, smoothed
+local blockedFor, wrongWayFor = 0, 0
+local railOut: Vector3? = nil -- the way we may not move: into a rail we are touching
+local railSide = 0 -- 1 when that rail is on the right, -1 on the left
+
 -- HUD elements forward-declared here so findKart() (defined below, but lexically
 -- ABOVE the HUD construction block) captures these locals instead of nil globals.
 -- Lua binds upvalues by lexical position at definition time, not by runtime order.
@@ -61,6 +74,8 @@ local chargeFill: Frame
 local hint: TextLabel
 local dial: Frame
 local skid: Frame
+local wrongWay: TextLabel
+local recoverHint: TextLabel
 
 -- ============ find my kart ============
 local function syncHeadingFromChassis()
@@ -123,7 +138,7 @@ local function findKart()
 
 	chargeBack.Visible = true
 	chargeFill.Size = UDim2.new(0, 0, 1, 0)
-	hint.Text = "HOLD SPACE to build steam. Let go in the green!"
+	hint.Text = Prompts.get("launch")
 	hint.Visible = true
 	-- a fresh kart always means a fresh start line (also when it was rebuilt mid-race)
 	Bus.fire("reset")
@@ -140,6 +155,8 @@ workspace.ChildRemoved:Connect(function(child)
 		chassis, mover, aligner = nil, nil, nil
 		chargeBack.Visible, hint.Visible, dial.Visible, skid.Visible = false, false, false, false
 		launched, charging = false, false
+		wrongWay.Visible, recoverHint.Visible = false, false
+		InputState.skidding = false
 	end
 end)
 
@@ -152,7 +169,7 @@ chargeBack.AnchorPoint = Vector2.new(0.5, 1)
 chargeBack.Visible = false -- shown when a kart spawns (play mode)
 K.fit(chargeBack)
 K.new("UIStroke", { Color = K.BRASS, Thickness = 4 }, chargeBack)
-local sweetZone = K.frame(chargeBack, UDim2.fromScale(Tuning.LaunchSweetZone[2] - Tuning.LaunchSweetZone[1], 1), UDim2.fromScale(Tuning.LaunchSweetZone[1], 0), K.GOOD, 15)
+local sweetZone = K.frame(chargeBack, UDim2.fromScale((Tuning.LaunchSweetZone[2] - Tuning.LaunchSweetZone[1]) / Tuning.LaunchOverSteam, 1), UDim2.fromScale(Tuning.LaunchSweetZone[1] / Tuning.LaunchOverSteam, 0), K.GOOD, 15)
 sweetZone.BackgroundTransparency = 0.15
 chargeFill = K.frame(chargeBack, UDim2.fromScale(0, 1), UDim2.new(), K.CORAL, 15)
 chargeFill.BackgroundTransparency = 0.15
@@ -162,6 +179,9 @@ dial = K.frame(gui, UDim2.fromOffset(150, 84), UDim2.new(1, -20, 1, -20), K.INK,
 dial.AnchorPoint = Vector2.new(1, 1)
 dial.Visible = false
 K.fit(dial)
+Prompts.watch(function() -- on a phone the right corner belongs to the buttons
+	dial.Position = Prompts.onTouch() and UDim2.new(0.39, 0, 1, -12) or UDim2.new(1, -20, 1, -20)
+end)
 local speedLabel = K.text(dial, "0", 44, { Position = UDim2.fromOffset(0, 4), Size = UDim2.new(1, -52, 0, 52), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Right })
 K.text(dial, "mph", 18, { Position = UDim2.new(1, -46, 0, 22), Size = UDim2.fromOffset(40, 30), TextColor3 = K.SAND })
 local speedTrack = K.frame(dial, UDim2.new(1, -28, 0, 10), UDim2.new(0, 14, 1, -22), K.INK2, 5)
@@ -180,6 +200,17 @@ end
 
 hint = K.text(gui, "", 26, { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -108), Size = UDim2.fromOffset(700, 40), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center, TextStrokeTransparency = 0.35, Visible = false })
 K.fit(hint)
+
+wrongWay = K.text(gui, "WRONG WAY!", 54, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromScale(0.5, 0.3), Size = UDim2.fromOffset(600, 70), FontFace = K.DISPLAY, TextColor3 = K.BAD, TextXAlignment = Enum.TextXAlignment.Center, TextStrokeTransparency = 0.2, Visible = false })
+K.fit(wrongWay)
+recoverHint = K.text(gui, "", 16, { AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -184, 1, -20), Size = UDim2.fromOffset(330, 24), TextColor3 = K.CREAM, TextXAlignment = Enum.TextXAlignment.Right, TextStrokeTransparency = 0.5, Visible = false })
+K.fit(recoverHint)
+Prompts.watch(function()
+	recoverHint.Text = Prompts.get("recover")
+	if chargeBack.Visible then
+		hint.Text = Prompts.get("launch")
+	end
+end)
 
 local DRIFT_COLORS = {
 	Color3.fromRGB(246, 188, 72), -- stage 1: brass
@@ -223,6 +254,7 @@ end
 
 local function resetToStart()
 	respawnRemote:FireServer(1)
+	InputState.skidding = false
 	launched, charging, charge, speed = false, false, 0, 0
 	drifting, driftTime, driftStage = false, 0, 0
 	boostTimer, boostCap = 0, 0
@@ -231,7 +263,9 @@ local function resetToStart()
 	chargeFill.Size = UDim2.new(0, 0, 1, 0)
 	chargeBack.Visible = true
 	skid.Visible = false
-	hint.Text = "HOLD SPACE to build steam. Let go in the green!"
+	wrongWay.Visible, recoverHint.Visible = false, false
+	railOut, railSide = nil, 0
+	hint.Text = Prompts.get("launch")
 	hint.Visible = true
 	if mover then
 		mover.MaxForce = 0
@@ -263,7 +297,28 @@ local function fallRespawn()
 end
 
 Bus.on("forceReset", resetToStart)
+
+-- tapped: back on the road where you left it; held: restart the race
+local HOLD_TO_RESTART = 0.8
+local recoverPress: {}? = nil
+local function recoverDown()
+	local mine = {}
+	recoverPress = mine
+	task.delay(HOLD_TO_RESTART, function()
+		if recoverPress == mine and chassis then
+			recoverPress = nil
+			resetToStart()
+		end
+	end)
+end
+local function recoverUp()
+	if recoverPress and chassis and launched and not raceOver then
+		fallRespawn()
+	end
+	recoverPress = nil
+end
 Bus.on("finished", function()
+	recoverHint.Visible, wrongWay.Visible = false, false
 	raceOver = true
 	boostTimer, boostCap = 0, 0
 end)
@@ -358,9 +413,11 @@ end
 
 local function releaseDrift()
 	if driftStage > 0 then
-		boostCap = Tuning.DriftBoostSpeeds[driftStage]
-		boostTimer = Tuning.DriftBoostDurations[driftStage]
-		speed = math.max(speed, boostCap * 0.92) -- surge
+		-- always a kick on top of the speed you carry, up to the stage's ceiling
+		local kicked = math.min(speed + Tuning.DriftBoostKick[driftStage], Tuning.DriftBoostCeiling)
+		boostCap = math.max(Tuning.DriftBoostSpeeds[driftStage], kicked, boostTimer > 0 and boostCap or 0)
+		boostTimer = math.max(boostTimer, Tuning.DriftBoostDurations[driftStage])
+		speed = math.max(speed, boostCap * 0.92, kicked) -- surge
 		hint.Text = ("SKID BOOST ×%d"):format(driftStage)
 		hint.Visible = true
 		Bus.fire("skidBoost", driftStage)
@@ -390,6 +447,9 @@ local function doLaunch()
 	if power >= Tuning.LaunchSweetZone[1] and power <= Tuning.LaunchSweetZone[2] then
 		mult = Tuning.LaunchPerfectBonus
 		hint.Text = "PERFECT LAUNCH!"
+	elseif power > Tuning.LaunchSweetZone[2] then
+		power, mult = 1, Tuning.LaunchOverSteamPenalty -- boiled over
+		hint.Text = "Too much steam!"
 	else
 		hint.Text = ""
 	end
@@ -405,6 +465,9 @@ local function doLaunch()
 	if aligner then
 		aligner.MaxTorque = math.huge
 	end
+	road, roadHint = RaceLine.fromTrack(Course.of(player)), 1
+	lastPos, covered, blockedFor, wrongWayFor = nil, speed, 0, 0
+	recoverHint.Visible = true
 	Bus.fire("launch")
 end
 
@@ -440,6 +503,7 @@ local function readInputs(): (boolean, boolean, boolean, boolean)
 	end
 	local pad = padState
 	steerInput = math.clamp(kbSteer + InputState.steer + pad.steer, -1, 1)
+	InputState.shownSteer = steerInput
 	local throttle: boolean = UserInputService:IsKeyDown(Enum.KeyCode.W)
 		or UserInputService:IsKeyDown(Enum.KeyCode.Up)
 		or InputState.throttle
@@ -477,10 +541,17 @@ UserInputService.InputBegan:Connect(function(input, processed)
 	if processed then
 		return
 	end
-	if chassis and (input.KeyCode == Enum.KeyCode.R or input.KeyCode == Enum.KeyCode.ButtonY) then
-		resetToStart()
+	if input.KeyCode == Enum.KeyCode.R or input.KeyCode == Enum.KeyCode.ButtonY then
+		recoverDown()
 	end
 end)
+UserInputService.InputEnded:Connect(function(input)
+	if input.KeyCode == Enum.KeyCode.R or input.KeyCode == Enum.KeyCode.ButtonY then
+		recoverUp()
+	end
+end)
+Bus.on("recoverDown", recoverDown)
+Bus.on("recoverUp", recoverUp)
 
 -- ============ ground sampling (hover, docs/11) ============
 local rayParams = RaycastParams.new()
@@ -568,6 +639,77 @@ local function updateLastNode()
 	end
 end
 
+-- ============ walls and wrong turns ============
+local function turnToward(fwd: Vector3, goal: Vector3, normal: Vector3, most: number): Vector3
+	local flat = goal - normal * goal:Dot(normal)
+	if flat.Magnitude < 0.05 then
+		return fwd
+	end
+	local angle = math.atan2(fwd:Cross(flat):Dot(normal), fwd:Dot(flat))
+	return CFrame.fromAxisAngle(normal, math.clamp(angle, -most, most)):VectorToWorldSpace(fwd)
+end
+
+-- `speed` is what we ask for; a wall can refuse. Compare it with the ground really
+-- covered: a blocked rig loses that speed and swings round to follow the road. One that
+-- points back up the hill is told so, and turned round if it keeps going.
+local RAIL_REACH = 24.5 -- studs from the centre line where the rig's side meets a rail
+local function checkRoad(fwd: Vector3, normal: Vector3, dt: number): Vector3
+	railOut, railSide = nil, 0
+	local l = road
+	if not (l and chassis) or raceOver then
+		wrongWay.Visible = false
+		return fwd
+	end
+	local pos = chassis.Position
+	if lastPos and dt > 0 then
+		local step = (pos - lastPos).Magnitude / dt
+		if step > 300 then -- put back on the road, not driven
+			covered, blockedFor = speed, 0
+		else
+			covered += (step - covered) * (1 - math.exp(-10 * dt))
+		end
+	end
+	lastPos = pos
+
+	local d, h = l:NearestDist(pos, roadHint)
+	roadHint = h
+	local ahead = l:TangentAt(math.min(d, l.total - 5))
+	local right = ahead:Cross(l:UpAt(d))
+	if (pos - l:PosAt(d)).Magnitude > 60 then
+		wrongWay.Visible = false
+		return fwd -- somewhere the line can't speak for
+	end
+
+	-- Slide along a rail, never up it: once a corner is over the rail, the hover takes its
+	-- top for ground and lifts the rig right over the side.
+	local off = (pos - l:PosAt(d)):Dot(right)
+	local outward = off > 0 and right or -right
+	-- the nearer the rail, the less the nose may point at it
+	local room = math.clamp((RAIL_REACH - 1 - math.abs(off)) / 9, 0, 1)
+	local over = math.asin(math.clamp(fwd:Dot(outward), -1, 1)) - math.rad(3 + 72 * room)
+	if room < 1 and over > 0 then
+		fwd = turnToward(fwd, ahead, normal, math.min(over, math.rad(420) * dt))
+	end
+	if room == 0 then
+		railOut, railSide = outward, off > 0 and 1 or -1
+	end
+
+	blockedFor = speed > 16 and covered < speed * 0.6 and blockedFor + dt or 0
+	if blockedFor > 0.12 then
+		speed = math.max(covered, 16, speed - 120 * dt)
+		fwd = turnToward(fwd, ahead, normal, math.rad(200) * dt)
+	elseif math.abs(off) > RAIL_REACH - 1.5 and speed > 36 then
+		speed = math.max(36, speed - 26 * dt) -- scraping along a rail costs speed
+	end
+
+	wrongWayFor = fwd:Dot(ahead) < -0.25 and wrongWayFor + dt or 0
+	wrongWay.Visible = wrongWayFor > 0.5
+	if wrongWayFor > 1.1 then
+		fwd = turnToward(fwd, ahead, normal, math.rad(170) * dt)
+	end
+	return fwd
+end
+
 -- ============ main loop ============
 RunService.Heartbeat:Connect(function(dt)
 	if not chassis or not mover or not aligner then
@@ -580,8 +722,8 @@ RunService.Heartbeat:Connect(function(dt)
 	end
 
 	if charging then
-		charge = math.min(1, charge + dt / Tuning.LaunchChargeTime)
-		chargeFill.Size = UDim2.new(charge, 0, 1, 0)
+		charge = math.min(Tuning.LaunchOverSteam, charge + dt / Tuning.LaunchChargeTime)
+		chargeFill.Size = UDim2.fromScale(charge / Tuning.LaunchOverSteam, 1)
 		return
 	end
 	if not launched then
@@ -613,6 +755,7 @@ RunService.Heartbeat:Connect(function(dt)
 		if lastOnKicker then
 			speed = math.max(speed, Tuning.JumpLaunchSpeed)
 			airVy = surfFwd.Y * speed + Tuning.JumpLift
+			Bus.fire("airborne")
 		else
 			airVy = surfFwd.Y * speed
 		end
@@ -648,7 +791,9 @@ RunService.Heartbeat:Connect(function(dt)
 	if grounded and drifting then
 		steerRate *= Tuning.DriftSteerMult
 		-- charge faster when steering harder (MK rule)
-		local chargeRate = 1 + (Tuning.DriftChargeSteerBonus - 1) * math.abs(steerInput)
+		-- and not at all when driving straight: a skid needs a corner
+		local turning = math.abs(steerInput)
+		local chargeRate = turning > 0.25 and 1 + (Tuning.DriftChargeSteerBonus - 1) * turning or 0
 		driftTime += dt * chargeRate * ((player:GetAttribute("StatDrift") :: number?) or 1)
 		local stage = currentDriftStage()
 		if stage ~= driftStage then
@@ -690,9 +835,10 @@ RunService.Heartbeat:Connect(function(dt)
 			fwdOnSlope = look - normal * look:Dot(normal)
 		end
 		fwdOnSlope = fwdOnSlope.Unit
-		if steerInput ~= 0 then
+		if steerInput * railSide <= 0 and steerInput ~= 0 then -- steering into a rail does nothing
 			fwdOnSlope = CFrame.fromAxisAngle(normal, -steerInput * steerRate * dt):VectorToWorldSpace(fwdOnSlope)
 		end
+		fwdOnSlope = checkRoad(fwdOnSlope, normal, dt)
 		surfFwd = fwdOnSlope
 		-- keep world heading synced so leaving the ground feels continuous
 		local flatFwd = Vector3.new(fwdOnSlope.X, 0, fwdOnSlope.Z)
@@ -740,8 +886,8 @@ RunService.Heartbeat:Connect(function(dt)
 		if speed > cap then
 			speed = cap
 		end
-		local softCap = boostTimer > 0 and boostCap
-			or (slopeAccel > 0.5 and downhillMax or engineTop)
+		-- a boost may only ever raise the limit: a small one mid-descent must not brake
+		local softCap = math.max(boostTimer > 0 and boostCap or 0, slopeAccel > 0.5 and downhillMax or engineTop)
 		if speed > softCap then
 			speed = math.max(softCap, speed - Tuning.ExcessDecay * dt)
 		end
@@ -753,6 +899,9 @@ RunService.Heartbeat:Connect(function(dt)
 			grip *= 0.5
 		end
 		velDir = velDir:Lerp(fwdOnSlope, math.clamp(grip * dt, 0, 1))
+		if railOut then
+			velDir -= railOut * math.max(velDir:Dot(railOut), 0)
+		end
 		if velDir.Magnitude > 0.001 then
 			velDir = velDir.Unit
 		end
@@ -795,8 +944,9 @@ RunService.Heartbeat:Connect(function(dt)
 	speedLabel.Text = ("%d"):format(speed)
 	speedFill.Size = UDim2.fromScale(math.clamp(speed / 100, 0, 1), 1)
 	speedFill.BackgroundColor3 = boostTimer > 0 and K.CORAL or K.TEAL
-	dial.Visible = true
+	dial.Visible = not raceOver
 
+	InputState.skidding = grounded and drifting and speed > 12
 	-- juice emitters track state
 	local att = chassis:FindFirstChild("RootAttachment")
 	if att then

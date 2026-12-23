@@ -11,6 +11,7 @@ local ServerStorage = game:GetService("ServerStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local SplineUtil = require(Shared:WaitForChild("SplineUtil"))
 local Tracks = require(Shared:WaitForChild("Tracks"))
+local Grid = require(Shared:WaitForChild("Grid"))
 local Rivals = require(Shared:WaitForChild("Rivals"))
 local Courses = require(script.Parent:WaitForChild("Courses"))
 local RaceState = require(script.Parent:WaitForChild("RaceState"))
@@ -45,12 +46,13 @@ type Bot = {
 	slowUntil: number,
 	attackAt: number,
 }
-type Grid = {
+type BotGrid = {
 	line: SplineUtil.Spline,
+	first: number, -- grid places taken by players
 	pace: number,
 	bots: { Bot },
 	moving: boolean,
-	home: { [any]: boolean }, -- bots and players that have crossed the line
+	home: { [any]: number }, -- when each bot or player crossed the line
 	lastAttack: number,
 	sinceSend: number,
 	sincePlaces: number,
@@ -59,7 +61,7 @@ type Progress = { dist: number, hint: number, place: number? } -- place: set at 
 
 local Bots = {}
 
-local grids: { [RaceState.Heat]: Grid } = {}
+local grids: { [RaceState.Heat]: BotGrid } = {}
 local progress: { [Player]: Progress } = {}
 
 local function progressOf(player: Player): Progress
@@ -71,7 +73,7 @@ local function progressOf(player: Player): Progress
 	return p
 end
 
-local function sendState(heat: RaceState.Heat, grid: Grid)
+local function sendState(heat: RaceState.Heat, grid: BotGrid)
 	if #grid.bots == 0 then
 		return
 	end
@@ -86,11 +88,11 @@ local function sendState(heat: RaceState.Heat, grid: Grid)
 	end
 end
 
-local function lineUp(grid: Grid)
+local function lineUp(grid: BotGrid)
 	grid.moving = false
 	table.clear(grid.home)
 	for i, bot in grid.bots do
-		bot.dist = -(i * 9) -- staggered behind the line
+		bot.dist = -Grid.slot(grid.first + i).Z
 		bot.finished = false
 		bot.frozenUntil, bot.slowUntil = 0, 0
 		bot.attackAt = os.clock() + 9 + i * 3
@@ -102,8 +104,13 @@ function Bots.setUp(heat: RaceState.Heat, config: Config)
 	if not line then
 		return
 	end
-	local grid: Grid = {
+	local first = 0
+	for _, place in heat.members do
+		first = math.max(first, place)
+	end
+	local grid: BotGrid = {
 		line = line,
+		first = first,
 		pace = WORLD_PACE[Tracks.byId[heat.courseId].world] or 1,
 		bots = {},
 		moving = false,
@@ -130,7 +137,15 @@ function Bots.setUp(heat: RaceState.Heat, config: Config)
 	lineUp(grid)
 	grids[heat] = grid
 	for player in heat.members do
-		gridRemote:FireClient(player, heat.id, heat.courseId, looks)
+		gridRemote:FireClient(player, heat.id, heat.courseId, looks, first)
+	end
+end
+
+-- a group race starts on its countdown, whether or not anybody has launched yet
+function Bots.go(heat: RaceState.Heat)
+	local grid = grids[heat]
+	if grid then
+		grid.moving = true
 	end
 end
 
@@ -181,7 +196,7 @@ local WARNING = 1.3 -- seconds of notice: long enough to raise a Glass Dome
 local ATTACK_REACH = 260
 
 -- a bot close behind (or beside) a player takes a shot, with warning
-local function maybeAttack(heat: RaceState.Heat, grid: Grid, bot: Bot, now: number)
+local function maybeAttack(heat: RaceState.Heat, grid: BotGrid, bot: Bot, now: number)
 	if now < bot.attackAt or now - grid.lastAttack < 7 then
 		return
 	end
@@ -243,8 +258,10 @@ task.spawn(function()
 			return a.gap < b.gap
 		end)
 
+		local hits: { string } = {}
 		for i = 1, math.min(effect.targets or #candidates, #candidates) do
 			local hitPlayer, bot = candidates[i].player, candidates[i].bot
+			table.insert(hits, hitPlayer and hitPlayer.DisplayName or bot and bot.name or "")
 			if hitPlayer then
 				hitRacer(hitPlayer, (effect.stallTime or 0) + (effect.slowTime or 0) * 0.5, fromPlayer.DisplayName)
 			elseif bot then
@@ -258,6 +275,10 @@ task.spawn(function()
 					bot.frozenUntil = os.clock() + effect.stallTime
 				end
 			end
+		end
+		local fx = remotes:FindFirstChild("GadgetFx") :: RemoteEvent?
+		if fx then
+			fx:FireClient(fromPlayer, { action = "hits", names = hits })
 		end
 	end)
 end)
@@ -279,7 +300,7 @@ local function follow(player: Player, line: SplineUtil.Spline)
 	end
 end
 
-local function moveBots(heat: RaceState.Heat, grid: Grid, lead: number, now: number, dt: number)
+local function moveBots(heat: RaceState.Heat, grid: BotGrid, lead: number, now: number, dt: number)
 	for _, bot in grid.bots do
 		if bot.finished or now < bot.frozenUntil then
 			continue
@@ -292,7 +313,7 @@ local function moveBots(heat: RaceState.Heat, grid: Grid, lead: number, now: num
 		maybeAttack(heat, grid, bot, now)
 		bot.dist += bot.cruise * rubber * slope * slow * dt
 		if bot.dist >= grid.line.total - PAD_HALF then
-			grid.home[bot] = true
+			grid.home[bot] = grid.home[bot] or now
 		end
 		if bot.dist >= grid.line.total then
 			bot.finished = true
@@ -306,7 +327,7 @@ end
 -- may see an honest finisher a little behind), and another player has to have really driven
 -- there, not just say so.
 local FINISH_SLACK = 10
-local function placeOf(heat: RaceState.Heat, grid: Grid, player: Player, final: boolean): number
+local function placeOf(heat: RaceState.Heat, grid: BotGrid, player: Player, final: boolean): number
 	local mine = progressOf(player).dist + (final and FINISH_SLACK or 0)
 	local ahead = 0
 	for racer in grid.home do
@@ -333,12 +354,42 @@ RaceState.onFinish(function(player)
 	end
 	follow(player, grid.line)
 	local place = placeOf(heat, grid, player, true)
-	grid.home[player] = true
+	grid.home[player] = os.clock()
 	progressOf(player).place = place
 	player:SetAttribute("RacePosition", place)
 end)
 
-local function publishPlaces(heat: RaceState.Heat, grid: Grid)
+-- everyone's names in order, with the player at the place they were paid for
+function Bots.standings(player: Player): { string }
+	local heat = RaceState.currentHeat(player)
+	local grid = heat and grids[heat]
+	if not (heat and grid) then
+		return {}
+	end
+	local rows: { { name: string, home: number, dist: number } } = {}
+	for _, bot in grid.bots do
+		table.insert(rows, { name = bot.name, home = grid.home[bot] or math.huge, dist = bot.dist })
+	end
+	for other in heat.members do
+		if other ~= player then
+			table.insert(rows, { name = other.DisplayName, home = grid.home[other] or math.huge, dist = progressOf(other).dist })
+		end
+	end
+	table.sort(rows, function(a, b)
+		if a.home ~= b.home then
+			return a.home < b.home
+		end
+		return a.dist > b.dist
+	end)
+	local names = {}
+	for _, row in rows do
+		table.insert(names, row.name)
+	end
+	table.insert(names, math.clamp(progressOf(player).place or 1, 1, #names + 1), player.DisplayName)
+	return names
+end
+
+local function publishPlaces(heat: RaceState.Heat, grid: BotGrid)
 	local started = 0
 	for player in heat.members do
 		started += progressOf(player).dist > 5 and 1 or 0

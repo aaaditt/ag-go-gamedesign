@@ -12,6 +12,8 @@ local RunService = game:GetService("RunService")
 
 local KartParts = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("KartParts"))
 local Challenges = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Challenges"))
+local Jobs = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Jobs"))
+local Bots = require(script.Parent:WaitForChild("Bots"))
 local RaceState = require(script.Parent:WaitForChild("RaceState"))
 local Gadgets = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Gadgets"))
 local Tracks = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Tracks"))
@@ -90,6 +92,7 @@ type Profile = {
 	stars: { [string]: number },
 	bestTimes: { [string]: number },
 	settings: { [string]: any },
+	jobs: { day: number, have: { [string]: number }, courses: { [string]: boolean } },
 }
 
 local function defaultCards()
@@ -118,6 +121,7 @@ local function defaultProfile(): Profile
 		stars = {},
 		bestTimes = {},
 		settings = { music = 0.6, sfx = 0.8, shake = true, tutorialDone = false },
+		jobs = { day = 0, have = {}, courses = {} },
 	}
 end
 
@@ -171,6 +175,41 @@ local function publish(player: Player)
 	player:SetAttribute("SettingsJson", HttpService:JSONEncode(p.settings))
 end
 
+-- ============ daily jobs ============
+local function publishJobs(player: Player, p: Profile)
+	local today = Jobs.today()
+	if p.jobs.day ~= today then
+		p.jobs = { day = today, have = {}, courses = {} }
+	end
+	local rows = {}
+	for _, job in Jobs.forDay(today) do
+		table.insert(rows, { text = job.text, goal = job.goal, coins = job.coins, have = math.min(p.jobs.have[job.id] or 0, job.goal) })
+	end
+	player:SetAttribute("JobsJson", HttpService:JSONEncode(rows))
+end
+
+-- counts towards today's jobs; returns what was finished, already paid
+local function workOn(player: Player, p: Profile, done: { [string]: number }): { string }
+	publishJobs(player, p) -- rolls over at midnight
+	local finished, left = {}, 0
+	for _, job in Jobs.forDay(p.jobs.day) do
+		local before = p.jobs.have[job.id] or 0
+		local after = math.min(before + (done[job.kind] or 0), job.goal)
+		p.jobs.have[job.id] = after
+		if after >= job.goal and before < job.goal then
+			p.coins += job.coins
+			table.insert(finished, ("Job done: %s, +%d coins."):format(job.text, job.coins))
+		end
+		left += after < job.goal and 1 or 0
+	end
+	if #finished > 0 and left == 0 then
+		p.coins += Jobs.ALL_DONE
+		table.insert(finished, ("All three jobs done: +%d more!"):format(Jobs.ALL_DONE))
+	end
+	publishJobs(player, p)
+	return finished
+end
+
 -- ============ load/save ============
 -- A failed READ must never be followed by a save, or a brief outage would wipe
 -- the player's progress with defaults.
@@ -207,6 +246,7 @@ local function load(player: Player)
 	end
 	profiles[player] = profile
 	publish(player)
+	publishJobs(player, profile)
 
 	-- daily login streak (docs/13 W5.8 lean): new UTC day = streak + coins
 	local today = math.floor(os.time() / 86400)
@@ -471,6 +511,9 @@ reportFinishRemote.OnServerEvent:Connect(function(player, success)
 			coins += 300 -- first clear
 			milestoneBus:Fire(player, "clear")
 		end
+		if def.mode == "GrandRace" and place == 1 then
+			milestoneBus:Fire(player, "win")
+		end
 
 		if def.mode == "Showdown" and def.rivalId then
 			local wins = p.rivalWins[def.rivalId] or 0
@@ -506,7 +549,25 @@ reportFinishRemote.OnServerEvent:Connect(function(player, success)
 	if player:GetAttribute("VIPDoubleCoins") then
 		coins = math.floor(coins * Config.vipCoinMultiplier)
 	end
+	if player:GetAttribute("FriendHere") then
+		coins = math.floor(coins * Config.friendCoinMultiplier)
+	end
 	p.coins += coins
+	local races = def.mode == "GrandRace" or def.mode == "Duel" or def.mode == "Showdown"
+	local newCourse = success and not p.jobs.courses[def.trackId]
+	local jobNews = workOn(player, p, {
+		finish = success and 1 or 0,
+		podium = success and races and (place or 9) <= 3 and 1 or 0,
+		win = success and def.mode == "GrandRace" and place == 1 and 1 or 0,
+		clock = success and def.mode == "BeatClock" and 1 or 0,
+		cogs = def.mode == "CogRush" and cogs or 0,
+		gates = run.gatesPassed,
+		stars = stars,
+		courses = newCourse and 1 or 0,
+	})
+	if newCourse then
+		p.jobs.courses[def.trackId] = true
+	end
 	publish(player)
 	local starsNow = totalStars(p)
 	local newGadget: string? = nil
@@ -521,7 +582,7 @@ reportFinishRemote.OnServerEvent:Connect(function(player, success)
 			newWorld = i
 		end
 	end
-	rewardFxRemote:FireClient(player, { finish = true, success = success, time = timeTaken, missed = missed, coins = coins, stars = stars, gadget = newGadget, world = newWorld, paint = wonPaint })
+	rewardFxRemote:FireClient(player, { finish = true, success = success, time = timeTaken, missed = missed, coins = coins, stars = stars, gadget = newGadget, world = newWorld, paint = wonPaint, jobs = jobNews, order = races and Bots.standings(player) or nil, friend = player:GetAttribute("FriendHere") == true, best = p.bestTimes[def.id], id = def.id })
 
 	-- per-challenge best-time leaderboard (validated runs only, docs/13 W7.4);
 	-- runs where an admin skipped ahead never post a time (docs/15 P16)
@@ -539,12 +600,37 @@ reportFinishRemote.OnServerEvent:Connect(function(player, success)
 	end
 end)
 
--- top-10 query for the results screen
+-- a gadget counts towards the jobs when the server spends its charge
+local gadgetJobBus = Instance.new("BindableEvent")
+gadgetJobBus.Name = "GadgetJobBus"
+gadgetJobBus.Parent = ServerStorage
+gadgetJobBus.Event:Connect(function(player: Player)
+	local p = profiles[player]
+	if not p then
+		return
+	end
+	local news = workOn(player, p, { gadget = 1 })
+	if #news > 0 then
+		publish(player)
+		local ui = remotes:FindFirstChild("LobbyUi") :: RemoteEvent?
+		if ui then
+			ui:FireClient(player, { action = "toast", text = table.concat(news, " ") })
+		end
+	end
+end)
+
+-- top ten for the results screen, asked for again at most once a minute per event
+local boardCache: { [string]: { at: number, rows: { any } } } = {}
 leaderboardFn.OnServerInvoke = function(_, challengeId)
 	if typeof(challengeId) ~= "string" or not Challenges.byId[challengeId] then
 		return {}
 	end
+	local kept = boardCache[challengeId]
+	if kept and os.clock() - kept.at < 60 then
+		return kept.rows
+	end
 	local out = {}
+	boardCache[challengeId] = { at = os.clock(), rows = out } -- fills in below
 	pcall(function()
 		local board = DataStoreService:GetOrderedDataStore("TT1_" .. challengeId)
 		local page = board:GetSortedAsync(true, 10):GetCurrentPage()

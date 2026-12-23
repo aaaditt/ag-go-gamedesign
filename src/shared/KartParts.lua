@@ -48,6 +48,9 @@ local list: { Part } = {
 	{ id = "canoe", slot = "frame", name = "Split Canoe", blurb = "Long, light and floaty.", cost = 750, rating = 27, color = rgb(150, 92, 52), mods = { air = 0.2, topSpeed = 0.05, tough = -0.1 } },
 	{ id = "needle", slot = "frame", name = "Needle Shell", blurb = "Slips through the wind. Hates corners.", cost = 1400, rating = 34, color = rgb(214, 64, 58), mods = { topSpeed = 0.15, handling = -0.07, tough = -0.08 } },
 	{ id = "beetle", slot = "frame", name = "Beetle Pod", blurb = "Round, low and very willing to turn.", cost = 1600, rating = 35, color = rgb(58, 150, 120), mods = { handling = 0.14, drift = 0.1, topSpeed = -0.04 } },
+	{ id = "teacup", slot = "frame", name = "Runaway Teacup", blurb = "Spins like the fairground it came from.", cost = 1100, rating = 31, color = rgb(250, 240, 222), mods = { drift = 0.2, handling = 0.05, topSpeed = -0.05 } },
+	{ id = "bed", slot = "frame", name = "Four-Poster", blurb = "The canopy catches the wind. You catch some sleep.", cost = 1900, rating = 37, color = rgb(120, 74, 48), mods = { air = 0.18, tough = 0.12, handling = -0.05 } },
+	{ id = "piano", slot = "frame", name = "Grand Piano", blurb = "Heavy, loud and going downhill in C major.", cost = 2200, rating = 39, color = rgb(92, 58, 40), mods = { topSpeed = 0.14, tough = 0.16, accel = -0.1 } },
 	-- ENGINE: pull vs top end
 	{ id = "windup", slot = "engine", name = "Wind-Up Spring", blurb = "Give the key a few turns.", cost = 0, rating = 16, color = rgb(186, 160, 96), mods = {} },
 	{ id = "kettle", slot = "engine", name = "Kettle Boiler", blurb = "Whistles when it's happy. Great pull.", cost = 450, rating = 24, color = rgb(196, 108, 62), mods = { accel = 0.18, topSpeed = -0.03 } },

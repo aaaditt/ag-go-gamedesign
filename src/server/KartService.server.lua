@@ -11,6 +11,7 @@ local ServerStorage = game:GetService("ServerStorage")
 local Tuning = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Tuning"))
 local Rivals = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Rivals"))
 local KartModel = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("KartModel"))
+local Grid = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Grid"))
 local Course = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Course"))
 local Courses = require(script.Parent:WaitForChild("Courses"))
 local RaceState = require(script.Parent:WaitForChild("RaceState"))
@@ -44,15 +45,14 @@ local function makeRacer(model: Instance)
 	model.DescendantAdded:Connect(set)
 end
 
--- the start line; a group race lines up in rows of four
+-- the start line; a group race fills the grid
 local function getSpawnCFrame(player: Player): CFrame
 	local heat = RaceState.heatOf(player)
 	local at = Courses.spawnCFrame(heat.courseId)
 	if not heat.isGroup then
 		return at
 	end
-	local place = (heat.members[player] or 1) - 1
-	return at * CFrame.new((place % 4 - 1.5) * 11, 0, place // 4 * 12)
+	return at * CFrame.new(Grid.slot(heat.members[player] or 1))
 end
 
 local kartsByPlayer: { [Player]: Model } = {}
@@ -85,7 +85,7 @@ local function buildKart(player: Player): Model
 	seat.Size = Vector3.new(3, 1, 3)
 	seat.Color = Color3.fromRGB(50, 50, 50)
 	seat.Transparency = 1
-	seat.CFrame = chassis.CFrame * CFrame.new(0, 2.1, 0.8)
+	seat.CFrame = chassis.CFrame * CFrame.new(KartModel.seat(card and card.loadout or {}))
 	seat.Parent = kart
 	local seatWeld = Instance.new("WeldConstraint")
 	seatWeld.Part0 = chassis

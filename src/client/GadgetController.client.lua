@@ -9,6 +9,7 @@ local UserInputService = game:GetService("UserInputService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Gadgets = require(Shared:WaitForChild("Gadgets"))
 local Bus = require(Shared:WaitForChild("ClientBus"))
+local Prompts = require(Shared:WaitForChild("Prompts"))
 local K = require(Shared:WaitForChild("UIKit"))
 
 local player = Players.LocalPlayer
@@ -40,6 +41,10 @@ local glyph = K.text(btn, "", 30, { Size = UDim2.new(1, 0, 0, 44), Position = UD
 local pips = K.text(btn, "", 18, { Size = UDim2.new(1, 0, 0, 22), Position = UDim2.fromOffset(0, 62), TextXAlignment = Enum.TextXAlignment.Center })
 local keyHint = K.text(btn, "Q", 16, { Size = UDim2.fromOffset(28, 28), Position = UDim2.new(1, -28, 0, 0), BackgroundTransparency = 0, BackgroundColor3 = K.INK, TextXAlignment = Enum.TextXAlignment.Center, FontFace = K.DISPLAY })
 K.corner(keyHint, 14)
+Prompts.watch(function()
+	keyHint.Visible = not Prompts.onTouch()
+	keyHint.Text = UserInputService.PreferredInput == Enum.PreferredInput.Gamepad and "X" or "Q"
+end)
 
 local function refreshButton()
 	local g = equipped()
@@ -145,7 +150,7 @@ for _, e in { "reset", "finished" } do
 end
 
 -- ============ effects ============
-local warn = K.text(gui, "", 34, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromScale(0.5, 0.2), Size = UDim2.fromOffset(620, 60), BackgroundTransparency = 0.1, BackgroundColor3 = K.CORAL, FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center, Visible = false })
+local warn = K.text(gui, "", 34, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromScale(0.5, 0.23), Size = UDim2.fromOffset(620, 60), BackgroundTransparency = 0.1, BackgroundColor3 = K.CORAL, FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center, Visible = false })
 K.corner(warn, 10)
 K.fit(warn)
 local warnToken = 0
@@ -214,6 +219,15 @@ fxRemote.OnClientEvent:Connect(function(fx: { [string]: any })
 	elseif fx.action == "stalled" then
 		banner(("Zapped by %s"):format(fx.from or "a rival"), K.CORAL, 1.2)
 		Bus.fire("playerFrozen", fx.duration or 1)
+	elseif fx.action == "hits" then
+		local names = fx.names or {}
+		if #names == 0 then
+			banner("Nobody in range", K.INK3, 1.2)
+		elseif #names <= 3 then
+			banner("Got " .. table.concat(names, ", ") .. "!", K.TEAL, 1.6)
+		else
+			banner(("Got %d rivals!"):format(#names), K.TEAL, 1.6)
+		end
 	elseif fx.action == "shieldBlocked" then
 		banner("Blocked!", K.TEAL, 1)
 		Bus.fire("shieldBlocked")

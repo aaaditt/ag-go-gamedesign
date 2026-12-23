@@ -4,9 +4,11 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local SocialService = game:GetService("SocialService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Bus = require(Shared:WaitForChild("ClientBus"))
+local Prompts = require(Shared:WaitForChild("Prompts"))
 local K = require(Shared:WaitForChild("UIKit"))
 
 local player = Players.LocalPlayer
@@ -28,10 +30,21 @@ local remotes = ReplicatedStorage:WaitForChild("Remotes")
 local lobbyUiRemote = remotes:WaitForChild("LobbyUi") :: RemoteEvent
 local exitToLobbyRemote = remotes:WaitForChild("ExitToLobby") :: RemoteEvent
 
+-- a smaller chat box, so it doesn't cover the wallet
+task.spawn(function()
+	local chat = game:GetService("TextChatService"):WaitForChild("ChatWindowConfiguration", 20)
+	if chat and chat:IsA("ChatWindowConfiguration") then
+		chat.HeightScale, chat.WidthScale = 0.55, 0.8
+	end
+end)
+
 local gui = K.screen("Dock", 3)
-local dock = K.frame(gui, UDim2.fromOffset(172, 330), UDim2.new(0, 18, 0.5, 0))
+local dock = K.frame(gui, UDim2.fromOffset(172, 384), UDim2.new(0, 18, 0.5, 36))
 dock.AnchorPoint = Vector2.new(0, 0.5)
 K.fit(dock)
+Prompts.watch(function() -- on a phone, clear of the thumbstick
+	dock.Position = UDim2.new(0, 18, 0.5, Prompts.onTouch() and -34 or 36)
+end)
 K.list(dock, 9)
 
 local wallet = K.frame(dock, UDim2.new(1, 0, 0, 78), UDim2.new(), K.INK, 12)
@@ -60,6 +73,19 @@ dockButton(2, "WORKSHOP", K.BRASS:Lerp(K.INK, 0.25), function()
 end)
 dockButton(3, "GADGETS", K.INK3, function()
 	Bus.fire("openGadgets")
+end)
+local invite = dockButton(5, "INVITE  +10%", K.INK3, function()
+	pcall(function()
+		SocialService:PromptGameInvite(player)
+	end)
+end)
+invite.TextSize = 19
+invite.Visible = false
+task.spawn(function() -- only where Roblox lets this player invite people
+	local ok, can = pcall(function()
+		return SocialService:CanSendGameInviteAsync(player)
+	end)
+	invite.Visible = ok and can
 end)
 local leave = dockButton(4, "LEAVE COURSE", K.INK2, function()
 	exitToLobbyRemote:FireServer()
@@ -116,6 +142,7 @@ task.spawn(function()
 			task.wait(1)
 		end
 		count.Text = "GO!"
+		Bus.fire("countGo")
 		Bus.fire("launchLock", false)
 		task.delay(1, function()
 			count.Visible = false

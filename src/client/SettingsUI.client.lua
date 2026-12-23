@@ -70,6 +70,14 @@ pad.PaddingRight = UDim.new(0, 14)
 pad.Parent = panel
 local layout = Instance.new("UIListLayout")
 layout.Padding = UDim.new(0, 10)
+layout.SortOrder = Enum.SortOrder.LayoutOrder
+local order = 0
+panel.ChildAdded:Connect(function(child) -- top to bottom, as added
+	if child:IsA("GuiObject") then
+		order += 1
+		child.LayoutOrder = order
+	end
+end)
 layout.Parent = panel
 
 local title = Instance.new("TextLabel")
@@ -123,7 +131,7 @@ local function makeSlider(name: string, key: string)
 	local function render()
 		local v = settings[key] :: number
 		fill.Size = UDim2.new(v, 0, 1, 0)
-		label.Text = ("%s — %d%%"):format(name, math.round(v * 100))
+		label.Text = ("%s: %d%%"):format(name, math.round(v * 100))
 	end
 	render()
 

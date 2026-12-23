@@ -47,6 +47,18 @@ Bus.on("landed", function(impact: number)
 	addShake(math.clamp((impact or 0) / 60, 0.2, 1.2))
 end)
 
+-- after the line: circle the rig, held left of centre to leave room for the results
+local finishedAt: number? = nil
+Bus.on("finished", function()
+	finishedAt = os.clock()
+end)
+for _, event in { "reset", "launch" } do
+	Bus.on(event, function()
+		finishedAt = nil
+		smoothedPos = nil
+	end)
+end
+
 RunService.RenderStepped:Connect(function(dt)
 	local kart = workspace:FindFirstChild(player.Name .. "_Kart")
 	local chassis = kart and kart:FindFirstChild("Chassis")
@@ -57,6 +69,17 @@ RunService.RenderStepped:Connect(function(dt)
 	end
 
 	camera.CameraType = Enum.CameraType.Scriptable
+
+	if finishedAt then
+		local t = os.clock() - finishedAt
+		local turn = CFrame.fromOrientation(0, select(2, chassis.CFrame:ToOrientation()) + math.pi * 0.85 + t * 0.22, 0)
+		local eye = chassis.Position + turn:VectorToWorldSpace(Vector3.new(0, 7, 24))
+		local shot = CFrame.lookAt(eye, chassis.Position + Vector3.new(0, 1, 0))
+		shot *= CFrame.Angles(0, math.rad(-9), 0)
+		camera.CFrame = camera.CFrame:Lerp(shot, 1 - math.exp(-5 * dt))
+		camera.FieldOfView += (60 - camera.FieldOfView) * (1 - math.exp(-5 * dt))
+		return
+	end
 
 	local vel = chassis.AssemblyLinearVelocity
 	local speedFrac = math.clamp(vel.Magnitude / Tuning.DownhillMaxSpeed, 0, 1.3)

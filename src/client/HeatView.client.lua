@@ -8,6 +8,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Grid = require(Shared:WaitForChild("Grid"))
 local Course = require(Shared:WaitForChild("Course"))
 local KartModel = require(Shared:WaitForChild("KartModel"))
 local KartParts = require(Shared:WaitForChild("KartParts"))
@@ -32,7 +33,9 @@ type BotView = {
 	model: Model,
 	paint: { BasePart },
 	color: Color3,
-	lateral: number,
+	slot: Vector3, -- place on the start grid
+	lane: number, -- studs right of the centre line once under way
+	hidden: boolean,
 	frozen: boolean,
 	shown: number, -- distance drawn
 	target: number, -- last distance the server sent
@@ -54,7 +57,7 @@ local function loadoutFor(i: number): { [string]: string }
 	return out
 end
 
-local function makeBot(i: number, count: number, name: string, color: Color3): BotView
+local function makeBot(i: number, count: number, slot: Vector3, name: string, color: Color3): BotView
 	local model = Instance.new("Model")
 	model.Name = "BotKart_" .. i
 	local chassis = Instance.new("Part")
@@ -90,10 +93,12 @@ local function makeBot(i: number, count: number, name: string, color: Color3): B
 		model = model,
 		paint = paint,
 		color = color,
-		lateral = (i - (count + 1) / 2) * 4.5,
+		slot = slot,
+		lane = (i - (count + 1) / 2) * 6,
+		hidden = false,
 		frozen = false,
-		shown = -(i * 9),
-		target = -(i * 9),
+		shown = -slot.Z,
+		target = -slot.Z,
 		speed = 0,
 	}
 end
@@ -106,11 +111,13 @@ local function pose(bot: BotView, i: number)
 	local d = math.clamp(bot.shown, 0, l.total)
 	-- drift gently across the lane instead of running on rails
 	local weave = math.sin(d / 95 + i * 2.3) * 5 * math.clamp(d / 200, 0, 1)
-	bot.model:PivotTo(RaceLine.frameAt(l, d) * CFrame.new(bot.lateral + weave, 1, 0))
+	-- leave the grid in line, then ease over to a lane
+	local across = bot.slot.X + (bot.lane - bot.slot.X) * math.clamp(d / 220, 0, 1)
+	bot.model:PivotTo(RaceLine.frameAt(l, d) * CFrame.new(across + weave, 1, math.max(-bot.shown, 0)))
 end
 
 local gridRemote = remotes:WaitForChild("BotGrid") :: RemoteEvent
-gridRemote.OnClientEvent:Connect(function(id: number, courseId: string, looks: { { name: string, color: Color3 } })
+gridRemote.OnClientEvent:Connect(function(id: number, courseId: string, looks: { { name: string, color: Color3 } }, first: number)
 	gridToken += 1
 	local mine = gridToken
 	for _, bot in bots do
@@ -128,7 +135,7 @@ gridRemote.OnClientEvent:Connect(function(id: number, courseId: string, looks: {
 	end
 	line = RaceLine.fromTrack(track)
 	for i, look in looks do
-		bots[i] = makeBot(i, #looks, look.name, look.color)
+		bots[i] = makeBot(i, #looks, Grid.slot(first + i), look.name, look.color)
 		pose(bots[i], i)
 	end
 end)
@@ -175,12 +182,33 @@ local function prop(name: string, size: Vector3, color: Color3, pos: Vector3): P
 	return p
 end
 
+-- a brass cog: rim, teeth and hub (ModeRunner spins it)
+local function makeCog(name: string, pos: Vector3)
+	local cog = Instance.new("Model")
+	cog.Name = name
+	local gold, dark = Color3.fromRGB(246, 188, 72), Color3.fromRGB(150, 92, 34)
+	local function piece(size: Vector3, color: Color3, cf: CFrame, round: boolean)
+		local p = prop(name, size, color, pos)
+		p.Material = Enum.Material.Metal
+		p.Shape = round and Enum.PartType.Cylinder or Enum.PartType.Block
+		p.CFrame = CFrame.new(pos) * cf
+		p.Parent = cog
+		return p
+	end
+	cog.PrimaryPart = piece(Vector3.new(0.9, 4.4, 4.4), gold, CFrame.new(), true)
+	for i = 0, 3 do
+		piece(Vector3.new(0.8, 5.8, 1.3), gold, CFrame.Angles(math.rad(i * 45), 0, 0), false)
+	end
+	piece(Vector3.new(1.1, 1.8, 1.8), dark, CFrame.new(), true)
+	cog.Parent = propsFolder
+end
+
 local layoutRemote = remotes:WaitForChild("HeatLayout") :: RemoteEvent
 layoutRemote.OnClientEvent:Connect(function(props: { [string]: Vector3 }, gates: { { pos: Vector3, right: Vector3 } })
 	propsFolder:ClearAllChildren()
 	for name, pos in props do
 		if name:sub(1, 4) == "Cog_" then
-			prop(name, Vector3.new(1, 5, 5), Color3.fromRGB(246, 188, 72), pos).Shape = Enum.PartType.Cylinder
+			makeCog(name, pos)
 		else
 			prop(name, Vector3.one * 4.5, Color3.fromRGB(120, 240, 214), pos).Transparency = 0.25
 		end
@@ -201,8 +229,12 @@ end)
 local propRemote = remotes:WaitForChild("HeatProp") :: RemoteEvent
 propRemote.OnClientEvent:Connect(function(name: string, there: boolean)
 	local p = propsFolder:FindFirstChild(name)
-	if p and p:IsA("BasePart") then
-		p.Transparency = not there and 1 or name:sub(1, 4) == "Cog_" and 0 or 0.25
+	if p and p:IsA("Model") then
+		for _, piece in p:GetChildren() do
+			(piece :: BasePart).Transparency = there and 0 or 1
+		end
+	elseif p and p:IsA("BasePart") then
+		p.Transparency = there and 0.25 or 1
 	end
 end)
 
@@ -249,6 +281,13 @@ Players.PlayerRemoving:Connect(function(p)
 	faded[p] = nil
 end)
 
+-- a rival right in front of the camera, or between it and our rig, turns to glass
+local function inTheWay(at: Vector3, eye: Vector3, mine: Vector3): boolean
+	local along = mine - eye
+	local t = math.clamp((at - eye):Dot(along) / math.max(along:Dot(along), 1), 0, 0.8)
+	return (at - eye).Magnitude < 15 or (eye + along * t - at).Magnitude < 9
+end
+
 RunService.RenderStepped:Connect(function(dt)
 	if not line or #bots == 0 then
 		return
@@ -256,10 +295,19 @@ RunService.RenderStepped:Connect(function(dt)
 	-- run on from the last word at the speed it implied, easing out any correction
 	local since = math.min(os.clock() - lastArrival, 0.3)
 	local ease = 1 - math.exp(-10 * dt)
+	local cam = workspace.CurrentCamera
+	local myKart = workspace:FindFirstChild(player.Name .. "_Kart") :: Model?
 	for i, bot in bots do
 		local expected = bot.target + (bot.frozen and 0 or bot.speed * since)
 		bot.shown += bot.speed * dt * (bot.frozen and 0 or 1)
 		bot.shown += (expected - bot.shown) * ease
 		pose(bot, i)
+		local hide = cam ~= nil
+			and myKart ~= nil
+			and inTheWay(bot.model:GetPivot().Position, cam.CFrame.Position, myKart:GetPivot().Position)
+		if hide ~= bot.hidden then
+			bot.hidden = hide
+			fade(bot.model, hide and 0.85 or 0)
+		end
 	end
 end)

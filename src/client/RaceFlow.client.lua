@@ -10,6 +10,7 @@ local RunService = game:GetService("RunService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Bus = require(Shared:WaitForChild("ClientBus"))
 local K = require(Shared:WaitForChild("UIKit"))
+local Goals = require(Shared:WaitForChild("Goals"))
 local Gadgets = require(Shared:WaitForChild("Gadgets"))
 local Rivals = require(Shared:WaitForChild("Rivals"))
 local Tracks = require(Shared:WaitForChild("Tracks"))
@@ -63,34 +64,145 @@ end
 
 -- ============ results card ============
 local resultsGui = K.screen("Results", 15)
-local results = K.frame(resultsGui, UDim2.fromOffset(620, 410), UDim2.fromScale(0.5, 0.5), K.INK, 20)
-results.AnchorPoint = Vector2.new(0.5, 0.5)
+local results = K.frame(resultsGui, UDim2.fromOffset(540, 470), UDim2.new(1, -30, 0.5, 10), K.INK, 20)
+results.AnchorPoint = Vector2.new(1, 0.5)
 results.Visible = false
 K.fit(results)
-local band = K.frame(results, UDim2.new(1, 0, 0, 108), UDim2.new(), K.TEAL, 20)
-local title = K.text(band, "", 52, { Size = UDim2.new(1, -40, 0, 64), Position = UDim2.fromOffset(20, 8), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center })
-local subtitle = K.text(band, "", 19, { Size = UDim2.new(1, -40, 0, 28), Position = UDim2.fromOffset(20, 70), TextXAlignment = Enum.TextXAlignment.Center })
-local starRow = K.text(results, "", 62, { Size = UDim2.new(1, 0, 0, 70), Position = UDim2.fromOffset(0, 118), TextXAlignment = Enum.TextXAlignment.Center, TextColor3 = K.BRASS })
-local timeLabel = K.text(results, "", 26, { Size = UDim2.fromOffset(270, 36), Position = UDim2.fromOffset(30, 196), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center })
-local coinLabel = K.text(results, "", 26, { Size = UDim2.fromOffset(270, 36), Position = UDim2.fromOffset(320, 196), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center, TextColor3 = K.BRASS })
-local newsLabel = K.text(results, "", 20, { Size = UDim2.new(1, -60, 0, 60), Position = UDim2.fromOffset(30, 240), TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Center, TextColor3 = K.GOOD, FontFace = K.BODY_BOLD })
-local function resultButton(text: string, x: number, color: Color3, onClick: () -> ())
-	K.button(results, text, UDim2.fromOffset(180, 56), UDim2.fromOffset(x, 326), color, onClick).TextSize = 24
+local band = K.frame(results, UDim2.new(1, 0, 0, 98), UDim2.new(), K.TEAL, 20)
+local title = K.text(band, "", 46, { Size = UDim2.new(1, -40, 0, 58), Position = UDim2.fromOffset(20, 6), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center })
+local subtitle = K.text(band, "", 18, { Size = UDim2.new(1, -40, 0, 26), Position = UDim2.fromOffset(20, 63), TextXAlignment = Enum.TextXAlignment.Center })
+local starRow = K.text(results, "", 52, { Size = UDim2.new(1, 0, 0, 58), Position = UDim2.fromOffset(0, 102), TextXAlignment = Enum.TextXAlignment.Center, TextColor3 = K.BRASS })
+local timeLabel = K.text(results, "", 24, { Size = UDim2.fromOffset(240, 32), Position = UDim2.fromOffset(24, 162), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center })
+local coinLabel = K.text(results, "", 24, { Size = UDim2.fromOffset(240, 32), Position = UDim2.fromOffset(276, 162), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center, TextColor3 = K.BRASS })
+local newsLabel = K.text(results, "", 17, { Size = UDim2.new(1, -48, 0, 50), Position = UDim2.fromOffset(24, 198), TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Center, TextColor3 = K.GOOD, FontFace = K.BODY_BOLD })
+-- how close the next part is
+local partLabel = K.text(results, "", 17, { Size = UDim2.new(1, -48, 0, 24), Position = UDim2.fromOffset(24, 252), TextXAlignment = Enum.TextXAlignment.Center })
+local partTrack = K.frame(results, UDim2.new(1, -96, 0, 10), UDim2.fromOffset(48, 280), K.INK2, 5)
+local partFill = K.frame(partTrack, UDim2.fromScale(0, 1), UDim2.new(), K.BRASS, 5)
+
+-- left: who came where, and the best times
+local board = K.frame(resultsGui, UDim2.fromOffset(270, 470), UDim2.new(0, 24, 0.5, 10), K.INK, 16)
+board.AnchorPoint = Vector2.new(0, 0.5)
+board.BackgroundTransparency = 0.05
+board.Visible = false
+K.fit(board)
+local boardRows = K.frame(board, UDim2.new(1, -28, 1, -20), UDim2.fromOffset(14, 10))
+K.list(boardRows, 2)
+local function boardRow(n: number, left: string, right: string, color: Color3, head: boolean?)
+	local row = K.frame(boardRows, UDim2.new(1, 0, 0, head and 32 or 23), UDim2.new())
+	row.LayoutOrder = n
+	K.text(row, left, head and 20 or 16, { Size = UDim2.new(1, right ~= "" and -66 or 0, 1, 0), TextColor3 = color, FontFace = head and K.DISPLAY or K.BODY_BOLD, TextTruncate = Enum.TextTruncate.AtEnd })
+	K.text(row, right, 16, { Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Right, TextColor3 = color })
 end
-resultButton("RACE AGAIN", 24, K.CORAL, function()
-	results.Visible = false
+local boardToken = 0
+local function hideResults()
+	boardToken += 1
+	results.Visible, board.Visible = false, false
+end
+local function showBoard(order: { string }?, id: string, best: number?)
+	boardToken += 1
+	local mine = boardToken
+	K.clear(boardRows)
+	if order and #order > 1 then
+		boardRow(0, "FINISH ORDER", "", K.BRASS, true)
+		for i, name in order do
+			boardRow(i, ("%d  %s"):format(i, name), "", name == player.DisplayName and K.GOOD or K.CREAM)
+		end
+	end
+	boardRow(20, "BEST TIMES", "", K.BRASS, true)
+	boardRow(21, "You", best and ("%.2f s"):format(best) or "none yet", K.GOOD)
+	board.Visible = results.Visible
+	local ask = ReplicatedStorage.Remotes:FindFirstChild("GetLeaderboard")
+	if ask and ask:IsA("RemoteFunction") then
+		local ok, top = pcall(ask.InvokeServer, ask, id)
+		if ok and type(top) == "table" and boardToken == mine then
+			for i = 1, math.min(#top, 5) do
+				boardRow(21 + i, ("%d  %s"):format(top[i].rank, top[i].name), ("%.2f s"):format(top[i].ms / 1000), K.CREAM)
+			end
+		end
+	end
+end
+
+local nextDef: any = nil
+local nextButton = K.button(results, "", UDim2.new(1, -48, 0, 58), UDim2.fromOffset(24, 310), K.CORAL, function()
+	local def = nextDef
+	hideResults()
+	Bus.fire("forceReset")
+	if def then
+		Bus.fire("pickEvent", def)
+		if def.trackId ~= Course.idOf(player) then
+			local select = ReplicatedStorage.Remotes:FindFirstChild("SelectTrack")
+			if select and select:IsA("RemoteEvent") then
+				select:FireServer(def.trackId)
+			end
+		end
+	end
+end)
+nextButton.TextSize = 25
+local function drawNext()
+	nextDef = challenge and Goals.nextEvent(player, challenge.id)
+	nextButton.Visible = nextDef ~= nil
+	if nextDef then
+		local elsewhere = challenge and nextDef.trackId ~= challenge.trackId
+		nextButton.Text = "NEXT: " .. (nextDef.name .. (elsewhere and ", " .. Tracks.byId[nextDef.trackId].name or "")):upper()
+	end
+	local part = Goals.nextPart(player)
+	local coins = (player:GetAttribute("Coins") :: number?) or 0
+	partTrack.Visible = part ~= nil
+	partLabel.Text = ""
+	if part then
+		partFill.Size = UDim2.fromScale(math.clamp(coins / part.cost, 0, 1), 1)
+		partLabel.Text = coins >= part.cost and ("You can afford the %s!"):format(part.name) or ("%s coins to the %s"):format(K.comma(part.cost - coins), part.name)
+	end
+end
+
+local function resultButton(text: string, x: number, onClick: () -> ())
+	K.button(results, text, UDim2.fromOffset(156, 50), UDim2.fromOffset(x, 390), K.INK3, onClick).TextSize = 20
+end
+resultButton("RACE AGAIN", 24, function()
+	hideResults()
 	Bus.fire("forceReset")
 end)
-resultButton("WORKSHOP", 220, K.INK3, function()
-	results.Visible = false
+resultButton("WORKSHOP", 192, function()
+	hideResults()
 	Bus.fire("forceReset")
 	Bus.fire("openGarage")
 end)
-resultButton("COURSES", 416, K.INK3, function()
-	results.Visible = false
+resultButton("COURSES", 360, function()
+	hideResults()
 	Bus.fire("forceReset")
 	Bus.fire("openMap")
 end)
+
+-- paper confetti over the rig for a good result
+local function confetti()
+	local kart = workspace:FindFirstChild(player.Name .. "_Kart")
+	local chassis = kart and kart:FindFirstChild("Chassis")
+	if not chassis then
+		return
+	end
+	local at = K.new("Attachment", { Position = Vector3.new(0, 11, 0) }, chassis)
+	for _, color in { K.CORAL, K.BRASS, K.TEAL, K.CREAM } do
+		local e = K.new("ParticleEmitter", {
+			Texture = "rbxasset://textures/ui/LuaApp/graphic/gr-white-tile.png",
+			Color = ColorSequence.new(color),
+			Size = NumberSequence.new(0.45),
+			Lifetime = NumberRange.new(2.2, 3.6),
+			Speed = NumberRange.new(12, 26),
+			SpreadAngle = Vector2.new(75, 75),
+			Acceleration = Vector3.new(0, -14, 0),
+			Drag = 1.5,
+			Rotation = NumberRange.new(0, 360),
+			RotSpeed = NumberRange.new(-260, 260),
+			LightInfluence = 0,
+			Enabled = false,
+		}, at) :: ParticleEmitter
+		e:Emit(35)
+	end
+	task.delay(4.5, function()
+		at:Destroy()
+	end)
+end
 
 -- ============ finish volume (derived from FinishPad at runtime) ============
 local finishCFrame: CFrame? = nil
@@ -164,7 +276,7 @@ Bus.on("launch", function()
 	gatePenalty = 0
 	buildLine()
 	top.Visible = true
-	results.Visible = false
+	hideResults()
 	timerLabel.TextColor3 = K.CREAM
 	local mode = challenge and challenge.mode or "GrandRace"
 	posLabel.Visible = mode == "GrandRace" or mode == "Duel" or mode == "Showdown"
@@ -173,7 +285,7 @@ end)
 
 Bus.on("reset", function()
 	state = "PreLaunch"
-	results.Visible = false
+	hideResults()
 	gatePenalty = 0
 	hideHud()
 end)
@@ -196,6 +308,10 @@ local function finishRace(success: boolean, failReason: string?)
 	end
 	title.Text = head
 	subtitle.Text = sub
+	drawNext()
+	if good then
+		confetti()
+	end
 	band.BackgroundColor3 = good and K.TEAL or K.INK3
 	starRow.Text = K.stars(0, 3)
 	timeLabel.Text = ("Time  %.2f s"):format(t)
@@ -222,7 +338,9 @@ task.spawn(function()
 			Bus.fire("toast", data.daily and ("Day %d in a row: +%d coins"):format(data.daily, data.coins) or ("+%d coins"):format(data.coins or 0))
 			return
 		end
-		coinLabel.Text = ("+%s coins"):format(K.comma(data.coins or 0))
+		coinLabel.Text = ("+%s coins%s"):format(K.comma(data.coins or 0), data.friend and " (friend bonus)" or "")
+		drawNext()
+		task.spawn(showBoard, data.order, data.id, data.best)
 		timeLabel.Text = ("Time  %.2f s"):format(data.time)
 		for i = 1, data.stars or 0 do
 			task.wait(0.25)
@@ -244,6 +362,9 @@ task.spawn(function()
 		end
 		if data.world then
 			table.insert(news, ("%s is open!"):format(Tracks.WORLDS[data.world].name))
+		end
+		for _, line in data.jobs or {} do
+			table.insert(news, line)
 		end
 		newsLabel.Text = table.concat(news, " ")
 	end)

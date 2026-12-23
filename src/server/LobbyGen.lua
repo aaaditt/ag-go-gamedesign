@@ -10,7 +10,8 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local KartModel = require(Shared:WaitForChild("KartModel"))
 local Rivals = require(Shared:WaitForChild("Rivals"))
 
-local LOBBY_CF = CFrame.new(600, 402, 600)
+-- a terrace in the open air, looking down on the first course's start line
+local LOBBY_CF = CFrame.new(0, 1300, 700)
 local INK = Color3.fromRGB(38, 50, 78)
 local CREAM = Color3.fromRGB(255, 244, 220)
 local BRASS = Color3.fromRGB(222, 170, 72)

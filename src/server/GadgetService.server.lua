@@ -55,6 +55,10 @@ useRemote.OnServerEvent:Connect(function(player)
 	end
 	readyAt[player] = now + COOLDOWN
 	setCharges(player, charges[player] - 1)
+	local jobBus = ServerStorage:FindFirstChild("GadgetJobBus") :: BindableEvent?
+	if jobBus then
+		jobBus:Fire(player)
+	end
 
 	local g = gadgetOf(player)
 	if g.shieldDuration then

@@ -317,3 +317,17 @@ centre-line dashes, or reduce `BOT_COUNT`.
   cost honest racers places. Progress now stops just past the last checkpoint the server saw,
   and another player only counts as ahead at the finish if they really drove there. Tested
   with the exploit, three honest clients, a full e4t3 lap and checkpoint order on 12 courses.
+- 2026-12-23: **P21: two outside reviews, acted on.** A reviewer scored the game 2/5 and a
+  first-time player 3/5. Fixed: real sound effects at natural speed, engine, wind and tyres,
+  music per world; eight kart bodies with their own shape and turning wheels (teacup, bed and
+  piano are new); karts start in a proper grid (`Grid`) instead of inside each other; rails
+  slow you down and guide you along instead of trapping you or letting you climb out; wrong-way
+  warning; R puts you back on the road, holding it restarts; skid boosts always add speed;
+  rivals in front of the camera turn to glass; touch brake, horn and recover buttons; prompts
+  match keyboard, pad or touch (`Prompts`).
+- 2026-12-23: **P22: reasons to come back.** Three daily jobs (`Jobs`), a results screen with
+  finishing order, best times, next event and next part (`Goals`), everyone's rig parked in the
+  yard and the last winner's on the turntable (`Showroom`), horn, invites with +10% coins while
+  a friend is here, one-press racing. The yard moved: it stood under the first course's lake.
+  Phones: the event list hid the STEAM button, so nobody on a phone could start a race; the
+  start line now has one button in the middle, and the speedometer is clear of the controls.
