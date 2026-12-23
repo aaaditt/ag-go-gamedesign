@@ -19,10 +19,27 @@ local saveRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("SaveS
 local gui = K.screen("Tips", 4)
 local card = K.frame(gui, UDim2.fromOffset(620, 52), UDim2.new(0.5, 0, 1, -156), K.INK, 12)
 card.AnchorPoint = Vector2.new(0.5, 1)
+card.BackgroundTransparency = 0.08
 card.Visible = false
 K.fit(card)
-K.new("UIStroke", { Color = K.BRASS, Thickness = 3 }, card)
-local label = K.text(card, "", 21, { Size = UDim2.new(1, -24, 1, 0), Position = UDim2.fromOffset(12, 0), FontFace = K.BODY_BOLD, TextXAlignment = Enum.TextXAlignment.Center })
+K.new("UIStroke", { Color = K.BRASS, Thickness = 2 }, card)
+local tab = K.text(card, "TIP", 18, { Size = UDim2.new(0, 54, 1, 0), BackgroundTransparency = 0, BackgroundColor3 = K.BRASS, TextColor3 = K.INK, FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center })
+K.corner(tab, 12)
+-- above the driving messages, which sit 100 pixels up; on touch also above the speedometer
+local function place()
+	local fit = card:FindFirstChildOfClass("UIScale")
+	local scale = fit and fit.Scale or 1
+	local up = 112 + 44 * scale
+	if Prompts.onTouch() then
+		up = math.max(up, 22 + 164 * scale)
+	end
+	card.Position = UDim2.new(0.5, 0, 1, -up)
+end
+Prompts.watch(place)
+gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+	task.defer(place) -- after K.fit has rescaled the card
+end)
+local label = K.text(card, "", 21, { Size = UDim2.new(1, -78, 1, 0), Position = UDim2.fromOffset(66, 0), FontFace = K.BODY_BOLD, TextXAlignment = Enum.TextXAlignment.Center })
 
 local learned: { [string]: boolean } = {}
 local showing: string? = nil

@@ -16,17 +16,7 @@ local LobbyGen = require(script.Parent:WaitForChild("LobbyGen"))
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
 local lobby = workspace:WaitForChild("Lobby")
 
--- bays round the yard, clear of the gates and boards, nearest the race gate first
-local BAYS = {
-	Vector3.new(-34, 0, -47),
-	Vector3.new(34, 0, -47),
-	Vector3.new(-59, 0, 6),
-	Vector3.new(59, 0, 6),
-	Vector3.new(-55, 0, 23),
-	Vector3.new(55, 0, 23),
-	Vector3.new(-19, 0, 57),
-	Vector3.new(19, 0, 57),
-}
+local BAYS = LobbyGen.BAYS -- nearest the race gate first, clear of the gates and boards
 
 local function rigOf(player: Player): any
 	local ok, cards = pcall(function()
@@ -35,7 +25,11 @@ local function rigOf(player: Player): any
 	return ok and cards[(player:GetAttribute("ActiveCard") :: number?) or 1] or nil
 end
 
-local function rigModel(name: string, card: any, at: CFrame, driver: boolean): Model
+local function rigModel(name: string, player: Player, card: any, at: CFrame, winner: boolean): Model
+	local levels: any = nil
+	pcall(function()
+		levels = HttpService:JSONDecode(player:GetAttribute("OwnedJson") :: string)
+	end)
 	local model = Instance.new("Model")
 	model.Name = name
 	local root = Instance.new("Part")
@@ -46,26 +40,43 @@ local function rigModel(name: string, card: any, at: CFrame, driver: boolean): M
 	root.CFrame = at
 	root.Parent = model
 	model.PrimaryPart = root
-	KartModel.Build(model, root, { loadout = card.loadout, paint = Rivals.paintColor(card.paint), driver = driver }, false)
+	KartModel.Build(model, root, { loadout = card.loadout, paint = Rivals.paintColor(card.paint), driver = winner, detail = winner, levels = levels, who = player.Name }, false)
 	return model
 end
 
-local function sign(model: Model, text: string, up: number)
+-- a name over a rig, with a smaller line under it
+local function sign(model: Model, name: string, under: string, up: number)
 	local gui = Instance.new("BillboardGui")
-	gui.Size = UDim2.fromScale(16, 3.2)
+	gui.Size = UDim2.fromScale(13, 3.6)
 	gui.StudsOffsetWorldSpace = Vector3.new(0, up, 0)
-	gui.MaxDistance = 130
-	local t = Instance.new("TextLabel")
-	t.Size = UDim2.fromScale(1, 1)
-	t.BackgroundTransparency = 1
-	t.FontFace = Font.new("rbxasset://fonts/families/Oswald.json", Enum.FontWeight.Bold)
-	t.TextScaled = true
-	t.TextColor3 = Color3.fromRGB(255, 244, 220)
-	t.TextStrokeTransparency = 0.4
-	t.Text = text
-	t.Parent = gui
+	gui.MaxDistance = 90
+	gui.LightInfluence = 0
+	local function line(words: string, color: Color3, top: number, height: number)
+		local t = Instance.new("TextLabel")
+		t.Position = UDim2.fromScale(0, top)
+		t.Size = UDim2.fromScale(1, height)
+		t.BackgroundTransparency = 1
+		t.FontFace = Font.new("rbxasset://fonts/families/Oswald.json", Enum.FontWeight.Bold)
+		t.TextScaled = true
+		t.TextColor3 = color
+		t.TextStrokeColor3 = Color3.fromRGB(24, 32, 52)
+		t.TextStrokeTransparency = 0.3
+		t.Text = words
+		t.Parent = gui
+	end
+	line(name, Color3.fromRGB(255, 244, 220), 0, 0.56)
+	line(under, Color3.fromRGB(246, 188, 72), 0.56, 0.42)
 	gui.Adornee = model.PrimaryPart
 	gui.Parent = model
+end
+
+local function standing(player: Player): string
+	local stars = (player:GetAttribute("TotalStars") :: number?) or 0
+	local title = player:GetAttribute("RankTitle")
+	if type(title) == "string" and title ~= "" then
+		return ("%s  ★ %d"):format(title, stars)
+	end
+	return ("★ %d"):format(stars)
 end
 
 -- ============ bays ============
@@ -87,10 +98,8 @@ local function park(player: Player)
 		if parked[player] then
 			parked[player]:Destroy()
 		end
-		local at = LobbyGen.LOBBY_CF * CFrame.new(BAYS[bay] + Vector3.new(0, 2.6, 0))
-		local centre = LobbyGen.LOBBY_CF.Position
-		local model = rigModel("Rig_" .. player.Name, card, CFrame.lookAt(at.Position, Vector3.new(centre.X, at.Position.Y, centre.Z)), false)
-		sign(model, ("%s  ★%d"):format(player.DisplayName, (player:GetAttribute("TotalStars") :: number?) or 0), 11)
+		local model = rigModel("Rig_" .. player.Name, player, card, LobbyGen.LOBBY_CF * BAYS[bay], false)
+		sign(model, player.DisplayName, standing(player), 5.4)
 		model.Parent = lobby
 		parked[player] = model
 	end)
@@ -107,7 +116,7 @@ local function arrive(player: Player)
 			break
 		end
 	end
-	for _, attr in { "CardsJson", "ActiveCard", "TotalStars" } do
+	for _, attr in { "CardsJson", "ActiveCard", "OwnedJson", "TotalStars", "RankTitle" } do
 		player:GetAttributeChangedSignal(attr):Connect(function()
 			park(player)
 		end)
@@ -156,10 +165,10 @@ milestoneBus.Event:Connect(function(player: Player, kind: string)
 	if kind ~= "win" or not (old and old:IsA("Model") and card) then
 		return
 	end
-	local model = rigModel("ShowRig", card, old:GetPivot(), true)
+	local model = rigModel("ShowRig", player, card, old:GetPivot(), true)
 	model:SetAttribute("SpinAxis", Vector3.yAxis)
 	model:SetAttribute("SpinSpeed", 0.4)
-	sign(model, "Last winner: " .. player.DisplayName, 13)
+	sign(model, player.DisplayName, standing(player), 7)
 	old:Destroy()
 	model.Parent = lobby
 	CollectionService:AddTag(model, "Spinner")

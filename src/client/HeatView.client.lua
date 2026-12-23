@@ -1,131 +1,333 @@
 --!strict
--- Draws what belongs to our own heat: the bots, cogs, crates and gates. The server only
+-- Draws what belongs to our own heat: the rivals, cogs, crates and gates. The server only
 -- sends numbers, so nobody sees (or pays for) anyone else's race. Players in other
 -- heats on the same course show up as faint ghosts.
+--
+-- A rival is a distance along the road plus a mood (stalled, boosting, slipping...). Where
+-- it sits across the road, how it leans, what it shouts and how it takes a hit are all
+-- made up here, from its character.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local SoundService = game:GetService("SoundService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Bus = require(Shared:WaitForChild("ClientBus"))
+local Config = require(Shared:WaitForChild("GameConfig"))
 local Grid = require(Shared:WaitForChild("Grid"))
 local Course = require(Shared:WaitForChild("Course"))
+local K = require(Shared:WaitForChild("UIKit"))
 local KartModel = require(Shared:WaitForChild("KartModel"))
-local KartParts = require(Shared:WaitForChild("KartParts"))
+local Quality = require(Shared:WaitForChild("Quality"))
 local RaceLine = require(Shared:WaitForChild("RaceLine"))
+local Rivals = require(Shared:WaitForChild("Rivals"))
 local SplineUtil = require(Shared:WaitForChild("SplineUtil"))
 
 local player = Players.LocalPlayer
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
 
-local function folder(name: string): Folder
+local function folder(name: string, parent: Instance): Folder
 	local f = Instance.new("Folder")
 	f.Name = name
-	f.Parent = workspace
+	f.Parent = parent
 	return f
 end
-local botsFolder = folder("Bots")
-local propsFolder = folder("ModeProps")
+-- Bots holds one "Rival_<n>" per rival: a bare Chassis for effects and sounds to hang on.
+-- The rig you see is in Bodies, where it can be swapped for a lighter one.
+local botsFolder = folder("Bots", workspace)
+local bodiesFolder = folder("Bodies", botsFolder)
+local propsFolder = folder("ModeProps", workspace)
 
--- ============ bots ============
-local FROZEN = Color3.fromRGB(150, 220, 255)
-type BotView = {
-	model: Model,
-	paint: { BasePart },
+local fancy = true
+Quality.watch(function(on: boolean)
+	fancy = on
+end)
+
+-- ============ characters ============
+type Character = {
+	weave: number, -- studs of wandering
+	sway: number, -- how quickly it wanders
+	cut: number, -- how hard it takes the inside of a corner
+	slide: number, -- how far the tail hangs out in one
+	horn: number, -- pitch
+	pass: string, -- said when it gets past you
+	passed: string, -- when you get past it
+	hit: string,
+}
+local function character(weave: number, sway: number, cut: number, slide: number, horn: number, pass: string, passed: string, hit: string): Character
+	return { weave = weave, sway = sway, cut = cut, slide = slide, horn = horn, pass = pass, passed = passed, hit = hit }
+end
+local CHARACTERS: { [string]: Character } = {
+	odette = character(2.5, 1, 8, 0.4, 1, "Excuse me, dear!", "Well driven!", "Oh, my hat!"),
+	bram = character(4.5, 0.7, 5, 0.3, 0.85, "Buzz off!", "Hey, wait!", "My bees!"),
+	junia = character(1, 1.2, 12, 0.2, 1.2, "Right on time.", "You're early!", "My springs!"),
+	corvin = character(3.5, 0.8, 8, 0.6, 0.95, "Mind the pots!", "Steady on!", "That'll crack!"),
+	sabela = character(4, 1.6, 13, 0.7, 1.25, "Watch my line!", "Nice line!", "Whoa, balance!"),
+	dunstan = character(1.5, 0.5, 4, 0.2, 0.7, "Coming through!", "You little pebble!", "Hmph!"),
+	ingrid = character(2.5, 1.1, 9, 0.4, 1.1, "Follow my light!", "Bright spark!", "Lights out!"),
+	tobias = character(3, 0.7, 7, 0.9, 0.8, "Cool runnings!", "Brr, quick!", "Slipping!"),
+	maren = character(2, 0.6, 11, 0.3, 1.05, "It was in the stars.", "A shooting star!", "I saw stars!"),
+	calla = character(3, 1.3, 10, 0.5, 1.2, "Handle with care!", "Smooth!", "Don't shatter me!"),
+	ferro = character(5, 1.8, 13, 1, 1.15, "Like lightning!", "Ha! Again!", "What a jolt!"),
+	wren = character(0.8, 0.8, 13, 0.4, 0.9, "Keep up.", "Impressive.", "How dare you!"),
+}
+
+-- ============ name plates ============
+type Fading = { item: any, prop: string, base: number }
+local TAG_FULL, TAG_GONE = 80, 230 -- studs: solid up to one, invisible from the other
+
+local function makeTag(name: string, color: Color3, root: BasePart): (BillboardGui, { Fading }, Frame, TextLabel)
+	local tag = K.new("BillboardGui", {
+		Name = "Tag",
+		Size = UDim2.fromOffset(176, 78),
+		StudsOffsetWorldSpace = Vector3.new(0, 11.5, 0),
+		LightInfluence = 0,
+		MaxDistance = TAG_GONE + 20,
+		Adornee = root,
+	}, nil) :: BillboardGui
+	local plate = K.frame(tag, UDim2.new(1, 0, 0, 34), UDim2.new(0, 0, 1, -36), K.INK, 17)
+	plate.BackgroundTransparency = 0.18
+	-- a small portrait on a disc of the rival's paint
+	local rival = Rivals.byName[name]
+	local look = rival and rival.look
+	local skin = look and look.skin or Color3.fromRGB(226, 176, 138)
+	local hat = look and (look.hat == "none" and look.hairColor or look.hatColor) or K.INK3
+	local disc = K.shape(plate, 17, 17, 34, 34, color, 17)
+	K.shape(disc, 17, 27, 20, 8, look and look.coat or K.INK3, 4)
+	K.shape(disc, 17, 18, 17, 17, skin, 9)
+	K.shape(disc, 17, 10, 18, 7, hat, 3)
+	K.shape(disc, 17, 13, 24, 3, hat, 2)
+	for _, x in { 13, 21 } do
+		K.shape(disc, x, 18, 4, 4, K.INK, 2)
+	end
+	K.text(plate, name, 19, { Position = UDim2.fromOffset(42, 0), Size = UDim2.new(1, -50, 1, -2), FontFace = K.DISPLAY, TextTruncate = Enum.TextTruncate.AtEnd })
+
+	local fading: { Fading } = {}
+	for _, item in tag:GetDescendants() do
+		if item:IsA("TextLabel") then
+			table.insert(fading, { item = item, prop = "TextTransparency", base = 0 })
+		elseif item:IsA("Frame") then
+			table.insert(fading, { item = item, prop = "BackgroundTransparency", base = item.BackgroundTransparency })
+		end
+	end
+
+	-- what they shout, above the plate
+	local bubble = K.frame(tag, UDim2.new(1, 0, 0, 34), UDim2.new(), K.CREAM, 10)
+	bubble.Visible = false
+	local words = K.text(bubble, "", 18, { Size = UDim2.fromScale(1, 1), FontFace = K.BODY_BOLD, TextColor3 = K.INK, TextXAlignment = Enum.TextXAlignment.Center })
+	tag.Parent = root
+	return tag, fading, bubble, words
+end
+
+-- ============ rivals ============
+local STALLED, SLOWED, BOOSTING, SLIPPING = 1, 2, 4, 8 -- the server's moods
+type Rival = {
+	name: string,
 	color: Color3,
+	who: Character,
+	root: BasePart,
+	holder: Model,
+	light: Model, -- always there
+	full: Model?, -- made the first time it comes close
+	shownBody: Model,
+	fading: { Fading },
+	tag: BillboardGui,
+	tagClear: number,
+	bubble: Frame,
+	words: TextLabel,
+	horn: Sound?,
 	slot: Vector3, -- place on the start grid
 	lane: number, -- studs right of the centre line once under way
+	across: number, -- and right now
+	drift: number, -- studs/s sideways, smoothed
+	turn: number, -- how much the road bends here, + to the left
 	hidden: boolean,
-	frozen: boolean,
+	mood: number,
+	hitAt: number,
+	spun: boolean,
 	shown: number, -- distance drawn
 	target: number, -- last distance the server sent
 	speed: number,
+	ahead: boolean?, -- of us
+	passedAt: number,
 }
-local bots: { BotView } = {}
+local bots: { Rival } = {}
 local heatId = 0
+local gridKey = ""
 local line: SplineUtil.Spline? = nil
 local lastStamp, lastArrival = 0, 0
 local gridToken = 0
 
--- each bot gets its own deterministic mix of parts, so no two rigs match
-local function loadoutFor(i: number): { [string]: string }
-	local out = {}
-	for k, slot in KartParts.SLOTS do
-		local parts = KartParts.bySlot[slot]
-		out[slot] = parts[(i * (k + 1) + k * 2) % #parts + 1].id
-	end
-	return out
-end
-
-local function makeBot(i: number, count: number, slot: Vector3, name: string, color: Color3): BotView
+local function makeBody(name: string, color: Color3, detail: boolean): Model
 	local model = Instance.new("Model")
-	model.Name = "BotKart_" .. i
+	model.Name = "Body"
 	local chassis = Instance.new("Part")
 	chassis.Name = "Chassis"
 	chassis.Size = Vector3.new(6, 2, 9)
-	chassis.Color = color
-	chassis.Material = Enum.Material.SmoothPlastic
 	chassis.Anchored = true
-	chassis.CanCollide = false
+	chassis.CanCollide, chassis.CanQuery, chassis.CanTouch = false, false, false
 	chassis.Parent = model
 	model.PrimaryPart = chassis
-	local paint = KartModel.Build(model, chassis, { loadout = loadoutFor(i), paint = color, driver = true }, false)
-
-	-- name tag, so rivals read as people
-	local tag = Instance.new("BillboardGui")
-	tag.Name = "Tag"
-	tag.Size = UDim2.fromOffset(150, 26)
-	tag.StudsOffsetWorldSpace = Vector3.new(0, 9.5, 0)
-	tag.MaxDistance = 220
-	local text = Instance.new("TextLabel")
-	text.Size = UDim2.fromScale(1, 1)
-	text.BackgroundTransparency = 1
-	text.FontFace = Font.new("rbxasset://fonts/families/Oswald.json", Enum.FontWeight.Bold)
-	text.TextSize = 18
-	text.TextColor3 = Color3.fromRGB(255, 244, 220)
-	text.TextStrokeTransparency = 0.5
-	text.Text = name
-	text.Parent = tag
-	tag.Adornee = chassis
-	tag.Parent = model
-	model.Parent = botsFolder
-	return {
-		model = model,
-		paint = paint,
-		color = color,
-		slot = slot,
-		lane = (i - (count + 1) / 2) * 6,
-		hidden = false,
-		frozen = false,
-		shown = -slot.Z,
-		target = -slot.Z,
-		speed = 0,
-	}
+	local rival = Rivals.byName[name]
+	KartModel.Build(model, chassis, { loadout = rival and rival.rig or {}, paint = color, driver = true, who = name, detail = detail }, false)
+	return model
 end
 
-local function pose(bot: BotView, i: number)
+-- back to the grid
+local function lineUp(bot: Rival, slot: Vector3)
+	bot.slot = slot
+	bot.across, bot.drift, bot.turn = slot.X, 0, 0
+	bot.mood, bot.hitAt, bot.spun = 0, 0, false
+	bot.shown, bot.target, bot.speed = -slot.Z, -slot.Z, 0
+	bot.ahead, bot.passedAt = nil, 0
+	bot.bubble.Visible = false
+end
+
+local function makeBot(i: number, count: number, slot: Vector3, name: string, color: Color3): Rival
+	local holder = Instance.new("Model")
+	holder.Name = "Rival_" .. i
+	local root = Instance.new("Part")
+	root.Name = "Chassis"
+	root.Size = Vector3.new(6, 2, 9)
+	root.Transparency = 1
+	root.Anchored = true
+	root.CanCollide, root.CanQuery, root.CanTouch, root.CastShadow = false, false, false, false
+	root.Parent = holder
+	holder.PrimaryPart = root
+	local tag, fading, bubble, words = makeTag(name, color, root)
+	holder.Parent = botsFolder
+	local light = makeBody(name, color, false)
+	light.Parent = bodiesFolder
+	local rival = Rivals.byName[name]
+	local bot: Rival = {
+		name = name,
+		color = color,
+		who = CHARACTERS[rival and rival.id or ""] or CHARACTERS.odette,
+		root = root,
+		holder = holder,
+		light = light,
+		full = nil,
+		shownBody = light,
+		fading = fading,
+		tag = tag,
+		tagClear = 0,
+		bubble = bubble,
+		words = words,
+		horn = nil,
+		slot = slot,
+		lane = (i - (count + 1) / 2) * 5.6,
+		across = 0,
+		drift = 0,
+		turn = 0,
+		hidden = false,
+		mood = 0,
+		hitAt = 0,
+		spun = false,
+		shown = 0,
+		target = 0,
+		speed = 0,
+		ahead = nil,
+		passedAt = 0,
+	}
+	lineUp(bot, slot)
+	return bot
+end
+
+local function has(bot: Rival, mood: number): boolean
+	return bit32.band(bot.mood, mood) ~= 0
+end
+
+local EDGE = 21 -- studs from the centre line a rival keeps within
+local function pose(bot: Rival, i: number, dt: number, now: number, mine: Vector3?)
 	local l = line
 	if not l then
 		return
 	end
+	local who = bot.who
 	local d = math.clamp(bot.shown, 0, l.total)
-	-- drift gently across the lane instead of running on rails
-	local weave = math.sin(d / 95 + i * 2.3) * 5 * math.clamp(d / 200, 0, 1)
-	-- leave the grid in line, then ease over to a lane
-	local across = bot.slot.X + (bot.lane - bot.slot.X) * math.clamp(d / 220, 0, 1)
-	bot.model:PivotTo(RaceLine.frameAt(l, d) * CFrame.new(across + weave, 1, math.max(-bot.shown, 0)))
+	local road = RaceLine.frameAt(l, d)
+	local ahead = l:TangentAt(math.min(d + 35, l.total - 5))
+	local ease = 1 - math.exp(-4 * dt)
+	bot.turn += (road.LookVector:Cross(ahead):Dot(road.UpVector) - bot.turn) * ease
+
+	-- off the grid in line, over to a lane, wandering, and to the inside of each corner
+	local underWay = math.clamp(d / 220, 0, 1)
+	local want = bot.lane + math.sin(d / 95 * who.sway + i * 2.3) * who.weave - bot.turn * who.cut
+	want = math.clamp(bot.slot.X + (want - bot.slot.X) * underWay, -EDGE - 1, EDGE + 1)
+	if mine and underWay == 1 then -- give the player room instead of driving through them
+		local at = road:PointToObjectSpace(mine)
+		local side = bot.across - at.X
+		if math.abs(at.Z) < 15 and math.abs(side) < 9 and math.abs(at.Y) < 12 then
+			want = at.X + (side >= 0 and 9 or -9)
+			if math.abs(want) > EDGE then -- no room by the rail: the other side
+				want = at.X - (side >= 0 and 9 or -9)
+			end
+		end
+	end
+	local before = bot.across
+	bot.across += (want - bot.across) * (1 - math.exp(-3 * dt))
+	if dt > 0 then
+		bot.drift += ((bot.across - before) / dt - bot.drift) * ease
+	end
+
+	-- nose where it is going, tail out in corners, leaning with the bend
+	local yaw = math.clamp(-bot.drift / math.max(bot.speed, 25), -0.35, 0.35) + bot.turn * who.slide * 0.8
+	local roll = math.clamp(bot.turn * 0.22 - bot.drift * 0.006, -0.16, 0.16)
+	local pitch, hop, shake = 0, 0, 0
+	if has(bot, STALLED) then
+		shake = math.sin(now * 55) * 0.12
+	elseif has(bot, SLOWED) then
+		yaw += math.sin(now * 7) * 0.14
+	elseif has(bot, SLIPPING) then
+		yaw += math.sin(now * 13) * 0.32
+	elseif has(bot, BOOSTING) then
+		pitch = 0.07
+	end
+	local since = now - bot.hitAt
+	if since < 0.8 then
+		hop = math.sin(math.min(since / 0.55, 1) * math.pi) * 3.4
+		roll += math.sin(since * 22) * 0.22 * (1 - since / 0.8)
+		if bot.spun then -- shoved: once right round
+			yaw += (1 - (1 - since / 0.8) ^ 2) * 2 * math.pi
+		end
+	end
+	local cf = road * CFrame.new(bot.across + shake, 1 + hop, math.max(-bot.shown, 0)) * CFrame.Angles(pitch, yaw, roll)
+	bot.root.CFrame = cf
+	bot.shownBody:PivotTo(cf)
+end
+
+local function clearBots()
+	for _, bot in bots do
+		bot.holder:Destroy()
+		bot.light:Destroy()
+		if bot.full then
+			bot.full:Destroy()
+		end
+	end
+	table.clear(bots)
+	gridKey = ""
 end
 
 local gridRemote = remotes:WaitForChild("BotGrid") :: RemoteEvent
 gridRemote.OnClientEvent:Connect(function(id: number, courseId: string, looks: { { name: string, color: Color3 } }, first: number)
 	gridToken += 1
 	local mine = gridToken
-	for _, bot in bots do
-		bot.model:Destroy()
-	end
-	table.clear(bots)
 	heatId = id
 	lastStamp = 0
+	local key = courseId
+	for _, look in looks do
+		key ..= "|" .. look.name
+	end
+	if #looks > 0 and key == gridKey then
+		-- the same rivals again (every launch lays the grid out afresh): keep their rigs
+		for i, bot in bots do
+			lineUp(bot, Grid.slot(first + i))
+			pose(bot, i, 0, os.clock(), nil)
+		end
+		return
+	end
+	clearBots()
 	if #looks == 0 then
 		return
 	end
@@ -136,12 +338,13 @@ gridRemote.OnClientEvent:Connect(function(id: number, courseId: string, looks: {
 	line = RaceLine.fromTrack(track)
 	for i, look in looks do
 		bots[i] = makeBot(i, #looks, Grid.slot(first + i), look.name, look.color)
-		pose(bots[i], i)
+		pose(bots[i], i, 0, os.clock(), nil)
 	end
+	gridKey = key
 end)
 
 local stateRemote = remotes:WaitForChild("BotState") :: UnreliableRemoteEvent
-stateRemote.OnClientEvent:Connect(function(id: number, stamp: number, dists: { number }, frozen: { boolean })
+stateRemote.OnClientEvent:Connect(function(id: number, stamp: number, dists: { number }, moods: { number })
 	if id ~= heatId or stamp <= lastStamp then -- another heat, or out of order
 		return
 	end
@@ -158,49 +361,190 @@ stateRemote.OnClientEvent:Connect(function(id: number, stamp: number, dists: { n
 			bot.speed = math.max(moved / math.max(gap, 0.01), 0)
 		end
 		bot.target = d
-		if frozen[i] ~= bot.frozen then
-			bot.frozen = frozen[i]
-			for _, part in bot.paint do
-				part.Color = bot.frozen and FROZEN or bot.color
-			end
-		end
+		bot.mood = moods[i] or 0
 	end
 	lastStamp, lastArrival = stamp, os.clock()
 end)
 
--- ============ cogs, crates, gates ============
-local function prop(name: string, size: Vector3, color: Color3, pos: Vector3): Part
-	local p = Instance.new("Part")
-	p.Name = name
-	p.Size = size
-	p.Color = color
-	p.Material = Enum.Material.Neon
-	p.Anchored = true
-	p.CanCollide, p.CanQuery, p.CanTouch = false, false, false
-	p.Position = pos
-	p.Parent = propsFolder
-	return p
+-- ============ what they say ============
+local SPEAK_WITHIN = 150
+local quietUntil = 0
+local function say(bot: Rival, text: string, honk: boolean)
+	local cam = workspace.CurrentCamera
+	local now = os.clock()
+	if now < quietUntil or not cam or (cam.CFrame.Position - bot.root.Position).Magnitude > SPEAK_WITHIN then
+		return
+	end
+	quietUntil = now + 2.5
+	bot.words.Text = text
+	bot.bubble.Visible = true
+	task.delay(2, function()
+		if bot.words.Text == text then
+			bot.bubble.Visible = false
+		end
+	end)
+	if honk then
+		local s = bot.horn
+		if not s then
+			s = K.new("Sound", {
+				SoundId = "rbxassetid://" .. tostring(Config.horn[1]),
+				Volume = Config.horn[2] * 0.6,
+				PlaybackSpeed = bot.who.horn,
+				RollOffMinDistance = 30,
+				RollOffMaxDistance = 220,
+				SoundGroup = SoundService:FindFirstChild("Effects"),
+			}, bot.root)
+			bot.horn = s
+		end
+		(s :: Sound):Play()
+	end
 end
 
--- a brass cog: rim, teeth and hub (ModeRunner spins it)
+local SHOVES = { clapper = true, popper = true }
+local fxRemote = remotes:WaitForChild("GadgetFx") :: RemoteEvent
+fxRemote.OnClientEvent:Connect(function(fx: { [string]: any })
+	if fx.action == "struck" and type(fx.who) == "string" and fx.who:sub(1, 1) == "b" then
+		local bot = bots[tonumber(fx.who:sub(2)) or 0]
+		if bot then
+			bot.hitAt = os.clock()
+			bot.spun = SHOVES[fx.gadgetId] == true
+			say(bot, bot.who.hit, false)
+		end
+	end
+end)
+
+-- ============ getting past each other ============
+local racing = false
+local launchedAt = 0
+local myHint: number? = nil
+Bus.on("launch", function()
+	racing, launchedAt, myHint = true, os.clock(), nil
+end)
+for _, event in { "reset", "finished" } do
+	Bus.on(event, function()
+		racing = false
+	end)
+end
+
+local CLEAR = 6 -- studs in front before it counts, so running level doesn't flicker
+local SAME_AGAIN, ANYONE = 6, 1.5 -- seconds before the same rival, or any, is news again
+local newsAt = 0
+local function watchPasses(l: SplineUtil.Spline, at: Vector3, now: number)
+	local mine, hint = l:NearestDist(at, myHint)
+	if (l.samples[hint] - at).Magnitude > 150 then
+		mine, hint = l:NearestDist(at) -- put back a long way off: look everywhere
+	end
+	myHint = hint
+	for _, bot in bots do
+		local gap = bot.shown - mine
+		if math.abs(gap) < CLEAR then
+			continue
+		end
+		local ahead = gap > 0
+		local was = bot.ahead
+		bot.ahead = ahead
+		if was == nil or was == ahead or now - launchedAt < 4 then
+			continue
+		end
+		if now - bot.passedAt < SAME_AGAIN or now - newsAt < ANYONE then
+			continue
+		end
+		bot.passedAt, newsAt = now, now
+		if ahead then
+			Bus.fire("overtaken", bot.name)
+			say(bot, bot.who.pass, true)
+		else
+			Bus.fire("overtook", bot.name)
+			say(bot, bot.who.passed, math.random() < 0.4)
+		end
+	end
+end
+
+-- ============ cogs, crates, gates ============
+-- Only built here. ModeRunner turns them, hides the ones that are taken and lights the gates.
+type Shape = Enum.PartType?
+local function piece(parent: Model, name: string, size: Vector3, color: Color3, material: Enum.Material, cf: CFrame, shape: Shape, clear: number?): Part
+	local p = Instance.new("Part")
+	p.Name = name
+	p.Shape = shape or Enum.PartType.Block
+	p.Size = size
+	p.Color = color
+	p.Material = material
+	p.Transparency = clear or 0
+	p.Anchored = true
+	p.CanCollide, p.CanQuery, p.CanTouch, p.CastShadow = false, false, false, false
+	p.CFrame = cf
+	p.Parent = parent
+	return p
+end
+local CYL, BALL = Enum.PartType.Cylinder, Enum.PartType.Ball
+local METAL, NEON, PLANKS = Enum.Material.Metal, Enum.Material.Neon, Enum.Material.WoodPlanks
+local GOLD, BRONZE = Color3.fromRGB(246, 188, 72), Color3.fromRGB(150, 92, 34)
+local GLOW, LAGOON = Color3.fromRGB(255, 226, 150), Color3.fromRGB(96, 214, 196)
+local UPRIGHT = CFrame.Angles(0, 0, math.rad(90))
+
+local function prop(name: string): Model
+	local m = Instance.new("Model")
+	m.Name = name
+	return m
+end
+
+-- a brass cog: rim, teeth and a lit hub
 local function makeCog(name: string, pos: Vector3)
-	local cog = Instance.new("Model")
-	cog.Name = name
-	local gold, dark = Color3.fromRGB(246, 188, 72), Color3.fromRGB(150, 92, 34)
-	local function piece(size: Vector3, color: Color3, cf: CFrame, round: boolean)
-		local p = prop(name, size, color, pos)
-		p.Material = Enum.Material.Metal
-		p.Shape = round and Enum.PartType.Cylinder or Enum.PartType.Block
-		p.CFrame = CFrame.new(pos) * cf
-		p.Parent = cog
-		return p
-	end
-	cog.PrimaryPart = piece(Vector3.new(0.9, 4.4, 4.4), gold, CFrame.new(), true)
+	local cog, at = prop(name), CFrame.new(pos)
+	cog.PrimaryPart = piece(cog, "Rim", Vector3.new(0.9, 4.4, 4.4), GOLD, METAL, at, CYL)
 	for i = 0, 3 do
-		piece(Vector3.new(0.8, 5.8, 1.3), gold, CFrame.Angles(math.rad(i * 45), 0, 0), false)
+		piece(cog, "Teeth", Vector3.new(0.8, 5.8, 1.3), GOLD, METAL, at * CFrame.Angles(math.rad(i * 45), 0, 0))
 	end
-	piece(Vector3.new(1.1, 1.8, 1.8), dark, CFrame.new(), true)
+	piece(cog, "Face", Vector3.new(1.05, 2.8, 2.8), BRONZE, METAL, at, CYL)
+	piece(cog, "Hub", Vector3.new(1.25, 1.4, 1.4), GLOW, NEON, at, CYL)
 	cog.Parent = propsFolder
+end
+
+-- a brass-bound crate with a lamp on the lid and a pool of light on the road
+local function makeCrate(name: string, pos: Vector3)
+	local crate, at = prop(name), CFrame.new(pos)
+	crate.PrimaryPart = piece(crate, "Box", Vector3.new(4.4, 4.2, 4.4), Color3.fromRGB(184, 128, 74), PLANKS, at)
+	for _, y in { -1.5, 1.5 } do
+		piece(crate, "Band", Vector3.new(4.7, 0.6, 4.7), GOLD, METAL, at * CFrame.new(0, y, 0))
+	end
+	piece(crate, "Seal", Vector3.new(4.8, 1.9, 1.9), LAGOON, NEON, at, CYL)
+	piece(crate, "Seal", Vector3.new(4.8, 1.9, 1.9), LAGOON, NEON, at * CFrame.Angles(0, math.rad(90), 0), CYL)
+	piece(crate, "Lamp", Vector3.one * 1.5, GLOW, NEON, at * CFrame.new(0, 2.6, 0), BALL)
+	piece(crate, "Pool", Vector3.new(0.15, 7.5, 7.5), LAGOON, NEON, at * CFrame.new(0, -3.5, 0) * UPRIGHT, CYL, 0.65)
+	crate.Parent = propsFolder
+end
+
+-- two painted posts and a bar of bunting to drive under
+local HALF = 7
+local function makeGate(i: number, pos: Vector3, right: Vector3)
+	local arch = prop("GateArch_" .. i)
+	local flat = Vector3.new(right.X, 0, right.Z).Unit
+	local at = CFrame.lookAt(pos, pos + Vector3.yAxis:Cross(flat))
+	for _, side in { -1, 1 } do
+		local x = side * (HALF + 0.6)
+		piece(arch, "Post", Vector3.new(1.1, 16, 1.1), Color3.fromRGB(170, 112, 66), Enum.Material.Wood, at * CFrame.new(x, 6, 0))
+		piece(arch, "Collar", Vector3.new(1.5, 1, 1.5), GOLD, METAL, at * CFrame.new(x, 1.5, 0))
+		piece(arch, "Stripe", Vector3.new(1.25, 2.6, 1.25), K.CREAM, Enum.Material.SmoothPlastic, at * CFrame.new(x, 6, 0))
+		piece(arch, "Lamp", Vector3.one * 2.1, LAGOON, NEON, at * CFrame.new(x, 15, 0), BALL)
+	end
+	arch.PrimaryPart = piece(arch, "Bar", Vector3.new(HALF * 2 + 1.2, 0.5, 0.5), GOLD, METAL, at * CFrame.new(0, 13.6, 0))
+	for n = -2, 2 do
+		piece(arch, "Cloth", Vector3.new(1.7, 1.7, 0.15), n % 2 == 0 and K.CORAL or K.CREAM, Enum.Material.Fabric, at * CFrame.new(n * 2.7, 13.2, 0) * CFrame.Angles(0, 0, math.rad(45)))
+	end
+	arch.Parent = propsFolder
+
+	-- what ModeRunner judges against
+	local marker = Instance.new("Part")
+	marker.Name = "Gate_" .. i
+	marker.Size = Vector3.one
+	marker.Transparency = 1
+	marker.Anchored = true
+	marker.CanCollide, marker.CanQuery, marker.CanTouch = false, false, false
+	marker.Position = pos
+	marker:SetAttribute("GateIndex", i)
+	marker:SetAttribute("HalfWidth", HALF)
+	marker.Parent = propsFolder
 end
 
 local layoutRemote = remotes:WaitForChild("HeatLayout") :: RemoteEvent
@@ -210,31 +554,19 @@ layoutRemote.OnClientEvent:Connect(function(props: { [string]: Vector3 }, gates:
 		if name:sub(1, 4) == "Cog_" then
 			makeCog(name, pos)
 		else
-			prop(name, Vector3.one * 4.5, Color3.fromRGB(120, 240, 214), pos).Transparency = 0.25
+			makeCrate(name, pos)
 		end
 	end
 	for i, gate in gates do
-		for _, side in { -1, 1 } do
-			local at = gate.pos + gate.right * (side * 7) + Vector3.new(0, 3.5, 0)
-			prop(("GatePost_%d_%d"):format(i, side), Vector3.new(1.5, 9, 1.5), Color3.fromRGB(90, 200, 255), at)
-		end
-		-- what ModeRunner judges against
-		local marker = prop("Gate_" .. i, Vector3.one, Color3.new(), gate.pos)
-		marker.Transparency = 1
-		marker:SetAttribute("GateIndex", i)
-		marker:SetAttribute("HalfWidth", 7)
+		makeGate(i, gate.pos, gate.right)
 	end
 end)
 
 local propRemote = remotes:WaitForChild("HeatProp") :: RemoteEvent
 propRemote.OnClientEvent:Connect(function(name: string, there: boolean)
 	local p = propsFolder:FindFirstChild(name)
-	if p and p:IsA("Model") then
-		for _, piece in p:GetChildren() do
-			(piece :: BasePart).Transparency = there and 0 or 1
-		end
-	elseif p and p:IsA("BasePart") then
-		p.Transparency = there and 0.25 or 1
+	if p then
+		p:SetAttribute("Taken", not there)
 	end
 end)
 
@@ -288,26 +620,87 @@ local function inTheWay(at: Vector3, eye: Vector3, mine: Vector3): boolean
 	return (at - eye).Magnitude < 15 or (eye + along * t - at).Magnitude < 9
 end
 
+-- ============ near and far ============
+local FULL_IN, FULL_OUT = 110, 160 -- the detailed rig comes in at one and goes at the other
+local builtAt = 0
+local function swapBody(bot: Rival, body: Model)
+	if body == bot.shownBody then
+		return
+	end
+	bot.shownBody.Parent = nil
+	bot.shownBody = body
+	body:PivotTo(bot.root.CFrame)
+	body.Parent = bodiesFolder
+	fade(body, bot.hidden and 0.85 or 0)
+end
+local function lookAfter(bot: Rival, eye: Vector3, now: number)
+	local away = (eye - bot.root.Position).Magnitude
+	local detailed = bot.shownBody ~= bot.light
+	if fancy and away < (detailed and FULL_OUT or FULL_IN) then
+		-- one new rig at a time: each is a hundred parts
+		if not bot.full and now - builtAt > 0.3 then
+			builtAt = now
+			bot.full = makeBody(bot.name, bot.color, true)
+		end
+		if bot.full then
+			swapBody(bot, bot.full)
+		end
+	else
+		swapBody(bot, bot.light)
+	end
+
+	local clear = math.clamp((away - TAG_FULL) / (TAG_GONE - TAG_FULL), 0, 1)
+	if bot.hidden then
+		clear = math.max(clear, 0.7)
+	end
+	if math.abs(clear - bot.tagClear) > 0.03 or (clear ~= bot.tagClear and (clear == 0 or clear == 1)) then
+		bot.tagClear = clear
+		bot.tag.Enabled = clear < 1
+		for _, f in bot.fading do
+			f.item[f.prop] = f.base + (1 - f.base) * clear
+		end
+	end
+end
+
+local nextCare = 0
+local frame = 0
 RunService.RenderStepped:Connect(function(dt)
 	if not line or #bots == 0 then
 		return
 	end
 	-- run on from the last word at the speed it implied, easing out any correction
-	local since = math.min(os.clock() - lastArrival, 0.3)
+	local now = os.clock()
+	local since = math.min(now - lastArrival, 0.3)
 	local ease = 1 - math.exp(-10 * dt)
 	local cam = workspace.CurrentCamera
+	local eye = cam and cam.CFrame.Position or Vector3.zero
 	local myKart = workspace:FindFirstChild(player.Name .. "_Kart") :: Model?
+	local mine = myKart and myKart:GetPivot().Position
+	local care = now >= nextCare
+	if care then
+		nextCare = now + 0.1
+	end
+	frame += 1
 	for i, bot in bots do
-		local expected = bot.target + (bot.frozen and 0 or bot.speed * since)
-		bot.shown += bot.speed * dt * (bot.frozen and 0 or 1)
+		local stalled = has(bot, STALLED)
+		local expected = bot.target + (stalled and 0 or bot.speed * since)
+		bot.shown += bot.speed * dt * (stalled and 0 or 1)
 		bot.shown += (expected - bot.shown) * ease
-		pose(bot, i)
-		local hide = cam ~= nil
-			and myKart ~= nil
-			and inTheWay(bot.model:GetPivot().Position, cam.CFrame.Position, myKart:GetPivot().Position)
+		-- specks in the distance need only move now and then
+		local far = (eye - bot.root.Position).Magnitude > 450
+		if not far or (frame + i) % 4 == 0 then
+			pose(bot, i, far and dt * 4 or dt, now, mine)
+		end
+		local hide = mine ~= nil and cam ~= nil and inTheWay(bot.root.Position, eye, mine)
 		if hide ~= bot.hidden then
 			bot.hidden = hide
-			fade(bot.model, hide and 0.85 or 0)
+			fade(bot.shownBody, hide and 0.85 or 0)
 		end
+		if care then
+			lookAfter(bot, eye, now)
+		end
+	end
+	if care and racing and mine and line then
+		watchPasses(line, mine, now)
 	end
 end)

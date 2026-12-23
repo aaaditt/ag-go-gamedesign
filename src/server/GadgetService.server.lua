@@ -2,6 +2,12 @@
 -- Gadget charges + execution. Self gadgets bounce back to the owning client (it
 -- drives its own rig); field gadgets go to Bots over BotEffectBus, which
 -- knows where everyone is on the course.
+--
+-- GadgetFx messages. To the racer concerned: used, boost, shield, incoming, incomingOff,
+-- stalled, shieldBlocked, hits. To everyone in the heat, only for show:
+--   cast   { gadgetId, by, hits = { { who, t } }, seconds? }   t = seconds until it lands
+--   struck { gadgetId, by, who, seconds, blocked }
+-- Racers are named "p<UserId>" for players and "b<n>" for the n-th bot.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -68,12 +74,20 @@ useRemote.OnServerEvent:Connect(function(player)
 	if g.boostCap then
 		fxRemote:FireClient(player, { action = "boost", cap = g.boostCap, duration = g.boostDuration })
 	end
+	fxRemote:FireClient(player, { action = "used", gadgetId = g.id })
 	if g.kind == "field" then
-		botEffectBus:Fire(player, g)
+		botEffectBus:Fire(player, g) -- Bots picks who is hit and shows it to the heat
+		return
 	end
 	local heat = RaceState.currentHeat(player)
 	for member in heat and heat.members or {} do
-		fxRemote:FireClient(member, { action = "used", userId = player.UserId, gadgetId = g.id })
+		fxRemote:FireClient(member, {
+			action = "cast",
+			gadgetId = g.id,
+			by = "p" .. player.UserId,
+			seconds = g.shieldDuration or g.boostDuration,
+			hits = {},
+		})
 	end
 end)
 

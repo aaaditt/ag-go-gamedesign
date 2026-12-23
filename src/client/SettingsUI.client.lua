@@ -1,201 +1,184 @@
 --!strict
--- docs/15 P7: settings panel (gear button, top-right). Music + SFX volume
--- sliders, a camera-shake toggle, and a "replay tutorial" button. Persists via
--- the SaveSettings remote; SoundController/CameraRig/FTUE read the resulting
+-- Settings: the gear in the top-right corner. Two volumes, three switches and "replay
+-- tutorial". Saved through SaveSettings; whoever uses a setting reads it back from the
 -- SettingsJson attribute.
 
+local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
-local HttpService = game:GetService("HttpService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Bus = require(Shared:WaitForChild("ClientBus"))
+local Quality = require(Shared:WaitForChild("Quality"))
+local K = require(Shared:WaitForChild("UIKit"))
 
 local player = Players.LocalPlayer
-local remotes = ReplicatedStorage:WaitForChild("Remotes")
-local saveRemote = remotes:WaitForChild("SaveSettings") :: RemoteEvent
+local saveRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("SaveSettings") :: RemoteEvent
 
--- ============ current settings (from the published attribute) ============
-local settings = { music = 0.6, sfx = 0.8, shake = true, tutorialDone = false }
+-- ============ current settings ============
+-- `fancy` stays out of here until the player touches it, so the device decides
+local settings: { [string]: any } = { music = 0.6, sfx = 0.8, shake = true, ghost = true, tutorialDone = false }
+local KINDS = { music = "number", sfx = "number", shake = "boolean", ghost = "boolean", fancy = "boolean", tutorialDone = "boolean" }
 local function pull()
-	local json = player:GetAttribute("SettingsJson") :: string?
-	if json then
-		local ok, t = pcall(HttpService.JSONDecode, HttpService, json)
-		if ok and type(t) == "table" then
-			for k in settings do
-				if t[k] ~= nil then
-					settings[k] = t[k]
-				end
-			end
+	local saved = K.json(player:GetAttribute("SettingsJson"))
+	for k, kind in KINDS do
+		if type(saved[k]) == kind then
+			settings[k] = saved[k]
 		end
 	end
 end
 pull()
-
 local function push()
 	saveRemote:FireServer(HttpService:JSONEncode(settings))
 end
 
--- ============ UI ============
-local gui = Instance.new("ScreenGui")
-gui.Name = "SettingsGui"
-gui.ResetOnSpawn = false
-gui.Parent = player:WaitForChild("PlayerGui")
-
-local gear = Instance.new("TextButton")
-gear.Size = UDim2.new(0, 42, 0, 42)
-gear.Position = UDim2.new(1, -52, 0, 10)
-gear.BackgroundColor3 = Color3.fromRGB(35, 35, 45)
-gear.BackgroundTransparency = 0.2
-gear.Text = "⚙"
-gear.TextScaled = true
-gear.TextColor3 = Color3.new(1, 1, 1)
-gear.Parent = gui
-local gearCorner = Instance.new("UICorner")
-gearCorner.CornerRadius = UDim.new(0, 8)
-gearCorner.Parent = gear
-
-local panel = Instance.new("Frame")
-panel.Size = UDim2.new(0, 320, 0, 250)
-panel.Position = UDim2.new(1, -332, 0, 60)
-panel.BackgroundColor3 = Color3.fromRGB(28, 28, 36)
-panel.BackgroundTransparency = 0.05
+-- ============ shell ============
+local gui = K.screen("SettingsGui", 6)
+local gear: TextButton
+local W, H = 440, 508
+local panel = K.panel(gui, UDim2.fromOffset(W, H), UDim2.new(1, -10, 0, 62))
+panel.AnchorPoint = Vector2.new(1, 0)
 panel.Visible = false
-panel.Parent = gui
-local pCorner = Instance.new("UICorner")
-pCorner.CornerRadius = UDim.new(0, 10)
-pCorner.Parent = panel
-local pad = Instance.new("UIPadding")
-pad.PaddingTop = UDim.new(0, 12)
-pad.PaddingLeft = UDim.new(0, 14)
-pad.PaddingRight = UDim.new(0, 14)
-pad.Parent = panel
-local layout = Instance.new("UIListLayout")
-layout.Padding = UDim.new(0, 10)
-layout.SortOrder = Enum.SortOrder.LayoutOrder
-local order = 0
-panel.ChildAdded:Connect(function(child) -- top to bottom, as added
-	if child:IsA("GuiObject") then
-		order += 1
-		child.LayoutOrder = order
+K.fitIn(panel, 1240, 620)
+local function show(on: boolean)
+	panel.Visible = on
+	if on then
+		K.pop(panel)
 	end
+	K.select(on and panel:FindFirstChild("First") :: GuiObject? or nil)
+end
+gear = K.button(gui, "", UDim2.fromOffset(44, 44), UDim2.new(1, -54, 0, 8), K.INK2, function()
+	show(not panel.Visible)
 end)
-layout.Parent = panel
-
-local title = Instance.new("TextLabel")
-title.Size = UDim2.new(1, 0, 0, 26)
-title.BackgroundTransparency = 1
-title.Text = "Settings"
-title.TextScaled = true
-title.TextColor3 = Color3.new(1, 1, 1)
-title.Font = Enum.Font.GothamBold
-title.Parent = panel
-
-gear.Activated:Connect(function()
-	panel.Visible = not panel.Visible
+K.icon(gear, "gear", 28, UDim2.fromOffset(8, 7))
+K.text(panel, "SETTINGS", 32, { Position = UDim2.fromOffset(28, 10), Size = UDim2.fromOffset(240, 44), FontFace = K.DISPLAY, TextColor3 = K.BRASS })
+K.button(panel, "CLOSE", UDim2.fromOffset(104, 42), UDim2.fromOffset(W - 130, 14), K.INK3, function()
+	show(false)
 end)
 
--- a labelled click/drag slider 0..1
-local function makeSlider(name: string, key: string)
-	local row = Instance.new("Frame")
-	row.Size = UDim2.new(1, 0, 0, 40)
-	row.BackgroundTransparency = 1
-	row.Parent = panel
-
-	local label = Instance.new("TextLabel")
-	label.Size = UDim2.new(1, 0, 0, 16)
-	label.BackgroundTransparency = 1
-	label.TextXAlignment = Enum.TextXAlignment.Left
-	label.TextColor3 = Color3.fromRGB(220, 220, 230)
-	label.Font = Enum.Font.Gotham
-	label.TextSize = 14
-	label.Parent = row
-
-	local bar = Instance.new("TextButton")
-	bar.Size = UDim2.new(1, 0, 0, 16)
-	bar.Position = UDim2.new(0, 0, 0, 20)
-	bar.BackgroundColor3 = Color3.fromRGB(60, 60, 72)
-	bar.Text = ""
-	bar.AutoButtonColor = false
-	bar.Parent = row
-	local barCorner = Instance.new("UICorner")
-	barCorner.CornerRadius = UDim.new(1, 0)
-	barCorner.Parent = bar
-
-	local fill = Instance.new("Frame")
-	fill.BackgroundColor3 = Color3.fromRGB(120, 200, 255)
-	fill.BorderSizePixel = 0
-	fill.Parent = bar
-	local fillCorner = Instance.new("UICorner")
-	fillCorner.CornerRadius = UDim.new(1, 0)
-	fillCorner.Parent = fill
-
-	local function render()
-		local v = settings[key] :: number
-		fill.Size = UDim2.new(v, 0, 1, 0)
-		label.Text = ("%s: %d%%"):format(name, math.round(v * 100))
+local redraws: { () -> () } = {}
+local function redraw()
+	for _, fn in redraws do
+		fn()
 	end
-	render()
+end
 
-	local dragging = false
-	local function setFromX(x: number)
-		local frac = math.clamp((x - bar.AbsolutePosition.X) / math.max(bar.AbsoluteSize.X, 1), 0, 1)
-		settings[key] = frac
-		render()
-	end
-	bar.InputBegan:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-			dragging = true
-			setFromX(input.Position.X)
+-- ============ volumes: drag the bar, or press - and + ============
+local dragging: ((x: number) -> ())? = nil
+local function slider(y: number, name: string, key: string, first: boolean?)
+	K.text(panel, name, 23, { Position = UDim2.fromOffset(28, y), Size = UDim2.fromOffset(200, 30), FontFace = K.DISPLAY })
+	local value = K.text(panel, "", 23, { Position = UDim2.fromOffset(W - 128, y), Size = UDim2.fromOffset(100, 30), FontFace = K.DISPLAY, TextColor3 = K.BRASS, TextXAlignment = Enum.TextXAlignment.Right })
+	local function step(by: number)
+		return function()
+			settings[key] = math.clamp(math.round((settings[key] + by) * 10) / 10, 0, 1)
+			redraw()
+			push()
 		end
+	end
+	local less = K.button(panel, "-", UDim2.fromOffset(46, 42), UDim2.fromOffset(28, y + 32), K.INK3, step(-0.1))
+	less.TextSize = 30
+	if first then
+		less.Name = "First"
+	end
+	K.button(panel, "+", UDim2.fromOffset(46, 42), UDim2.fromOffset(W - 74, y + 32), K.INK3, step(0.1)).TextSize = 30
+
+	-- a tall invisible strip to grab, with a slim groove drawn inside
+	local grab = K.new("TextButton", { Position = UDim2.fromOffset(94, y + 32), Size = UDim2.fromOffset(W - 188, 42), BackgroundTransparency = 1, Text = "", AutoButtonColor = false, Selectable = false }, panel) :: TextButton
+	local groove = K.frame(grab, UDim2.new(1, 0, 0, 14), UDim2.new(0, 0, 0.5, -7), Color3.fromRGB(12, 16, 28), 7)
+	local fill = K.frame(groove, UDim2.fromScale(0, 1), UDim2.new(), K.TEAL, 7)
+	local knob = K.frame(groove, UDim2.fromOffset(28, 28), UDim2.fromScale(0, 0.5), K.CREAM, 14)
+	knob.AnchorPoint = Vector2.new(0.5, 0.5)
+	K.edge(knob, 4)
+	table.insert(redraws, function()
+		fill.Size = UDim2.fromScale(settings[key], 1)
+		knob.Position = UDim2.fromScale(settings[key], 0.5)
+		value.Text = ("%d%%"):format(math.round(settings[key] * 100))
 	end)
-	bar.InputEnded:Connect(function(input)
+	grab.InputBegan:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-			if dragging then
-				dragging = false
-				push()
+			local function to(x: number)
+				settings[key] = math.clamp((x - grab.AbsolutePosition.X) / math.max(grab.AbsoluteSize.X, 1), 0, 1)
+				redraw()
 			end
-		end
-	end)
-	UserInputService.InputChanged:Connect(function(input)
-		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-			setFromX(input.Position.X)
+			dragging = to
+			to(input.Position.X)
 		end
 	end)
 end
-
-makeSlider("Music", "music")
-makeSlider("Sound FX", "sfx")
-
-local function makeButton(textFn: () -> string, onClick: () -> ()): TextButton
-	local b = Instance.new("TextButton")
-	b.Size = UDim2.new(1, 0, 0, 32)
-	b.BackgroundColor3 = Color3.fromRGB(55, 55, 68)
-	b.TextColor3 = Color3.new(1, 1, 1)
-	b.Font = Enum.Font.GothamMedium
-	b.TextSize = 14
-	b.Text = textFn()
-	b.Parent = panel
-	local c = Instance.new("UICorner")
-	c.CornerRadius = UDim.new(0, 6)
-	c.Parent = b
-	b.Activated:Connect(function()
-		onClick()
-		b.Text = textFn()
-	end)
-	return b
-end
-
-makeButton(function()
-	return "Camera shake: " .. (settings.shake and "ON" or "OFF")
-end, function()
-	settings.shake = not settings.shake
-	push()
+UserInputService.InputChanged:Connect(function(input)
+	if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+		dragging(input.Position.X)
+	end
+end)
+UserInputService.InputEnded:Connect(function(input)
+	if dragging and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
+		dragging = nil
+		push()
+	end
 end)
 
-makeButton(function()
-	return "Replay tutorial"
-end, function()
+-- ============ switches ============
+local function switch(y: number, name: string, isOn: () -> boolean, flip: (on: boolean) -> ())
+	local row = K.button(panel, "", UDim2.fromOffset(W - 56, 52), UDim2.fromOffset(28, y), K.INK2, function()
+		flip(not isOn())
+		redraw()
+		push()
+	end)
+	K.text(row, name, 23, { Position = UDim2.fromOffset(16, 0), Size = UDim2.new(1, -170, 1, -3), FontFace = K.DISPLAY })
+	local word = K.text(row, "", 22, { Position = UDim2.new(1, -140, 0, 0), Size = UDim2.new(0, 46, 1, -3), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Right })
+	local slot = K.frame(row, UDim2.fromOffset(66, 30), UDim2.new(1, -80, 0.5, -16), K.TEAL, 15)
+	local knob = K.frame(slot, UDim2.fromOffset(24, 24), UDim2.fromOffset(3, 3), K.CREAM, 12)
+	table.insert(redraws, function()
+		local on = isOn()
+		word.Text = on and "On" or "Off"
+		word.TextColor3 = on and K.CREAM or K.SAND
+		K.tween(slot, 0.12, { BackgroundColor3 = on and K.TEAL or Color3.fromRGB(12, 16, 28) })
+		K.tween(knob, 0.12, { Position = UDim2.fromOffset(on and 39 or 3, 3) })
+	end)
+end
+local function saved(key: string): (() -> boolean, (boolean) -> ())
+	return function()
+		return settings[key] == true
+	end, function(on: boolean)
+		settings[key] = on
+	end
+end
+
+slider(60, "Music", "music", true)
+slider(142, "Sounds", "sfx")
+switch(232, "Fancy graphics", function()
+	if settings.fancy == nil then
+		return Quality.fancy() -- what this device gets by itself
+	end
+	return settings.fancy
+end, function(on)
+	settings.fancy = on
+end)
+switch(292, "Ghost racer", saved("ghost"))
+switch(352, "Camera shake", saved("shake"))
+K.button(panel, "REPLAY THE TUTORIAL", UDim2.fromOffset(W - 56, 52), UDim2.fromOffset(28, 428), K.INK3, function()
 	settings.tutorialDone = false
 	push()
+	show(false)
+	Bus.fire("toast", "The tips will show again in your next race.")
 end)
+redraw()
 
-player:GetAttributeChangedSignal("SettingsJson"):Connect(pull)
+player:GetAttributeChangedSignal("SettingsJson"):Connect(function()
+	if not dragging then -- don't fight the finger on the slider
+		pull()
+		redraw()
+	end
+end)
+Quality.watch(redraw)
+Bus.on("launch", function()
+	if panel.Visible then
+		show(false)
+	end
+end)
+UserInputService.InputBegan:Connect(function(input)
+	if input.KeyCode == Enum.KeyCode.ButtonB and panel.Visible then
+		show(false)
+	end
+end)

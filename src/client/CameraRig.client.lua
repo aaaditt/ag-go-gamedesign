@@ -1,50 +1,59 @@
 --!strict
--- Phase 1 chase camera: sits behind/above the kart, leads into speed,
--- FOV widens with velocity (docs/05 §6, docs/08 camera notes).
+-- The chase camera: sits behind and above the rig, and does most of the work of making
+-- speed feel fast. The view widens and drops as you speed up, stretches out on a boost,
+-- tilts into corners and dips on landings. "Camera shake" off in Settings also stops the
+-- tilt, dip and rumble: the people who turn it off are the ones those would make ill.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
-local HttpService = game:GetService("HttpService")
-
-local Tuning = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Tuning"))
-local Bus = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("ClientBus"))
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Tuning = require(Shared:WaitForChild("Tuning"))
+local Bus = require(Shared:WaitForChild("ClientBus"))
+local K = require(Shared:WaitForChild("UIKit"))
+local State = require(Shared:WaitForChild("DriveState"))
 
 local player = Players.LocalPlayer
 local camera = workspace.CurrentCamera
 
 local smoothedPos: Vector3? = nil
 local smoothedUp = Vector3.yAxis
+local driving = false
 
--- ============ camera shake (docs/15 P10), honoring the settings toggle ============
+-- ============ shake (docs/15 P10), honoring the settings toggle ============
 local shakeEnabled = true
 local function readShake()
-	local json = player:GetAttribute("SettingsJson") :: string?
-	if json then
-		local ok, t = pcall(HttpService.JSONDecode, HttpService, json)
-		if ok and type(t) == "table" and type(t.shake) == "boolean" then
-			shakeEnabled = t.shake
-		end
-	end
+	shakeEnabled = K.json(player:GetAttribute("SettingsJson")).shake ~= false
 end
 readShake()
 player:GetAttributeChangedSignal("SettingsJson"):Connect(readShake)
 
 local shake = 0 -- current shake magnitude (studs), decays each frame
-local function addShake(amount: number)
+local kick = 0 -- extra degrees of view from a boost, decays
+local stretch = 0 -- extra studs behind the rig from a boost, decays
+local dip, dipSpeed = 0, 0 -- the camera's own suspension
+local lean = 0 -- smoothed steering
+
+local function punch(shakeBy: number, kickBy: number, stretchBy: number)
 	if shakeEnabled then
-		shake = math.min(shake + amount, 2.5)
+		shake = math.min(shake + shakeBy, 2.5)
 	end
+	kick = math.min(kick + kickBy, 14)
+	stretch = math.min(stretch + stretchBy, 7)
 end
 Bus.on("boostPad", function()
-	addShake(0.7)
+	punch(0.7, 8, 3)
 end)
 Bus.on("skidBoost", function(stage: number)
-	addShake(0.3 + 0.2 * (stage or 1))
+	punch(0.3 + 0.2 * stage, 3 + 2.5 * stage, 1 + stage)
+end)
+Bus.on("powerBoost", function()
+	punch(0.7, 8, 3)
 end)
 Bus.on("landed", function(impact: number)
-	addShake(math.clamp((impact or 0) / 60, 0.2, 1.2))
+	punch(math.clamp(impact / 60, 0.2, 1.2), 0, 0)
+	dipSpeed = -math.clamp(impact * 0.4, 6, 30)
 end)
 
 -- after the line: circle the rig, held left of centre to leave room for the results
@@ -52,12 +61,19 @@ local finishedAt: number? = nil
 Bus.on("finished", function()
 	finishedAt = os.clock()
 end)
-for _, event in { "reset", "launch" } do
-	Bus.on(event, function()
-		finishedAt = nil
-		smoothedPos = nil
-	end)
+local function fresh()
+	finishedAt = nil
+	smoothedPos = nil
+	shake, kick, stretch, dip, dipSpeed = 0, 0, 0, 0, 0
 end
+Bus.on("reset", fresh)
+Bus.on("launch", function() -- the rig leaps away and the camera has to catch up
+	fresh()
+	punch(1, 6, 5)
+end)
+Bus.on("perfectLaunch", function()
+	punch(0.5, 6, 2)
+end)
 
 RunService.RenderStepped:Connect(function(dt)
 	local kart = workspace:FindFirstChild(player.Name .. "_Kart")
@@ -65,10 +81,19 @@ RunService.RenderStepped:Connect(function(dt)
 	if not chassis or not chassis:IsA("BasePart") then
 		camera.CameraType = Enum.CameraType.Custom
 		smoothedPos, smoothedUp = nil, Vector3.yAxis
+		if driving then -- back on foot: don't walk around with a racing lens
+			driving = false
+			camera.FieldOfView = 70
+		end
 		return
 	end
 
+	driving = true
 	camera.CameraType = Enum.CameraType.Scriptable
+	if player:GetAttribute("CameraHeld") then -- a course intro is flying the camera
+		smoothedPos = nil -- start fresh when it hands back
+		return
+	end
 
 	if finishedAt then
 		local t = os.clock() - finishedAt
@@ -82,7 +107,7 @@ RunService.RenderStepped:Connect(function(dt)
 	end
 
 	local vel = chassis.AssemblyLinearVelocity
-	local speedFrac = math.clamp(vel.Magnitude / Tuning.DownhillMaxSpeed, 0, 1.3)
+	local speedFrac = math.clamp(vel.Magnitude / Tuning.DownhillMaxSpeed, 0, 1.2)
 
 	-- follow point: behind the kart's facing, pulled back a touch more at speed
 	local look = chassis.CFrame.LookVector
@@ -99,21 +124,42 @@ RunService.RenderStepped:Connect(function(dt)
 	local up = smoothedUp:Lerp(wantUp, math.clamp((6 + 8 * tipped) * dt, 0, 1))
 	smoothedUp = up.Magnitude > 0.05 and up.Unit or rigUp
 
-	local dist = Tuning.CameraDistance * (1 + 0.15 * speedFrac)
-	local targetPos = chassis.Position - forward * dist + smoothedUp * Tuning.CameraHeight
+	kick *= math.exp(-2.4 * dt)
+	stretch *= math.exp(-2 * dt)
+	local upright = 1 - tipped -- a loop is exciting enough, and tight
+	local steer = State.phase == "rolling" and State.steer or 0
+	lean += (steer * math.min(speedFrac, 1) * upright - lean) * (1 - math.exp(-4 * dt))
+
+	local dist = Tuning.CameraDistance * (1 + 0.12 * speedFrac) + stretch * upright
+	local height = Tuning.CameraHeight - 1.6 * math.min(speedFrac, 1) * upright -- low feels fast
+	local targetPos = chassis.Position - forward * dist + smoothedUp * height
 	if smoothedPos and (smoothedPos - targetPos).Magnitude > 150 then
 		smoothedPos = nil -- respawned or changed course: cut, don't fly there
 	end
 	smoothedPos = smoothedPos and smoothedPos:Lerp(targetPos, math.clamp((8 + 10 * tipped) * dt, 0, 1)) or targetPos
-	camera.CFrame = CFrame.lookAt(smoothedPos :: Vector3, chassis.Position + forward * 8 + smoothedUp * 2, smoothedUp)
-	camera.FieldOfView = Tuning.CameraFOVBase + (Tuning.CameraFOVMax - Tuning.CameraFOVBase) * speedFrac
+	local right = forward:Cross(smoothedUp)
+	local aim = chassis.Position + forward * 8 + smoothedUp * 2 + right * (lean * Tuning.CameraLead)
+	local shot = CFrame.lookAt(smoothedPos :: Vector3, aim, smoothedUp)
 
-	-- decaying random shake offset on top of the framed shot
-	if shake > 0.001 then
+	local wide = Tuning.CameraFOVBase + (Tuning.CameraFOVMax - Tuning.CameraFOVBase) * speedFrac ^ 1.4
+	camera.FieldOfView += (math.min(wide + kick, Tuning.CameraFOVLimit) - camera.FieldOfView) * (1 - math.exp(-12 * dt))
+
+	if shakeEnabled then
+		local step = math.min(dt, 1 / 20) -- a spring blows up on a long frame
+		dipSpeed += (-170 * dip - 15 * dipSpeed) * step
+		dip += dipSpeed * step
 		shake = math.max(0, shake - dt * 4)
 		local s = shake
-		camera.CFrame = camera.CFrame
-			* CFrame.new((math.random() - 0.5) * s, (math.random() - 0.5) * s, 0)
-			* CFrame.Angles(0, 0, (math.random() - 0.5) * s * 0.02)
+		if State.phase == "rolling" and State.grounded then -- the road coming through the seat
+			s += 0.12 * math.clamp((speedFrac - 0.6) / 0.6, 0, 1) + (State.scraping and 0.2 or 0)
+		elseif State.phase == "ready" and State.charging then
+			s += 0.1 * State.charge * State.charge
+		end
+		local roll = -math.rad(Tuning.CameraRollDeg) * lean * (State.drifting and 1.7 or 1)
+		-- smooth noise, not random jumps: it rattles instead of flickering
+		local t = os.clock() * 22
+		shot *= CFrame.new(math.noise(t, 1.5) * s, math.noise(t, 7.5) * s + dip, 0)
+			* CFrame.Angles(0, 0, roll + math.noise(t, 13.5) * s * 0.02)
 	end
+	camera.CFrame = shot
 end)

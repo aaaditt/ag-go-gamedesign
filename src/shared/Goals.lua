@@ -47,6 +47,18 @@ function Goals.nextEvent(player: Player, id: string): Challenges.ChallengeDef?
 	return nil
 end
 
+-- The most one run of this event can pay (win it, all three stars). Keep in step with the
+-- finish handler in DataService. Clearing it the first time adds FIRST_CLEAR.
+Goals.FIRST_CLEAR = 300
+function Goals.topReward(def: Challenges.ChallengeDef): number
+	if def.mode == "Showdown" then
+		return 100 + 200 + 250 + 50 -- its stars count wins, so a run is paid for one
+	elseif def.mode == "GrandRace" or def.mode == "Duel" then
+		return 100 + 200 + 3 * 50
+	end
+	return 100 + 3 * 50
+end
+
 -- one line for the lobby
 function Goals.line(player: Player): string
 	local total = (player:GetAttribute("TotalStars") :: number?) or 0

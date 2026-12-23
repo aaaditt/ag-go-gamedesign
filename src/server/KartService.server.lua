@@ -76,9 +76,14 @@ local function buildKart(player: Player): Model
 		local cards = HttpService:JSONDecode(player:GetAttribute("CardsJson") :: string)
 		card = cards[(player:GetAttribute("ActiveCard") :: number?) or 1]
 	end)
+	local levels: any = nil
+	pcall(function()
+		levels = HttpService:JSONDecode(player:GetAttribute("OwnedJson") :: string)
+	end)
 	KartModel.Build(kart, chassis, {
 		loadout = card and card.loadout or {},
 		paint = Rivals.paintColor(card and card.paint),
+		levels = levels, -- upgrades show as finer metal
 	}, true)
 
 	local seat = Instance.new("Seat")

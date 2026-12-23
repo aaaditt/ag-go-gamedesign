@@ -24,8 +24,12 @@
     },
     "Lighting": {
       "$properties": {
-        "Brightness": 2,
-        "ClockTime": 14
+        "Brightness": 2.8,
+        "ClockTime": 9.2,
+        "GlobalShadows": true,
+        "LightingStyle": "Realistic",
+        "EnvironmentDiffuseScale": 0.3,
+        "EnvironmentSpecularScale": 0.7
       }
     }
   }

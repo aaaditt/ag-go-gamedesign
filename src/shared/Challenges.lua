@@ -21,10 +21,29 @@ export type ChallengeDef = {
 	rivalCruise: number?,
 	rivalId: string?,
 	winsNeeded: number?,
+	par: { number }?, -- seconds to beat for bronze, silver, gold
 }
 
 local WORLD_RATING = { 0, 125, 185, 250 }
 local RUNG = { 0, 8, 16, 24, 32, 45 }
+
+-- Medal times follow the course's own length and the pace of the rival who guards it, so
+-- they stay fair when a course changes. Shares of that rival's cruising speed:
+local MEDAL_PACE = { 0.82, 0.98, 1.12 }
+local MODE_SLACK = { CogRush = 1.1, GateRun = 1.08 } -- cogs and gates pull you off the fast line
+
+local function parFor(t: Tracks.TrackDef, def: ChallengeDef): { number }
+	local length = 0
+	for _, s in t.segments do
+		length += s.loop and 2 * math.pi * (s.radius or 0) or s.length
+	end
+	local par = {}
+	for i, pace in MEDAL_PACE do
+		local seconds = length / (t.rivalCruise * pace) * (MODE_SLACK[def.mode] or 1)
+		par[i] = math.floor(math.min(seconds, def.timeLimit or math.huge) * 2 + 0.5) / 2
+	end
+	return par
+end
 
 local ladders: { [string]: { ChallengeDef } } = {}
 local byId: { [string]: ChallengeDef } = {}
@@ -46,6 +65,7 @@ for _, t in Tracks.list do
 	}
 	ladders[t.id] = ladder
 	for _, c in ladder do
+		c.par = parFor(t, c)
 		byId[c.id] = c
 	end
 end
@@ -54,4 +74,50 @@ local function ladderFor(trackId: string): { ChallengeDef }
 	return ladders[trackId] or ladders[Tracks.DEFAULT]
 end
 
-return { byId = byId, ladderFor = ladderFor, DEFAULT = Tracks.DEFAULT .. "_race" }
+-- ============ medals ============
+-- A medal comes from your best time alone: 1 bronze, 2 silver, 3 gold. Gold counts for
+-- three towards the collection, because it includes the two below it.
+local MEDAL_NAMES = { "Bronze", "Silver", "Gold" }
+local MILESTONES = {
+	{ medals = 5, coins = 200 },
+	{ medals = 15, coins = 400 },
+	{ medals = 30, coins = 700 },
+	{ medals = 60, coins = 1200 },
+	{ medals = 100, coins = 2000 },
+	{ medals = 150, coins = 3000 },
+	{ medals = #Tracks.list * 6 * 3, coins = 6000 }, -- every gold there is
+}
+
+local function medalFor(def: ChallengeDef, seconds: number?): number
+	local medal = 0
+	for i, par in def.par or {} do
+		if seconds and seconds <= par then
+			medal = i
+		end
+	end
+	return medal
+end
+
+-- every medal held, and how many they add up to
+local function medalsFrom(bestTimes: { [string]: number }): ({ [string]: number }, number)
+	local medals, total = {}, 0
+	for id, seconds in bestTimes do
+		local def = byId[id]
+		local medal = def and medalFor(def, seconds) or 0
+		if medal > 0 then
+			medals[id] = medal
+			total += medal
+		end
+	end
+	return medals, total
+end
+
+return {
+	byId = byId,
+	ladderFor = ladderFor,
+	DEFAULT = Tracks.DEFAULT .. "_race",
+	MEDAL_NAMES = MEDAL_NAMES,
+	MILESTONES = MILESTONES,
+	medalFor = medalFor,
+	medalsFrom = medalsFrom,
+}

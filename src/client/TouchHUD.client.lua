@@ -1,59 +1,73 @@
 --!strict
--- M8 W8.4: on-screen controls for touch devices. Writes to InputState;
--- KartController merges it with keyboard input.
+-- On-screen controls for touch devices: round, thumb-sized, each with a drawn icon.
+-- Writes to InputState; KartController merges it with keyboard input.
 
 local GuiService = game:GetService("GuiService")
-local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local InputState = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("InputState"))
-local Prompts = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Prompts"))
-local Bus = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("ClientBus"))
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local InputState = require(Shared:WaitForChild("InputState"))
+local Prompts = require(Shared:WaitForChild("Prompts"))
+local Bus = require(Shared:WaitForChild("ClientBus"))
+local HudKit = require(Shared:WaitForChild("HudKit"))
+local K = require(Shared:WaitForChild("UIKit"))
 
-local player = Players.LocalPlayer
-local gui = Instance.new("ScreenGui")
-gui.Name = "TouchHUD"
-gui.ResetOnSpawn = false
+local gui = K.screen("TouchHUD")
 gui.Enabled = false
-gui.Parent = player:WaitForChild("PlayerGui")
 
-local function holdButton(text: string, pos: UDim2, size: UDim2, color: Color3, onDown: () -> (), onUp: () -> ()): TextButton
-	local b = Instance.new("TextButton")
-	b.Text = text
-	b.Position = pos
-	b.Size = size
-	b.BackgroundColor3 = color
-	b.BackgroundTransparency = 0.35
-	b.TextScaled = true
-	b.Font = Enum.Font.GothamBold
-	b.TextColor3 = Color3.new(1, 1, 1)
-	b.AutoButtonColor = true
-	b.Parent = gui
-	local c = Instance.new("UICorner")
-	c.CornerRadius = UDim.new(0.3, 0)
-	c.Parent = b
+type Control = {
+	button: TextButton,
+	icon: Frame,
+	label: TextLabel?,
+	x: number, -- centre, as a share of the width
+	high: boolean, -- the small row above the steering
+	size: number, -- share of the full thumb size
+}
+local controls: { Control } = {}
+
+local function setLook(c: Control, down: boolean)
+	c.button.BackgroundColor3 = down and K.INK3 or K.INK
+	c.button.BackgroundTransparency = down and 0 or 0.2
+end
+
+local function control(icon: string, text: string?, x: number, high: boolean, size: number, color: Color3, onDown: () -> (), onUp: () -> ()): Control
+	local b = K.new("TextButton", { AnchorPoint = Vector2.new(0.5, 0.5), Text = "", AutoButtonColor = false, ZIndex = 2 }, gui) :: TextButton
+	K.new("UICorner", { CornerRadius = UDim.new(0.5, 0) }, b)
+	K.new("UIStroke", { Color = color, Thickness = 3, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, b)
+	local c: Control = {
+		button = b,
+		icon = HudKit.icon(b, icon, UDim2.fromScale(0.46, 0.46), UDim2.fromScale(0.5, text and 0.4 or 0.5), K.CREAM, K.INK),
+		label = text and K.text(b, text, 14, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.77), Size = UDim2.fromScale(0.72, 0.2), TextScaled = true, FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center }) or nil,
+		x = x,
+		high = high,
+		size = size,
+	}
+	setLook(c, false)
 	b.InputBegan:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.Touch then
+			setLook(c, true)
 			onDown()
 		end
 	end)
 	b.InputEnded:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.Touch then
+			setLook(c, false)
 			onUp()
 		end
 	end)
-	return b
+	table.insert(controls, c)
+	return c
 end
 
 -- steering: bottom-left pair
-holdButton("◀", UDim2.new(0.03, 0, 0.74, 0), UDim2.new(0.1, 0, 0.16, 0), Color3.fromRGB(70, 90, 130), function()
+control("left", nil, 0.08, false, 1, K.TEAL, function()
 	InputState.steer = -1
 end, function()
 	if InputState.steer < 0 then
 		InputState.steer = 0
 	end
 end)
-holdButton("▶", UDim2.new(0.15, 0, 0.74, 0), UDim2.new(0.1, 0, 0.16, 0), Color3.fromRGB(70, 90, 130), function()
+control("right", nil, 0.2, false, 1, K.TEAL, function()
 	InputState.steer = 1
 end, function()
 	if InputState.steer > 0 then
@@ -62,52 +76,114 @@ end, function()
 end)
 
 -- right cluster. The engine runs by itself unless braking: two thumbs can't do it all
-holdButton("BRAKE", UDim2.new(0.62, 0, 0.77, 0), UDim2.new(0.1, 0, 0.13, 0), Color3.fromRGB(120, 60, 60), function()
+control("brake", "BRAKE", 0.67, false, 0.85, K.BAD, function()
 	InputState.brake = true
 	InputState.throttle = false
 end, function()
 	InputState.brake = false
 	InputState.throttle = true
 end)
-holdButton("SKID", UDim2.new(0.74, 0, 0.74, 0), UDim2.new(0.1, 0, 0.16, 0), Color3.fromRGB(150, 110, 60), function()
+control("skid", "SKID", 0.79, false, 1, K.BRASS, function()
 	InputState.drift = true
 end, function()
 	InputState.drift = false
 end)
-local steam = holdButton("STEAM", UDim2.new(0.86, 0, 0.74, 0), UDim2.new(0.1, 0, 0.16, 0), Color3.fromRGB(180, 80, 80), function()
+local function liftDown()
 	InputState.launchHeld = true
 	InputState.glideHeld = true
-end, function()
+end
+local function liftUp()
 	InputState.launchHeld = false
 	InputState.glideHeld = false
-end)
+end
+control("glide", "GLIDE", 0.91, false, 1, K.CORAL, liftDown, liftUp)
 -- tap: back on the road; hold: restart
-holdButton("BACK", UDim2.new(0.03, 0, 0.6, 0), UDim2.new(0.08, 0, 0.1, 0), Color3.fromRGB(58, 74, 110), function()
+local backHeld = false
+control("back", nil, 0.07, true, 0.66, K.SAND, function()
+	backHeld = true
 	Bus.fire("recoverDown")
 end, function()
-	Bus.fire("recoverUp")
+	if backHeld then
+		backHeld = false
+		Bus.fire("recoverUp")
+	end
 end)
-holdButton("HORN", UDim2.new(0.13, 0, 0.6, 0), UDim2.new(0.08, 0, 0.1, 0), Color3.fromRGB(150, 110, 60), function()
+control("horn", nil, 0.17, true, 0.66, K.SAND, function()
 	Bus.fire("horn")
 end, function() end)
--- At the start line the event list covers the right side, so there is one button, in the
--- middle under the gauge. The driving buttons come out once the rig is rolling.
-local function arrange(rolling: boolean)
-	for _, b in gui:GetChildren() do
-		if b:IsA("TextButton") then
-			b.Visible = rolling or b == steam
+
+-- At the start line the event list covers the right side, so there is one wide button, in
+-- the middle under the gauge. The driving buttons come out once the rig is rolling.
+local steam = control("steam", "HOLD FOR STEAM", 0.5, false, 1, K.CORAL, liftDown, liftUp)
+steam.icon.Size = UDim2.fromScale(0.62, 0.62)
+steam.icon.SizeConstraint = Enum.SizeConstraint.RelativeYY
+steam.icon.Position = UDim2.fromScale(0.17, 0.5)
+if steam.label then
+	steam.label.Position = UDim2.fromScale(0.61, 0.5)
+	steam.label.Size = UDim2.fromScale(0.64, 0.42)
+end
+
+-- Round needs pixels: a share of the height, but always something a thumb can hit. The
+-- bottom row also has to stay under the gadget button, which ends 132 pixels up.
+local GADGET_BOTTOM = 132
+local function resize()
+	local screen = gui.AbsoluteSize
+	local thumb = math.floor(math.clamp(math.min(screen.Y * 0.19, screen.X * 0.115), 54, 104))
+	local gap = math.min(screen.Y * 0.085, GADGET_BOTTOM - 6 - thumb)
+	for _, c in controls do
+		if c == steam then
+			c.button.Position = UDim2.fromScale(c.x, 0.92)
+			c.button.Size = UDim2.fromScale(0.22, 0.14)
+			continue
+		end
+		local d = math.floor(thumb * c.size)
+		local up = c.high and gap + thumb + 8 + d / 2 or gap + d / 2
+		c.button.Position = UDim2.new(c.x, 0, 1, -up)
+		c.button.Size = UDim2.fromOffset(d, d)
+	end
+end
+gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(resize)
+resize()
+
+-- A button hidden under a thumb never reports the thumb lifting, so let go of everything
+-- whenever the set of buttons changes.
+local function letGo()
+	InputState.steer = 0
+	InputState.throttle = gui.Enabled
+	InputState.brake = false
+	InputState.drift = false
+	liftUp()
+	for _, c in controls do
+		setLook(c, false)
+	end
+	if backHeld then
+		backHeld = false
+		task.defer(Bus.fire, "recoverUp") -- after the rig has heard about the finish or reset
+	end
+end
+
+type Stage = "waiting" | "rolling" | "over"
+local function arrange(stage: Stage)
+	for _, c in controls do
+		if c == steam then
+			c.button.Visible = stage == "waiting"
+		else
+			c.button.Visible = stage == "rolling"
 		end
 	end
-	steam.Text = rolling and "GLIDE" or "STEAM"
-	steam.Position = rolling and UDim2.fromScale(0.86, 0.74) or UDim2.fromScale(0.39, 0.85)
-	steam.Size = rolling and UDim2.fromScale(0.1, 0.16) or UDim2.fromScale(0.22, 0.14)
+	if gui.Enabled then -- a keyboard player's inputs are none of our business
+		letGo()
+	end
 end
-arrange(false)
+arrange("waiting")
 Bus.on("launch", function()
-	arrange(true)
+	arrange("rolling")
 end)
 Bus.on("reset", function()
-	arrange(false)
+	arrange("waiting")
+end)
+Bus.on("finished", function()
+	arrange("over") -- the results card has its own buttons
 end)
 
 -- visible in play mode, while the player is using the touchscreen
@@ -115,12 +191,7 @@ local playing = false
 local function refresh()
 	gui.Enabled = playing and Prompts.onTouch()
 	GuiService.TouchControlsEnabled = not playing -- Roblox's own thumbstick is for walking
-	InputState.steer = 0
-	InputState.throttle = gui.Enabled
-	InputState.brake = false
-	InputState.drift = false
-	InputState.launchHeld = false
-	InputState.glideHeld = false
+	letGo()
 end
 Bus.on("playMode", function(active: boolean)
 	playing = active

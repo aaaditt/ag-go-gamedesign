@@ -2,205 +2,170 @@
 -- The Works yard: the walk-around lobby. Runs ONCE; if a Lobby exists in the
 -- saved place (hand-designed) it is never touched. Scripts only need the named
 -- anchor parts: SpawnPlatform, PlayPortal, GaragePortal, MultiplayerPortal,
--- MapBoard, GadgetStand.
+-- MapBoard, GadgetStand. Nicer with, but fine without: ShowRig, Marquee, JobsBoard,
+-- TopBoard, BellLever, Bell.
+--
+-- This file lays the ground, the edge and the gates. LobbyWorks is the building behind
+-- them, LobbyFair is what stands on the plaza. Budget: 1,400 parts, 10 PointLights.
 
-local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local Shared = ReplicatedStorage:WaitForChild("Shared")
-local KartModel = require(Shared:WaitForChild("KartModel"))
-local Rivals = require(Shared:WaitForChild("Rivals"))
 
--- a terrace in the open air, looking down on the first course's start line
-local LOBBY_CF = CFrame.new(0, 1300, 700)
-local INK = Color3.fromRGB(38, 50, 78)
-local CREAM = Color3.fromRGB(255, 244, 220)
-local BRASS = Color3.fromRGB(222, 170, 72)
-local CORAL = Color3.fromRGB(242, 92, 66)
-local TEAL = Color3.fromRGB(38, 160, 150)
-local WOOD = Color3.fromRGB(150, 106, 68)
-local UP = CFrame.Angles(0, 0, math.rad(90))
-local CYL = Enum.PartType.Cylinder
+local Tracks = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Tracks"))
+local Kit = require(script.Parent:WaitForChild("LobbyKit"))
+local Works = require(script.Parent:WaitForChild("LobbyWorks"))
+local Fair = require(script.Parent:WaitForChild("LobbyFair"))
+
+local part, solid, drum = Kit.part, Kit.solid, Kit.drum
 local M = Enum.Material
+local v = Vector3.new
+local at = CFrame.new
+local WALL_TOP = 75 -- higher than any toy can throw you
 
 local LobbyGen = {}
 
-local function label(target: BasePart, face: Enum.NormalId, text: string, color: Color3)
-	local gui = Instance.new("SurfaceGui")
-	gui.Face = face
-	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
-	gui.PixelsPerStud = 40
-	local t = Instance.new("TextLabel")
-	t.Size = UDim2.fromScale(0.94, 0.8)
-	t.Position = UDim2.fromScale(0.03, 0.1)
-	t.BackgroundTransparency = 1
-	t.TextScaled = true
-	t.FontFace = Font.new("rbxasset://fonts/families/Oswald.json", Enum.FontWeight.Bold)
-	t.Text = text
-	t.TextColor3 = color
-	t.Parent = gui
-	gui.Parent = target
+-- unseen, so nobody can fall or be thrown off
+local function wall(lobby: Folder, size: Vector3, cf: CFrame)
+	local w = solid(lobby, "Wall", size, cf, Kit.INK)
+	w.Transparency = 1
+	w.CanQuery = false -- the camera may look through
+	w.CastShadow = false
+end
+
+local function ground(lobby: Folder)
+	drum(lobby, "PlazaFloor", v(0, -6, 0), 6, 150, Color3.fromRGB(158, 146, 138), M.Cobblestone, true)
+	drum(lobby, "Rim", v(0, -4.5, 0), 3, 154, Kit.BRASS, M.Metal, true)
+	drum(lobby, "Under", v(0, -22, 0), 16, 116, Kit.INK, M.Metal)
+	drum(lobby, "Under", v(0, -40, 0), 18, 70, Kit.IRON, M.Metal)
+	drum(lobby, "Under", v(0, -54, 0), 14, 26, Kit.BRASS, M.Metal)
+
+	-- paving, each layer a little prouder than the last so they never flicker
+	drum(lobby, "PavingEdge", v(0, 0, 0), 0.08, 108, Kit.BRASS, M.Metal)
+	drum(lobby, "Paving", v(0, 0, 0), 0.14, 106, Color3.fromRGB(186, 122, 92), M.Brick)
+	drum(lobby, "PavingEdge", v(0, 0, 0), 0.2, 50, Kit.BRASS, M.Metal)
+	drum(lobby, "Paving", v(0, 0, 0), 0.26, 48, Kit.STONE, M.Limestone)
+	part(lobby, "AvenueEdge", v(15.4, 0.32, 104), at(0, 0.16, -3), Kit.BRASS, M.Metal)
+	part(lobby, "Avenue", v(14, 0.38, 104), at(0, 0.19, -3), Kit.WOOD, M.WoodPlanks)
+	for i = 0, 4 do -- arrows to the race gate
+		for _, s in { -1, 1 } do
+			local arm = at(s * 1.9, 0.4, 26 - i * 15) * CFrame.Angles(0, math.rad(-s * 40), 0)
+			part(lobby, "Arrow", v(5.6, 0.1, 1.5), arm, Kit.CORAL, M.SmoothPlastic)
+		end
+	end
+end
+
+local function edge(lobby: Folder, anchor: BasePart)
+	local LAMP_TOP = 17
+	local function lampAt(k: number): Vector3
+		return (CFrame.Angles(0, math.rad(22.5 + k * 45), 0) * at(0, LAMP_TOP, 70)).Position
+	end
+	for k = 0, 31 do
+		local a = CFrame.Angles(0, math.rad(k * 11.25), 0)
+		if k < 15 or k > 17 then -- the gap leads through the Works to the balcony
+			solid(lobby, "Rail", v(14.6, 0.8, 1), a * at(0, 4.4, 73), Kit.BRASS, M.Metal)
+			part(lobby, "Kerb", v(14.6, 1, 1.4), a * at(0, 0.5, 73), Kit.STONE, M.Limestone)
+			local guard = part(lobby, "Guard", v(14.6, 3.4, 0.3), a * at(0, 2.6, 73), Kit.CREAM, M.Glass)
+			guard.Transparency = 0.8
+			solid(lobby, "Post", v(1.2, 5.4, 1.2), a * at(7.2, 2.7, 73), Kit.INK, M.Metal)
+			wall(lobby, v(14.8, WALL_TOP, 1), a * at(0, WALL_TOP / 2, 73.6))
+		end
+	end
+	for k = 0, 7 do
+		local top = lampAt(k)
+		local foot = v(top.X, 0, top.Z)
+		drum(lobby, "LampFoot", foot, 1.6, 2.6, Kit.BRASS, M.Metal, true)
+		drum(lobby, "LampPost", foot, 15, 0.9, Kit.INK, M.Metal, true)
+		local bulb = part(lobby, "Lamp", Vector3.one * 2.6, at(foot + v(0, 16.2, 0)), Kit.GLOW, M.Neon, Kit.BALL)
+		drum(lobby, "LampCap", foot + v(0, 17.2, 0), 0.7, 3, Kit.INK, M.Metal)
+		if k < 2 or k > 5 then -- the front half is lit by the Works
+			Kit.light(bulb, 32, 1)
+		end
+		if k ~= 3 then -- 3 to 4 would cross the Works
+			Kit.rope(anchor, top, lampAt(k + 1), 4, 13, k % 2 == 0 and "lamps" or "flags")
+		end
+	end
+
+	-- the Works and its balcony: close the corners, and the air above the bridge
+	for _, s in { -1, 1 } do
+		wall(lobby, v(1, WALL_TOP, 8), at(s * 22, WALL_TOP / 2, -73))
+		wall(lobby, v(1, 30, 8), at(s * 13.6, 15, -101.4))
+	end
+	wall(lobby, v(44, WALL_TOP - 28, 1), at(0, 28 + (WALL_TOP - 28) / 2, -75))
+	wall(lobby, v(28, 30, 1), at(0, 15, -105.2))
+end
+
+-- Two pillars, a sign and a glowing doorway. The doorway carries the anchor's name.
+local function gateway(lobby: Folder, cf: CFrame, name: string, words: string, under: string, color: Color3, big: number)
+	local half = 8.5 * big
+	local signY, signW, signH = 18 * big + 3, 21 * big, 6.4 * big
+	for _, s in { -1, 1 } do
+		local foot = (cf * at(s * half, 0, 0)).Position
+		solid(lobby, "GateFoot", v(5, 2.4, 5), cf * at(s * half, 1.2, 0), Kit.STONE, M.Limestone)
+		drum(lobby, "GatePillar", foot, 18 * big, 3.2, color, M.Metal, true)
+		for _, y in { 5, 11 } do
+			drum(lobby, "GateBand", foot + v(0, y * big, 0), 0.8, 3.8, Kit.BRASS, M.Metal)
+		end
+		part(lobby, "GateLamp", Vector3.one * 2.4, cf * at(s * (signW / 2 + 0.4), signY + signH / 2 + 1, 0), Kit.GLOW, M.Neon, Kit.BALL)
+	end
+	part(lobby, "GateBeam", v(half * 2 + 4, 1.6, 2.6), cf * at(0, 16.6 * big, 0), Kit.INK, M.Metal)
+	local sign = part(lobby, "GateSign", v(signW, signH, 1.6), cf * at(0, signY, 0), Kit.INK, M.Metal)
+	Kit.label(sign, Enum.NormalId.Back, words, Kit.CREAM, under)
+	Kit.label(sign, Enum.NormalId.Front, words, Kit.CREAM, under)
+	part(lobby, "SignTrim", v(signW + 1.4, signH + 1.4, 1.2), cf * at(0, signY, 0), color, M.Metal)
+	local bulbs = math.floor(signW / 2.6)
+	for i = 0, bulbs do
+		part(lobby, "SignBulb", Vector3.one * 0.7, cf * at((i / bulbs - 0.5) * signW, signY - signH / 2 - 0.4, 1), Kit.GLOW, M.Neon, Kit.BALL)
+	end
+	part(lobby, "GateStep", v(half * 2 - 3, 0.5, 5), cf * at(0, 0.25, 0), Kit.BRASS, M.DiamondPlate)
+
+	local door = part(lobby, name, v(half * 2 - 3, 15.4 * big, 1.6), cf * at(0, 8 * big, 0), color, M.Neon)
+	door.Transparency = 0.55
+	door.CanTouch = true
+	door.CastShadow = false
+	local motes = Kit.steam(door, 5, 2, 3)
+	motes.Name = "Motes"
+	motes.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+	motes.Color = ColorSequence.new(Kit.CREAM)
+	motes.Size = NumberSequence.new(0.7, 0)
+	motes.EmissionDirection = Enum.NormalId.Back
+	return door
 end
 
 function LobbyGen.Build(): Folder
 	local lobby = Instance.new("Folder")
 	lobby.Name = "Lobby"
 
-	local function part(name: string, size: Vector3, cf: CFrame, color: Color3, material: Enum.Material?, shape: Enum.PartType?): Part
-		local p = Instance.new("Part")
-		p.Anchored = true
-		p.Name = name
-		p.Size = size
-		p.CFrame = LOBBY_CF * cf
-		p.Color = color
-		p.Material = material or M.SmoothPlastic
-		if shape then
-			p.Shape = shape
-		end
-		p.TopSurface = Enum.SurfaceType.Smooth
-		p.BottomSurface = Enum.SurfaceType.Smooth
-		p.Parent = lobby
-		return p
-	end
+	-- holds the ropes' attachments, so they can use the same coordinates as the parts
+	local anchor = part(lobby, "RopeAnchor", Vector3.one, CFrame.identity, Kit.INK)
+	anchor.Transparency = 1
 
-	-- a round toothed plate on the wall or floor, turning slowly
-	local function gear(cf: CFrame, radius: number, color: Color3, speed: number)
-		local model = Instance.new("Model")
-		model.Name = "Gear"
-		local disc = part("Disc", Vector3.new(1, radius * 2, radius * 2), cf, color, M.Metal, CYL)
-		disc.CanCollide = false
-		disc.Parent = model
-		model.PrimaryPart = disc
-		for k = 0, 5 do
-			local tooth = part("Tooth", Vector3.new(1, radius * 2.35, radius * 0.32), cf * CFrame.Angles(math.rad(k * 30), 0, 0), color, M.Metal)
-			tooth.CanCollide = false
-			tooth.Parent = model
-		end
-		local hub = part("Hub", Vector3.new(1.4, radius * 0.7, radius * 0.7), cf, INK, M.Metal, CYL)
-		hub.CanCollide = false
-		hub.Parent = model
-		model:SetAttribute("SpinAxis", Vector3.xAxis)
-		model:SetAttribute("SpinSpeed", speed)
-		model.Parent = lobby
-		CollectionService:AddTag(model, "Spinner")
-	end
+	ground(lobby)
+	edge(lobby, anchor)
 
-	-- floating round yard: cobbles, a brass rim, planked inner ring
-	part("PlazaFloor", Vector3.new(6, 150, 150), CFrame.new(0, -3, 0) * UP, Color3.fromRGB(150, 140, 146), M.Cobblestone, CYL)
-	part("Rim", Vector3.new(3, 154, 154), CFrame.new(0, -3, 0) * UP, BRASS, M.Metal, CYL)
-	part("Under", Vector3.new(16, 110, 110), CFrame.new(0, -14, 0) * UP, INK, M.Metal, CYL)
-	part("Inner", Vector3.new(0.4, 60, 60), CFrame.new(0, 0.1, 0) * UP, WOOD, M.WoodPlanks, CYL)
-
-	-- railing and lamp posts round the edge
-	for k = 0, 31 do
-		local a = CFrame.Angles(0, math.rad(k * 11.25), 0)
-		part("Rail", Vector3.new(14.6, 1, 1), a * CFrame.new(0, 4, 73), BRASS, M.Metal)
-		part("Guard", Vector3.new(14.6, 9, 0.5), a * CFrame.new(0, 4.5, 73.4), CREAM, M.Glass).Transparency = 0.88
-		part("Post", Vector3.new(1.2, 5, 1.2), a * CFrame.new(7.2, 2.5, 73), INK, M.Metal)
-		if k % 4 == 2 then
-			part("LampPost", Vector3.new(16, 1, 1), a * CFrame.new(0, 8, 70) * UP, INK, M.Metal, CYL)
-			local bulb = part("Lamp", Vector3.one * 3.4, a * CFrame.new(0, 17, 70), Color3.fromRGB(255, 220, 150), M.Neon, Enum.PartType.Ball)
-			local light = Instance.new("PointLight")
-			light.Color = bulb.Color
-			light.Range = 30
-			light.Parent = bulb
-		end
-	end
-
-	-- spawn
 	local spawnLoc = Instance.new("SpawnLocation")
 	spawnLoc.Name = "SpawnPlatform"
-	spawnLoc.Size = Vector3.new(12, 1, 12)
-	spawnLoc.CFrame = LOBBY_CF * CFrame.new(0, 0.3, 44)
+	spawnLoc.Size = v(12, 1, 10)
+	spawnLoc.CFrame = Kit.LOBBY_CF * at(0, 0.3, 44) -- faces the race gate
 	spawnLoc.Anchored = true
 	spawnLoc.Neutral = true
 	spawnLoc.Duration = 0
-	spawnLoc.Color = TEAL
-	spawnLoc.Material = M.Metal
+	spawnLoc.Color = Kit.TEAL
+	spawnLoc.Material = M.DiamondPlate
 	spawnLoc.TopSurface = Enum.SurfaceType.Smooth
 	spawnLoc.Parent = lobby
+	part(lobby, "SpawnTrim", v(13, 0.9, 11), at(0, 0.25, 44), Kit.BRASS, M.Metal)
 
-	-- turntable with a show rig on it
-	part("Turntable", Vector3.new(2, 24, 24), CFrame.new(0, 1.2, 0) * UP, INK, M.Metal, CYL)
-	part("TurntableRim", Vector3.new(0.5, 25, 25), CFrame.new(0, 1.9, 0) * UP, BRASS, M.Metal, CYL)
-	local show = Instance.new("Model")
-	show.Name = "ShowRig"
-	local root = Instance.new("Part")
-	root.Name = "Chassis"
-	root.Size = Vector3.new(6, 2, 9)
-	root.Anchored = true
-	root.CFrame = LOBBY_CF * CFrame.new(0, 5.8, 0)
-	root.Parent = show
-	show.PrimaryPart = root
-	KartModel.Build(show, root, {
-		loadout = { frame = "beetle", engine = "turbine", wheels = "wire", nose = "lamp", wing = "biplane", block = "gyro" },
-		paint = Rivals.paintColor("coral"),
-		driver = true,
-	}, false)
-	show:SetAttribute("SpinAxis", Vector3.yAxis)
-	show:SetAttribute("SpinSpeed", 0.4)
-	show.Parent = lobby
-	CollectionService:AddTag(show, "Spinner")
+	-- all three gates face the spawn, clear of the panels at the screen's edges
+	local race = gateway(lobby, at(0, 0, -56), "PlayPortal", "RACE", "Walk in to start", Kit.CORAL, 1.2)
+	Kit.light(race, 30, 1.4)
+	gateway(lobby, at(-38, 0, -42) * CFrame.Angles(0, math.rad(24), 0), "GaragePortal", "WORKSHOP", "Build your rig", Kit.BRASS, 1)
+	gateway(lobby, at(38, 0, -42) * CFrame.Angles(0, math.rad(-24), 0), "MultiplayerPortal", "GROUP RACE", "Everyone starts together", Kit.TEAL, 1)
 
-	-- gateways: two pillars, a sign, a glowing doorway (the doorway is the anchor)
-	local function gateway(cf: CFrame, name: string, text: string, color: Color3)
-		for _, s in { -1, 1 } do
-			part("GatePillar", Vector3.new(15, 4, 4), cf * CFrame.new(s * 9, 7.5, 0) * UP, color, M.Metal, CYL)
-			part("GateFoot", Vector3.new(6, 2, 6), cf * CFrame.new(s * 9, 1, 0), INK, M.Metal)
-			part("GateCap", Vector3.one * 5, cf * CFrame.new(s * 9, 16, 0), BRASS, M.Metal, Enum.PartType.Ball)
-		end
-		local sign = part("GateSign", Vector3.new(24, 5.5, 1.4), cf * CFrame.new(0, 18.5, 0), INK, M.Metal)
-		label(sign, Enum.NormalId.Front, text, CREAM)
-		label(sign, Enum.NormalId.Back, text, CREAM)
-		part("SignTrim", Vector3.new(25, 6.5, 1), cf * CFrame.new(0, 18.5, 0), color, M.Metal)
-		local door = part(name, Vector3.new(14, 14, 3), cf * CFrame.new(0, 7, 0), color, M.ForceField)
-		door.CanCollide = false
-		door.Transparency = 0.4
-	end
-	gateway(CFrame.new(0, 0, -58), "PlayPortal", "RACE", CORAL)
-	gateway(CFrame.new(-55, 0, -18) * CFrame.Angles(0, math.rad(72), 0), "GaragePortal", "WORKSHOP", BRASS)
-	gateway(CFrame.new(55, 0, -18) * CFrame.Angles(0, math.rad(-72), 0), "MultiplayerPortal", "GROUP RACE", TEAL)
-
-	-- the works itself, behind the race gate
-	part("Hall", Vector3.new(58, 34, 20), CFrame.new(0, 14, -86), Color3.fromRGB(176, 92, 70), M.Brick)
-	for i = -1, 1 do -- saw-tooth roof
-		local roof = Instance.new("WedgePart")
-		roof.Anchored = true
-		roof.Size = Vector3.new(20, 10, 19)
-		roof.CFrame = LOBBY_CF * CFrame.new(i * 19, 36, -86) * CFrame.Angles(0, math.rad(90), 0)
-		roof.Color = INK
-		roof.Material = M.Metal
-		roof.Parent = lobby
-	end
-	for _, x in { -20, 20 } do
-		part("Window", Vector3.new(11, 13, 1), CFrame.new(x, 13, -75.8), Color3.fromRGB(255, 214, 140), M.Neon)
-		part("Mullion", Vector3.new(0.8, 13, 1.4), CFrame.new(x, 13, -75.8), INK, M.Metal)
-		part("Mullion", Vector3.new(11, 0.8, 1.4), CFrame.new(x, 13, -75.8), INK, M.Metal)
-	end
-	local title = part("Title", Vector3.new(50, 7, 1), CFrame.new(0, 27, -75.6), INK, M.Metal)
-	label(title, Enum.NormalId.Back, "TUMBLEDOWN WORKS", BRASS)
-	local faceOut = CFrame.Angles(0, math.rad(90), 0)
-	gear(CFrame.new(-36, 24, -76) * faceOut, 9, BRASS, 0.5)
-	gear(CFrame.new(-26.5, 37, -76) * faceOut, 6, TEAL, -0.75)
-	gear(CFrame.new(36, 26, -76) * faceOut, 8, CORAL, -0.55)
-
-	-- course board + gadget stand, angled at the spawn
-	local board = part("MapBoard", Vector3.new(18, 11, 1.2), CFrame.new(34, 8, 34) * CFrame.Angles(0, math.rad(48), 0), INK, M.Metal)
-	label(board, Enum.NormalId.Front, "COURSES", CREAM)
-	label(board, Enum.NormalId.Back, "COURSES", CREAM)
-	local stand = part("GadgetStand", Vector3.new(18, 11, 1.2), CFrame.new(-34, 8, 34) * CFrame.Angles(0, math.rad(-48), 0), INK, M.Metal)
-	label(stand, Enum.NormalId.Front, "GADGETS", CREAM)
-	label(stand, Enum.NormalId.Back, "GADGETS", CREAM)
-	for _, b in { board, stand } do
-		local base = LOBBY_CF:ToObjectSpace(b.CFrame)
-		part("BoardTrim", Vector3.new(19.4, 12.4, 0.8), base, BRASS, M.Metal)
-		for _, s in { -1, 1 } do
-			part("BoardLeg", Vector3.new(1.2, 8, 1.2), base * CFrame.new(s * 7, -7, 0), WOOD, M.Wood)
-		end
-	end
-
+	Works.build(lobby, Tracks.byId[Tracks.DEFAULT].name)
+	Fair.build(lobby, anchor)
 	return lobby
 end
 
-LobbyGen.LOBBY_CF = LOBBY_CF
+LobbyGen.LOBBY_CF = Kit.LOBBY_CF
+LobbyGen.BAYS = Fair.BAYS
 
 return LobbyGen

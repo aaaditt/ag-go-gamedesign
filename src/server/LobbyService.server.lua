@@ -28,12 +28,12 @@ local despawnKartBus = Instance.new("BindableEvent")
 despawnKartBus.Name = "DespawnKartBus"
 despawnKartBus.Parent = ServerStorage
 
--- build greybox lobby only if the place doesn't carry a hand-designed one
+-- build the lobby only if the place doesn't carry a hand-designed one
 local lobby = workspace:FindFirstChild("Lobby") :: Folder?
 if not lobby then
 	lobby = LobbyGen.Build()
 	;(lobby :: Folder).Parent = workspace
-	print("[LobbyService] Greybox lobby built — redesign it freely in Studio (keep anchor names)")
+	print("[LobbyService] Lobby built — redesign it freely in Studio (keep anchor names)")
 end
 local lobbyFolder = lobby :: Folder
 
@@ -88,6 +88,24 @@ local function exitToLobby(player: Player)
 	lobbyUiRemote:FireClient(player, { action = "enteredLobby" })
 	teleportToLobby(player)
 end
+
+-- The yard is walled in, but if somebody gets out anyway they come straight back.
+local RESCUE_Y = LobbyGen.LOBBY_CF.Position.Y - 20
+task.spawn(function()
+	while true do
+		task.wait(0.5)
+		local spawnPlatform = lobbyFolder:FindFirstChild("SpawnPlatform") :: BasePart?
+		for _, player in Players:GetPlayers() do
+			local character = player.Character
+			local root = character and character:FindFirstChild("HumanoidRootPart")
+			local racing = inPlayMode[player] or player:GetAttribute("InGroupRace") or workspace:FindFirstChild(player.Name .. "_Kart")
+			if spawnPlatform and character and root and root:IsA("BasePart") and not racing and root.Position.Y < RESCUE_Y then
+				root.AssemblyLinearVelocity = Vector3.zero
+				character:PivotTo(spawnPlatform.CFrame * CFrame.new(0, 4, 0))
+			end
+		end
+	end
+end)
 
 -- portal touch wiring (by anchor name; survives full lobby redesigns)
 local debounce: { [Player]: number } = {}

@@ -1,0 +1,25 @@
+--!strict
+-- What our own rig is doing right now. KartController writes it every step; the camera,
+-- the instruments and the effects only read it, so none of them can change the driving.
+
+return {
+	phase = "none" :: string, -- none, ready (on the launcher), rolling, over (past the line)
+	chassis = nil :: BasePart?,
+	charge = 0, -- boiler pressure, 0 to Tuning.LaunchOverSteam
+	charging = false,
+	speed = 0,
+	steer = 0,
+	braking = false,
+	grounded = false,
+	normal = Vector3.yAxis,
+	groundDist = 3.5, -- chassis centre to the road
+	ground = nil :: BasePart?, -- the piece of road under us
+	drifting = false,
+	driftTime = 0,
+	stage = 0, -- skid charge, 0 to 3
+	boost = 0, -- seconds of boost left
+	boostStage = 0, -- the skid stage that paid for it; 0 = a pad or a gadget
+	scraping = false,
+	railSide = 0, -- which side the rail is on: 1 right, -1 left
+	wrongWay = false,
+}

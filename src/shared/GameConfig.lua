@@ -23,7 +23,7 @@ return {
 		shield = { 9126072453, 0.5 }, -- Sparkle Tone
 		shieldBlocked = { 9125782644, 0.8 }, -- Pot Clank
 		frozen = { 9114277402, 0.6 }, -- Electric Zaps
-		gadget = { 9126229255, 0.7 }, -- Whoosh By
+		gadget = { 9126229255, 0.7 }, -- Whoosh By, for a gadget without a sound of its own
 		incoming = { 80890994815283, 0.5 }, -- Warning Beeps
 		crate = { 9120957636, 0.45 }, -- Wood Crash
 		coin = { 130378474223829, 0.5 }, -- Coin Pickup
@@ -32,26 +32,143 @@ return {
 		star = { 9126073318, 0.6 }, -- Bell Tone Ding, longer
 		land = { 9126155907, 0.5 }, -- Undercarriage Bump
 		finishWin = { 9120974700, 0.7 }, -- crowd surge
-		finishLose = { 96795857757261, 0.5 }, -- Power Down
+		finishLose = { 96795857757261, 0.4 }, -- Power Down
+		stingFirst = { 9114898154, 0.45 }, -- Kazoo Fanfare 5: first over the line
+		stingGood = { 9114898444, 0.4 }, -- Kazoo Fanfare 3: a good finish
+		rankUp = { 9114898840, 0.45 }, -- Kazoo Fanfare 9, over the bell below
+		rankBell = { 132377870366381, 0.5 }, -- Clear Bell Ding
+		perfectLaunch = { 132377870366381, 0.55 }, -- Clear Bell Ding
+		skidStage = { 9118046636, 0.5 }, -- Ratchet Wrench: the skid winds up a notch
+		overtook = { 9126073026, 0.4 }, -- Bell Tone Ding, short
+		overtaken = { 9119226279, 0.5 }, -- Slow Whoosh, Airy Rumble
+		finalStretch = { 9113584754, 0.5 }, -- Brass Hand Bell: the last-lap bell
+		gateBell = { 9114556826, 0.5 }, -- Gas Pump Bell: the group race vote opens
+		-- gadgets (the Glass Dome is `shield`)
+		kickvalve = { 9113059926, 0.8 }, -- Air Chuff
+		clapper = { 9113552058, 0.7 }, -- Boom, Deep Resonant Impact
+		slick = { 86074928120719, 0.7 }, -- Bubble Pops
+		tether = { 9125731958, 0.5 }, -- Phasey Whoosh, Undulating Energy
+		coldsnap = { 9125611419, 0.7 }, -- Ice Freeze, Large Piece Crackles
+		popper = { 9119669074, 0.9 }, -- Suction Pop, Thumb Out of Bottle
+		overdrive = { 9125578928, 0.6 }, -- Giant Steam Chuff
+		arc = { 9114237487, 0.45 }, -- Electric Arcing
+		stopwatch = { 131569005745256, 0.8 }, -- Clock Ticking
+	} :: { [string]: { number } },
+
+	-- several takes of one thing; one is picked at random
+	takes = {
+		pass = { 9119228137, 9119227893, 9119227910 }, -- Slow Whoosh, Beefy, Airy Pass By
+		thunderFar = { 9120018172, 9120018216 }, -- Thunder, Distant Boom
+		thunderNear = { 9120016256, 9120020523, 93488774972627 }, -- Thunder Cracks, Lightning, Crack
 	} :: { [string]: { number } },
 
 	horn = { 9114661198, 0.9 }, -- bus horn, heard around the rig
 	friendCoinMultiplier = 1.1, -- while a friend is in the same server
 
-	-- loops that follow the rig
+	-- loops that follow the rig: { asset id, loudest volume }
 	loops = {
-		engine = { 9112787518, 0.35 }, -- Go Kart Engine Constant
-		wind = { 9125742262, 0.5 }, -- Airy Whooshing
-		skid = { 9120399077, 0.3 }, -- Long Tire Squeal
+		purr = { 9116389552, 0.35 }, -- Deep Fluttering Purr: standing still and pulling away
+		engine = { 9112787518, 0.32 }, -- Go Kart Engine Constant
+		whir = { 9125784565, 0.14 }, -- Propeller Whir: top speed and boosts
+		boiler = { 9119525460, 0.22 }, -- Air Hiss: steam building on the launcher
+		wind = { 9125742262, 0.45 }, -- Airy Whooshing
+		glide = { 9125597791, 0.45 }, -- Hang Glider, Fabric Flapping
+		rollRough = { 9114206844, 0.28 }, -- Dumpster Rumble: wood and stone under the wheels
+		rollGrit = { 9118029220, 0.22 }, -- Raining Sand: grit under the wheels
+		rollIce = { 9119525460, 0.09 }, -- Air Hiss: runners on ice
+		skidStone = { 9120399077, 0.26 }, -- Long Tire Squeal
+		skidDirt = { 9118771237, 0.45 }, -- Sand Slide
+		skidIce = { 9119195079, 0.45 }, -- Slice Ice, Big Slide
+		scrape = { 9112832551, 0.32 }, -- Muffler Drag: along the rail
 	} :: { [string]: { number } },
+	-- What each road material sounds like: shares of rollRough, rollGrit and rollIce, and
+	-- which skid it makes. Anything else sounds like Slate.
+	surfaces = {
+		Cobblestone = { rough = 0.8, grit = 0.6, ice = 0, skid = "skidDirt" },
+		Brick = { rough = 0.5, grit = 1, ice = 0, skid = "skidDirt" },
+		Slate = { rough = 0.4, grit = 0.7, ice = 0, skid = "skidStone" },
+		WoodPlanks = { rough = 1, grit = 0.2, ice = 0, skid = "skidStone" },
+		Ice = { rough = 0.1, grit = 0, ice = 1, skid = "skidIce" },
+	} :: { [string]: { rough: number, grit: number, ice: number, skid: string } },
 	-- how each engine part sounds: pitch, loudness
 	engineVoice = {
-		windup = { 1.15, 0.5 },
-		kettle = { 0.8, 0.9 },
-		twin = { 0.95, 1.1 },
-		turbine = { 1.25, 0.8 },
-		coil = { 1.35, 0.7 },
+		windup = { 1.06, 0.55 },
+		kettle = { 0.86, 0.9 },
+		twin = { 0.95, 1.05 },
+		turbine = { 1.08, 0.8 },
+		coil = { 1.12, 0.7 },
 	} :: { [string]: { number } },
+
+	-- What a place sounds like. A bed is short takes laid over each other so no seam is
+	-- heard; spots are single sounds now and then, somewhere around you.
+	ambience = {
+		yard = {
+			every = { 14, 30 },
+			beds = {
+				{ volume = 0.1, takes = { 9112875543 } }, -- Spanish Party: laughter and talk
+				{ volume = 0.18, takes = { 9114518794, 9114518578 } }, -- Foliage Rustle, Breeze
+			},
+			spots = {
+				{ 9120252715, 0.3 }, -- Train Steam, Lonely Whistle, Distant
+				{ 9114892161, 0.35 }, -- Jungle Bird, Distant
+				{ 9118047756, 0.25 }, -- Ratchet Wrench Winding
+				{ 9120750794, 0.25 }, -- Wind Chimes
+			},
+		},
+		vale = {
+			every = { 6, 14 },
+			beds = {
+				{ volume = 0.35, takes = { 9114518794, 9114518578 } }, -- Foliage Rustle, Breeze
+			},
+			spots = {
+				{ 9114894182, 0.4 }, -- Bird Trill, Three Short Bursts
+				{ 9114892615, 0.35 }, -- Bird Chortle, High Pitched Trill
+				{ 9113845099, 0.3 }, -- Cockatiel, Whistling Chirps
+				{ 9114892161, 0.4 }, -- Jungle Bird, Distant
+				{ 9120829478, 0.5 }, -- Wood Creak: a mill turning
+				{ 9118714213, 0.4 }, -- Rope Creaks: sails and rigging
+				{ 9116204459, 0.3 }, -- Lamb, Distant Birds
+				{ 9113238141, 0.25 }, -- Baby Goats, Horse, Rooster
+			},
+		},
+		kiln = {
+			every = { 9, 20 },
+			beds = {
+				{ volume = 0.3, takes = { 9120697823, 9120698168, 9120697982, 9120698420 } }, -- Howling Wind, Light Rumbling
+			},
+			spots = {
+				{ 9125598512, 0.3 }, -- Hawk
+				{ 9116327452, 0.4 }, -- Loose Rocks
+				{ 9117986116, 0.3 }, -- Fire Bursts, Gas Jet Hiss: a kiln burning
+				{ 9113950421, 0.25 }, -- Coyote, Echo, Distant
+			},
+		},
+		lantern = {
+			every = { 8, 18 },
+			beds = {
+				{ volume = 0.3, takes = { 9125629689, 9125631142, 9125629971 } }, -- Wind Whoosh, Arctic Chill
+			},
+			spots = {
+				{ 9114858761, 0.4 }, -- Ice Cracks 2
+				{ 9114858767, 0.4 }, -- Ice Cracks 1
+				{ 9114858583, 0.35 }, -- Ice Crackle, Large Block
+				{ 9120749869, 0.25 }, -- Wind Chimes: the lanterns
+				{ 9120829478, 0.3 }, -- Wood Creak
+			},
+		},
+		reef = {
+			every = { 9, 20 },
+			beds = {
+				{ volume = 0.3, takes = { 9120612561, 9120612556, 9120614869, 9119679792 } }, -- Waves Roll In
+				{ volume = 0.22, takes = { 9118029218, 9118032880 } }, -- Rain
+			},
+			spots = {
+				{ 9120621122, 0.4 }, -- Wave, Spraying Hiss
+				{ 9113467570, 0.3 }, -- Boat Slide, Wood: a hull shifting
+				{ 9113890366, 0.18 }, -- Conch Shell, Long Notes: a ship's horn
+			},
+		},
+	} :: { [string]: { every: { number }, beds: { { volume: number, takes: { number } } }, spots: { { number } } } },
 
 	-- one track for the yard, one per world
 	music = {
@@ -69,6 +186,9 @@ return {
 		firstBoss = 0, -- recruit your first champion
 		allChampions = 0, -- recruit every champion
 		loopMaster = 0, -- complete a full loop track
+		rank10 = 0, -- reach rank 10
+		rank25 = 0, -- reach rank 25
+		rank50 = 0, -- reach rank 50
 	},
 
 	-- ===== Monetization (create Developer Products / Passes; 0 = disabled) =====

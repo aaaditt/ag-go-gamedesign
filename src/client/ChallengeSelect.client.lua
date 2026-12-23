@@ -8,21 +8,25 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Challenges = require(Shared:WaitForChild("Challenges"))
 local Tracks = require(Shared:WaitForChild("Tracks"))
 local Bus = require(Shared:WaitForChild("ClientBus"))
+local Course = require(Shared:WaitForChild("Course"))
+local Goals = require(Shared:WaitForChild("Goals"))
+local HudKit = require(Shared:WaitForChild("HudKit"))
 local K = require(Shared:WaitForChild("UIKit"))
-local Course = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Course"))
 
 local player = Players.LocalPlayer
 local setChallengeRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("SetChallenge") :: RemoteEvent
 
 local gui = K.screen("EventList", 1)
-local panel = K.frame(gui, UDim2.fromOffset(310, 520), UDim2.new(1, -20, 0.5, 10), K.INK, 16)
+local panel = K.frame(gui, UDim2.fromOffset(340, 500), UDim2.new(1, -20, 0.5, 6), K.INK, 16)
 panel.AnchorPoint = Vector2.new(1, 0.5)
-panel.BackgroundTransparency = 0.08
+panel.BackgroundTransparency = 0.06
 panel.Visible = false
-K.fit(panel)
-local title = K.text(panel, "", 28, { Position = UDim2.fromOffset(18, 10), Size = UDim2.new(1, -36, 0, 36), FontFace = K.DISPLAY, TextColor3 = K.BRASS })
-local rows = K.frame(panel, UDim2.new(1, -24, 1, -60), UDim2.fromOffset(12, 50))
-K.list(rows, 7)
+HudKit.fit(panel, 535) -- the launch controls need the middle
+local title = K.text(panel, "", 28, { Position = UDim2.fromOffset(16, 8), Size = UDim2.new(1, -32, 0, 36), FontFace = K.DISPLAY, TextColor3 = K.BRASS, TextTruncate = Enum.TextTruncate.AtEnd })
+local weekly = K.text(panel, "DOUBLE COINS", 15, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -14, 0, 14), Size = UDim2.fromOffset(112, 24), BackgroundTransparency = 0, BackgroundColor3 = K.CORAL, FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center, Visible = false })
+K.corner(weekly, 6)
+local rows = K.frame(panel, UDim2.new(1, -24, 1, -58), UDim2.fromOffset(12, 48))
+K.list(rows, 6)
 
 local chosen: string? = nil
 local inPlay = false
@@ -33,22 +37,54 @@ local function pick(def: Challenges.ChallengeDef)
 	Bus.fire("challenge", def)
 end
 
+-- closed cards are 58 high, the chosen one 112: 5 * 58 + 112 + gaps = 432
 local function draw()
 	K.clear(rows)
 	local trackId = Course.idOf(player)
 	local rating = (player:GetAttribute("Rating") :: number?) or 0
 	local stars = K.json(player:GetAttribute("StarsJson"))
+	local bests = K.json(player:GetAttribute("BestTimesJson"))
+	local double = workspace:GetAttribute("WeeklyCourse") == trackId
 	title.Text = Tracks.byId[trackId].name:upper()
+	title.Size = UDim2.new(1, double and -146 or -32, 0, 36)
+	weekly.Visible = double
 	for i, def in Challenges.ladderFor(trackId) do
 		local locked = rating < def.ratingRequired and not player:GetAttribute("AdminUnlockAll")
 		local on = def.id == chosen
-		local b = K.new("TextButton", { Size = UDim2.new(1, 0, 0, 68), LayoutOrder = i, BackgroundColor3 = on and K.TEAL:Lerp(K.INK, 0.3) or K.INK2, Text = "", AutoButtonColor = not locked }, rows) :: TextButton
-		K.corner(b, 9)
+		local got = (stars[def.id] :: number?) or 0
+		local best = bests[def.id]
 		local dim = locked and 0.45 or 0
-		K.text(b, def.name, 20, { Position = UDim2.fromOffset(12, 5), Size = UDim2.new(1, -84, 0, 28), FontFace = K.DISPLAY, TextTransparency = dim, TextTruncate = Enum.TextTruncate.AtEnd })
-		K.text(b, locked and ("Needs a %d-rated rig"):format(def.ratingRequired) or def.blurb, 14, { Position = UDim2.fromOffset(12, 31), Size = UDim2.new(1, -20, 0, 34), TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, TextColor3 = locked and K.BAD or K.SAND })
-		K.text(b, K.stars(stars[def.id] or 0, 3), 18, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -10, 0, 6), Size = UDim2.fromOffset(66, 26), TextXAlignment = Enum.TextXAlignment.Right, TextColor3 = K.BRASS, TextTransparency = dim })
-		if not locked then
+		local back = on and K.INK3 or K.INK2
+		local b = K.new("TextButton", { Size = UDim2.new(1, 0, 0, on and 112 or 58), LayoutOrder = i, BackgroundColor3 = back, Text = "", AutoButtonColor = not locked }, rows) :: TextButton
+		K.corner(b, 10)
+		if on then
+			K.new("UIStroke", { Color = K.BRASS, Thickness = 3, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, b)
+		end
+
+		local badge = on and K.CORAL or K.INK
+		local disc = K.frame(b, UDim2.fromOffset(42, 42), UDim2.fromOffset(9, 8), badge, 21)
+		if locked then
+			K.icon(disc, "lock", 26, UDim2.fromOffset(8, 8), K.SAND)
+		else
+			HudKit.icon(disc, HudKit.MODE_ICON[def.mode], UDim2.fromOffset(25, 25), UDim2.fromScale(0.5, 0.5), on and K.CREAM or K.BRASS, badge)
+		end
+
+		K.text(b, def.name, 20, { Position = UDim2.fromOffset(62, 5), Size = UDim2.new(1, -134, 0, 28), FontFace = K.DISPLAY, TextTransparency = dim, TextTruncate = Enum.TextTruncate.AtEnd })
+		K.text(b, K.stars(got, 3), 19, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -10, 0, 6), Size = UDim2.fromOffset(66, 26), TextXAlignment = Enum.TextXAlignment.Right, TextColor3 = K.BRASS, TextTransparency = dim })
+		if locked then
+			K.text(b, ("Needs a %d-rated rig. Yours is %d."):format(def.ratingRequired, rating), 15, { Position = UDim2.fromOffset(62, 31), Size = UDim2.new(1, -72, 0, 20), TextColor3 = K.BAD })
+		else
+			local mine = type(best) == "number" and best or nil
+			local medal = Challenges.medalFor(def, mine)
+			K.text(b, mine and ("Best %.2f s"):format(mine) or "No time yet", 15, { Position = UDim2.fromOffset(62, 31), Size = UDim2.fromOffset(120, 20), FontFace = K.BODY_BOLD, TextColor3 = HudKit.MEDALS[medal] or K.SAND })
+			local reward = Goals.topReward(def) + (got == 0 and Goals.FIRST_CLEAR or 0)
+			K.icon(b, "coin", 16, UDim2.new(1, -116, 0, 33))
+			K.text(b, "up to " .. K.comma(double and reward * 2 or reward), 15, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -10, 0, 31), Size = UDim2.fromOffset(90, 20), FontFace = K.BODY_BOLD, TextColor3 = K.BRASS, TextXAlignment = Enum.TextXAlignment.Right })
+			if on then
+				K.text(b, def.blurb, 16, { Position = UDim2.fromOffset(14, 52), Size = UDim2.new(1, -28, 0, 38), TextWrapped = true, TextColor3 = K.CREAM })
+				local par = def.par and def.par[medal + 1]
+				K.text(b, par and ("%s medal: under %.1f s"):format(Challenges.MEDAL_NAMES[medal + 1], par) or "Gold medal won", 15, { Position = UDim2.fromOffset(14, 89), Size = UDim2.new(1, -28, 0, 18), FontFace = K.BODY_BOLD, TextColor3 = HudKit.MEDALS[math.min(medal + 1, 3)] })
+			end
 			b.Activated:Connect(function()
 				pick(def)
 				draw()
@@ -80,13 +116,15 @@ end)
 player:GetAttributeChangedSignal("CourseId"):Connect(function()
 	task.delay(0.3, sync)
 end)
-for _, attr in { "Rating", "StarsJson", "AdminUnlockAll" } do
-	player:GetAttributeChangedSignal(attr):Connect(function()
-		if panel.Visible then
-			draw()
-		end
-	end)
+local function redraw()
+	if panel.Visible then
+		draw()
+	end
 end
+for _, attr in { "Rating", "StarsJson", "BestTimesJson", "AdminUnlockAll" } do
+	player:GetAttributeChangedSignal(attr):Connect(redraw)
+end
+workspace:GetAttributeChangedSignal("WeeklyCourse"):Connect(redraw)
 Bus.on("playMode", function(active: boolean)
 	inPlay = active
 	panel.Visible = active and not player:GetAttribute("InGroupRace")

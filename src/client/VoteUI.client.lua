@@ -1,0 +1,335 @@
+--!strict
+-- Group races on screen: the vote at the gate, "again?" after the race, and a small sign
+-- in the yard that says when the next one starts. It only shows what MultiplayerService
+-- sends and passes on what is pressed; the server decides.
+
+local GuiService = game:GetService("GuiService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Bus = require(Shared:WaitForChild("ClientBus"))
+local HudKit = require(Shared:WaitForChild("HudKit"))
+local K = require(Shared:WaitForChild("UIKit"))
+local Prompts = require(Shared:WaitForChild("Prompts"))
+local Tracks = require(Shared:WaitForChild("Tracks"))
+
+local player = Players.LocalPlayer
+local remotes = ReplicatedStorage:WaitForChild("Remotes")
+local voteRemote = remotes:WaitForChild("GroupVote") :: RemoteEvent
+local joinRemote = remotes:WaitForChild("JoinMpQueue") :: RemoteEvent
+
+local CENTER = Enum.TextXAlignment.Center
+local phase = "none" -- none, vote, picked, again
+local endsAt: number? = nil -- server time
+local playing = false
+
+local function secondsLeft(at: number): number
+	return math.max(math.ceil(at - workspace:GetServerTimeNow()), 0)
+end
+
+-- a round portrait; `ring` shows what they chose
+local function face(parent: Instance, id: number, px: number, ring: Color3, order: number)
+	local f = K.new("ImageLabel", {
+		Size = UDim2.fromOffset(px, px),
+		BackgroundColor3 = K.INK3,
+		Image = ("rbxthumb://type=AvatarHeadShot&id=%d&w=48&h=48"):format(id),
+		LayoutOrder = order,
+	}, parent)
+	K.corner(f, px)
+	K.new("UIStroke", { Color = ring, Thickness = id == player.UserId and 4 or 2 }, f)
+end
+
+local gui = K.screen("GroupVote", 17) -- over the results, under the menus
+
+-- ============ the vote ============
+local W, H, CARD_W, CARD_H = 756, 366, 230, 226
+local panel = K.panel(gui, UDim2.fromOffset(W, H), UDim2.fromScale(0.5, 0.48))
+panel.AnchorPoint = Vector2.new(0.5, 0.5)
+panel.Visible = false
+HudKit.fit(panel, 24)
+local heading = K.text(panel, "", 32, { Position = UDim2.fromOffset(24, 12), Size = UDim2.fromOffset(560, 42), FontFace = K.DISPLAY, TextColor3 = K.BRASS })
+local timer = K.text(panel, "", 38, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -26, 0, 10), Size = UDim2.fromOffset(90, 46), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Right })
+local caption = K.text(panel, "", 21, { Position = UDim2.new(0, 24, 1, -58), Size = UDim2.new(1, -200, 0, 44), TextColor3 = K.SAND, TextWrapped = true })
+local leave = K.button(panel, "LEAVE", UDim2.fromOffset(130, 46), UDim2.new(1, -24, 1, -14), K.INK3, function()
+	voteRemote:FireServer("leave")
+end)
+leave.AnchorPoint = Vector2.new(1, 1)
+
+type Card = { button: TextButton, head: Frame, name: TextLabel, world: TextLabel, double: TextLabel, votes: TextLabel, faces: Frame, ring: UIStroke }
+local cards: { Card } = {}
+local options: { string } = {}
+
+local function vote(i: number)
+	if phase == "vote" and options[i] then
+		voteRemote:FireServer("vote", i)
+	end
+end
+for i = 1, 3 do
+	local b = K.button(panel, "", UDim2.fromOffset(CARD_W, CARD_H), UDim2.fromOffset(24 + (i - 1) * (CARD_W + 9), 66), K.INK2, function()
+		vote(i)
+	end)
+	local head = K.frame(b, UDim2.new(1, -8, 0, 92), UDim2.fromOffset(4, 4), K.INK3, 7)
+	local ring = K.new("UIStroke", { Color = K.BRASS, Thickness = 5, Enabled = false }, head)
+	cards[i] = {
+		button = b,
+		head = head,
+		ring = ring,
+		name = K.text(head, "", 26, { Position = UDim2.fromOffset(12, 6), Size = UDim2.new(1, -24, 0, 56), FontFace = K.DISPLAY, TextWrapped = true }),
+		world = K.text(head, "", 18, { Position = UDim2.fromOffset(12, 62), Size = UDim2.new(1, -24, 0, 24), FontFace = K.BODY_BOLD }),
+		double = K.text(b, "DOUBLE COINS", 18, { Position = UDim2.fromOffset(12, 106), Size = UDim2.fromOffset(130, 28), BackgroundTransparency = 0, BackgroundColor3 = K.CORAL, FontFace = K.DISPLAY, TextXAlignment = CENTER, Visible = false }),
+		votes = K.text(b, "", 22, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 104), Size = UDim2.fromOffset(80, 30), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Right }),
+		faces = K.frame(b, UDim2.new(1, -20, 0, 80), UDim2.fromOffset(11, 142)),
+	}
+	K.corner(cards[i].double, 6)
+	K.new("UIGridLayout", { CellSize = UDim2.fromOffset(36, 36), CellPadding = UDim2.fromOffset(9, 7), SortOrder = Enum.SortOrder.LayoutOrder }, cards[i].faces)
+end
+
+local WHY = {
+	votes = "Most votes.",
+	tie = "A tie, so the course was drawn at random.",
+	nobody = "Nobody voted, so the course was drawn at random.",
+	rematch = "Rematch!",
+}
+
+local function deselect(inside: GuiObject)
+	local selected = GuiService.SelectedObject
+	if selected and selected:IsDescendantOf(inside) then
+		GuiService.SelectedObject = nil
+	end
+end
+
+local function drawVote(data: any)
+	local picked = data.phase == "picked"
+	options = data.options
+	local mine, voted = 0, 0
+	for _, voter in data.voters do
+		voted += voter.choice > 0 and 1 or 0
+		if voter.id == player.UserId then
+			mine = voter.choice
+		end
+	end
+	for i, card in cards do
+		local id = options[i]
+		local def = id and Tracks.byId[id]
+		card.button.Visible = def ~= nil
+		if not def then
+			continue
+		end
+		local world = Tracks.WORLDS[def.world]
+		local won = picked and id == data.picked
+		local dull = picked and not won
+		card.name.Text = def.name
+		card.world.Text = world.name
+		card.head.BackgroundColor3 = world.color:Lerp(K.INK, dull and 0.8 or 0.35)
+		card.button.BackgroundColor3 = i == mine and K.TEAL:Lerp(K.INK, 0.35) or K.INK2
+		card.ring.Enabled = won
+		card.double.Visible = workspace:GetAttribute("WeeklyCourse") == id
+		K.clear(card.faces)
+		local n = 0
+		for order, voter in data.voters do
+			if voter.choice == i then
+				n += 1
+				face(card.faces, voter.id, 36, K.CREAM, order)
+			end
+		end
+		card.votes.Text = n > 0 and ("%d %s"):format(n, n == 1 and "vote" or "votes") or ""
+	end
+	leave.Visible = not picked
+	if picked then
+		local def = Tracks.byId[data.picked]
+		heading.Text = def and def.name:upper() or "GET READY"
+		caption.Text = (WHY[data.why] or "") .. " Get ready."
+	else
+		heading.Text = "VOTE FOR A COURSE"
+		if #data.voters == 1 then
+			caption.Text = "Just you so far. Rivals fill the empty places."
+		else
+			caption.Text = ("%d of %d racers have voted."):format(voted, #data.voters)
+		end
+		if mine == 0 and not Prompts.onTouch() and UserInputService.PreferredInput ~= Enum.PreferredInput.Gamepad then
+			caption.Text ..= " Click one, or press 1, 2 or 3."
+		end
+	end
+end
+
+local KEYS = { [Enum.KeyCode.One] = 1, [Enum.KeyCode.Two] = 2, [Enum.KeyCode.Three] = 3 }
+UserInputService.InputBegan:Connect(function(input, processed)
+	local i = KEYS[input.KeyCode]
+	if i and not processed then
+		vote(i)
+	end
+end)
+
+-- ============ again? ============
+local again = K.panel(gui, UDim2.fromOffset(372, 186), UDim2.new())
+again.Visible = false
+K.fit(again)
+-- between the times board and the results card; on a small screen there is no room there,
+-- so over the board
+local function placeAgain()
+	local cam = workspace.CurrentCamera
+	local narrow = cam ~= nil and cam.ViewportSize.X < 1000
+	again.AnchorPoint = Vector2.new(narrow and 0 or 0.5, 1)
+	again.Position = narrow and UDim2.new(0, 24, 1, -10) or UDim2.new(0.39, 0, 1, -16)
+end
+placeAgain()
+if workspace.CurrentCamera then
+	workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(placeAgain)
+end
+local againHead = K.text(again, "RACE TOGETHER AGAIN?", 24, { Position = UDim2.fromOffset(18, 8), Size = UDim2.new(1, -70, 0, 32), FontFace = K.DISPLAY, TextColor3 = K.BRASS })
+local no = K.button(again, "X", UDim2.fromOffset(40, 36), UDim2.new(1, -54, 0, 8), K.INK3, function()
+	voteRemote:FireServer("answer", "no")
+end)
+no.TextSize = 20
+local rematch = K.button(again, "REMATCH", UDim2.fromOffset(164, 60), UDim2.fromOffset(16, 46), K.CORAL, function()
+	voteRemote:FireServer("answer", "rematch")
+end)
+local onward = K.button(again, "NEXT COURSE", UDim2.fromOffset(164, 60), UDim2.fromOffset(192, 46), K.TEAL, function()
+	voteRemote:FireServer("answer", "next")
+end)
+rematch.TextSize, onward.TextSize = 25, 25
+local mates = K.frame(again, UDim2.fromOffset(340, 32), UDim2.fromOffset(18, 116))
+local matesList = K.list(mates, 9, Enum.FillDirection.Horizontal)
+matesList.VerticalAlignment = Enum.VerticalAlignment.Center
+local status = K.text(again, "", 19, { Position = UDim2.fromOffset(18, 152), Size = UDim2.new(1, -36, 0, 26), FontFace = K.BODY_BOLD, TextColor3 = K.SAND })
+
+local stillOut = 0
+local answered = false
+local function drawStatus()
+	if endsAt then
+		status.Text = (answered and "Starting in %d s at the latest" or "%d s to decide"):format(secondsLeft(endsAt))
+	elseif stillOut > 0 then
+		status.Text = ("Waiting for %d still racing"):format(stillOut)
+	else
+		status.Text = ""
+	end
+end
+local function drawAgain(data: any)
+	stillOut = data.racing
+	local mine = ""
+	K.clear(mates)
+	for i, mate in data.mates do
+		local ring = K.SAND
+		if mate.answer == "rematch" then
+			ring = K.CORAL
+		elseif mate.answer == "next" then
+			ring = K.TEAL
+		end
+		face(mates, mate.id, 30, ring, i)
+		if mate.id == player.UserId then
+			mine = mate.answer
+		end
+	end
+	answered = mine ~= ""
+	-- what I chose stays bright, the other steps back
+	rematch.BackgroundColor3 = mine == "next" and K.INK3 or K.CORAL
+	onward.BackgroundColor3 = mine == "rematch" and K.INK3 or K.TEAL
+	againHead.Text = answered and "YOU'RE IN" or "RACE TOGETHER AGAIN?"
+	drawStatus()
+end
+
+-- ============ the sign in the yard ============
+local sign = K.panel(gui, UDim2.fromOffset(440, 66), UDim2.new(0.5, 0, 0, 10))
+sign.AnchorPoint = Vector2.new(0.5, 0)
+sign.Visible = false
+HudKit.fit(sign, 330)
+K.icon(sign, "people", 34, UDim2.fromOffset(20, 16), K.BRASS)
+local signText = K.text(sign, "", 21, { Position = UDim2.fromOffset(68, 5), Size = UDim2.new(1, -192, 1, -10), FontFace = K.BODY_BOLD, TextWrapped = true })
+K.button(sign, "JOIN", UDim2.fromOffset(100, 46), UDim2.new(1, -118, 0, 9), K.CORAL, function()
+	joinRemote:FireServer()
+end)
+local function drawSign()
+	local at = workspace:GetAttribute("GroupRaceAt") :: number?
+	local on = (workspace:GetAttribute("GroupRacesOn") :: number?) or 0
+	sign.Visible = not playing and phase == "none" and (at ~= nil or on > 0)
+	if not sign.Visible then
+		return
+	end
+	if at then
+		local n = (workspace:GetAttribute("GroupRaceWaiting") :: number?) or 1
+		signText.Text = ("Group race in %d s. %d waiting."):format(secondsLeft(at), n)
+	else
+		signText.Text = "A group race is on. Start the next one!"
+	end
+end
+
+-- ============ what the server says ============
+local lockToken = 0
+local function unlock()
+	lockToken += 1
+	Bus.fire("launchLock", false)
+end
+-- The rig arrives a moment before the countdown does: hold the launcher from here on. The
+-- countdown lets go of it; if none comes (we left, or died), so does the timer.
+local function lock()
+	lockToken += 1
+	local mine = lockToken
+	Bus.fire("launchLock", true)
+	task.delay(9, function()
+		if lockToken == mine then
+			unlock()
+		end
+	end)
+end
+Bus.on("countGo", function()
+	lockToken += 1
+end)
+
+voteRemote.OnClientEvent:Connect(function(data: any)
+	local was = phase
+	phase = data.phase
+	endsAt = data.endsAt
+	local voting = phase == "vote" or phase == "picked"
+	if panel.Visible and not voting then
+		deselect(panel)
+	end
+	if again.Visible and phase ~= "again" then
+		deselect(again)
+	end
+	panel.Visible = voting
+	again.Visible = phase == "again"
+	if voting then
+		drawVote(data)
+		if was ~= "vote" and was ~= "picked" then
+			Bus.fire("voteOpened")
+			K.select(cards[1].button)
+		end
+		if phase == "picked" and was ~= "picked" then
+			Bus.fire("votePicked")
+			deselect(panel)
+		end
+	elseif phase == "again" then
+		drawAgain(data)
+		if was ~= "again" then
+			K.pop(again)
+		end
+	elseif data.why == "start" then
+		lock()
+	elseif data.why == "left" then
+		Bus.fire("toast", "You left the group race.")
+	end
+	drawSign()
+end)
+
+Bus.on("playMode", function(on: boolean)
+	playing = on
+	if not on then
+		unlock()
+	end
+	drawSign()
+end)
+
+while true do
+	task.wait(0.25)
+	if panel.Visible and endsAt then
+		local left = secondsLeft(endsAt)
+		timer.Text = tostring(left)
+		timer.TextColor3 = left <= 3 and K.CORAL or K.CREAM
+	end
+	if again.Visible then
+		drawStatus()
+	end
+	drawSign()
+end

@@ -1,21 +1,27 @@
 --!strict
 -- The rig's LOOK, built from its loadout. One builder shared by player karts
 -- (welded to the physics chassis), bots (anchored, moved by PivotTo) and the
--- workshop preview (inside a ViewportFrame). Every part here is decor: no
--- collisions, no ray hits, no touch events. The chassis alone does physics, and is
+-- workshop preview (inside a ViewportFrame). The chassis alone does physics, and is
 -- invisible: each frame decides where its own wheels, seat and other parts go.
 --
--- Wheels, keys and fans are MOVERS: small groups that the RigMotion client script turns.
+-- Wheels sit on the chassis; everything else rides on one "body" mover, so RigMotion can
+-- bounce and lean it. A full rig is at most 110 pieces, the light one (detail = false) 45.
+-- Metal trim follows each part's level: iron, steel, brass, gold, then gold with a glow.
 --
 -- The rig faces -Z. Origin = centre of the 6x2x9 chassis; road is at y = -3.5.
 
-local CollectionService = game:GetService("CollectionService")
 local KartParts = require(script.Parent:WaitForChild("KartParts"))
+local RigKit = require(script.Parent:WaitForChild("RigKit"))
+local DriverModel = require(script.Parent:WaitForChild("DriverModel"))
+local Rivals = require(script.Parent:WaitForChild("Rivals"))
 
 export type Look = {
 	loadout: { [string]: string },
 	paint: Color3,
-	driver: boolean?, -- add a goggled driver (bots; players sit in the seat)
+	driver: boolean?, -- add a driver (bots; players sit in the seat themselves)
+	who: string?, -- a rival's id or name; anyone else gets a made-up driver of their own
+	levels: { [string]: number }?, -- part id -> level. Left out: everything in tidy brass (3)
+	detail: boolean?, -- false = the light version, for crowds and far away
 }
 
 local KartModel = {}
@@ -23,114 +29,14 @@ local KartModel = {}
 local M = Enum.Material
 local CYL = Enum.PartType.Cylinder
 local BALL = Enum.PartType.Ball
-local INK = Color3.fromRGB(38, 44, 60)
-local STEEL = Color3.fromRGB(164, 168, 178)
-local BRASS = Color3.fromRGB(222, 170, 72)
-local CREAM = Color3.fromRGB(250, 238, 212)
-local WOOD = Color3.fromRGB(162, 116, 70)
-local GLOW = Color3.fromRGB(255, 238, 190)
-local TAIL = Color3.fromRGB(255, 82, 62)
-local ALONG_Z = CFrame.Angles(0, math.rad(90), 0) -- cylinders run along X
-local UPRIGHT = CFrame.Angles(0, 0, math.rad(90))
+local ALONG_Z, UPRIGHT = RigKit.ALONG_Z, RigKit.UPRIGHT
+local INK, STEEL, CREAM = RigKit.INK, RigKit.STEEL, RigKit.CREAM
+local WOOD, LEATHER, GLOW, EMBER, TAIL = RigKit.WOOD, RigKit.LEATHER, RigKit.GLOW, RigKit.EMBER, RigKit.TAIL
+local GLASS = Color3.fromRGB(180, 225, 235)
+local v, at, rot = RigKit.v, RigKit.at, RigKit.rot
 
-type Ctx = {
-	model: Model,
-	root: BasePart,
-	welded: boolean,
-	paint: Color3,
-	painted: { BasePart },
-	shift: CFrame, -- where the current slot is mounted on this frame
-	group: Model?, -- the mover being built, if any
-	hub: BasePart?,
-}
-type MoverFn = (kind: string, pivot: CFrame, radius: number, front: boolean, build: () -> ()) -> ()
-type AddFn = (Vector3, CFrame, Color3, Enum.Material?, (Enum.PartType | string)?) -> BasePart
-
-local function v(x: number, y: number, z: number): Vector3
-	return Vector3.new(x, y, z)
-end
-local function at(x: number, y: number, z: number): CFrame
-	return CFrame.new(x, y, z)
-end
-local function rot(x: number, y: number, z: number): CFrame
-	return CFrame.Angles(math.rad(x), math.rad(y), math.rad(z))
-end
-
-local function adder(ctx: Ctx): (AddFn, AddFn, MoverFn)
-	local function add(size: Vector3, offset: CFrame, color: Color3, material: Enum.Material?, shape: any): BasePart
-		local p: BasePart
-		if shape == "Wedge" then
-			p = Instance.new("WedgePart")
-		else
-			p = Instance.new("Part")
-			if shape == "Egg" then -- a ball mesh can stretch; PartType.Ball cannot
-				local mesh = Instance.new("SpecialMesh")
-				mesh.MeshType = Enum.MeshType.Sphere
-				mesh.Parent = p
-			elseif shape then
-				(p :: any).Shape = shape
-			end
-		end
-		p.TopSurface = Enum.SurfaceType.Smooth
-		p.BottomSurface = Enum.SurfaceType.Smooth
-		p.Size = size
-		p.Color = color
-		p.Material = material or M.SmoothPlastic
-		p.CanCollide = false
-		p.CanQuery = false
-		p.CanTouch = false
-		p.CFrame = ctx.hub and ctx.hub.CFrame * offset or ctx.root.CFrame * ctx.shift * offset
-		p.Anchored = not ctx.welded
-		p.Massless = ctx.welded
-		p.Parent = ctx.group or ctx.model
-		if ctx.welded then
-			local weld = Instance.new("WeldConstraint")
-			weld.Part0 = ctx.hub or ctx.root
-			weld.Part1 = p
-			weld.Parent = p
-		end
-		return p
-	end
-	local function paint(size: Vector3, offset: CFrame, _: Color3, material: Enum.Material?, shape: any): BasePart
-		local p = add(size, offset, ctx.paint, material, shape)
-		table.insert(ctx.painted, p)
-		return p
-	end
-	-- parts added inside `build` are placed relative to `pivot` and turn with it
-	local function mover(kind: string, pivot: CFrame, radius: number, front: boolean, build: () -> ())
-		local rest = ctx.shift * pivot
-		local group = Instance.new("Model")
-		group.Name = "Mover"
-		local hub = Instance.new("Part")
-		hub.Name = "Hub"
-		hub.Size = Vector3.one * 0.2
-		hub.Transparency = 1
-		hub.CanCollide, hub.CanQuery, hub.CanTouch = false, false, false
-		hub.CFrame = ctx.root.CFrame * rest
-		hub.Anchored = not ctx.welded
-		hub.Massless = ctx.welded
-		hub.Parent = group
-		group.PrimaryPart = hub
-		if ctx.welded then
-			local weld = Instance.new("Weld") -- a plain Weld: its C0 can be turned
-			weld.Name = "MoverWeld"
-			weld.Part0, weld.Part1, weld.C0 = ctx.root, hub, rest
-			weld.Parent = hub
-		end
-		group:SetAttribute("Kind", kind)
-		group:SetAttribute("Rest", rest)
-		group:SetAttribute("Radius", radius)
-		group:SetAttribute("Front", front)
-		ctx.group, ctx.hub = group, hub
-		build()
-		ctx.group, ctx.hub = nil, nil
-		group.Parent = ctx.model
-		CollectionService:AddTag(group, "RigMover")
-	end
-	return add, paint, mover
-end
-
-type Builder = (add: AddFn, paint: AddFn, color: Color3, mover: MoverFn) -> ()
+type Kit = RigKit.Kit
+type Builder = (k: Kit, color: Color3) -> ()
 
 -- ============ LAYOUT: what makes the outline ============
 -- Mount offsets are relative to where the part builders below put things by default.
@@ -152,8 +58,8 @@ type Layout = {
 local LAYOUT: { [string]: Layout } = {
 	crate = { front = -5, rear = 3.4, halfFront = 2.3, halfRear = 3, frontScale = 0.78, rearScale = 1.3, seat = v(0, 0.4, 0.9), nose = v(0, -1.5, -2), engine = v(0, 0, 0.8), wing = v(0, 0.2, 1.1), block = v(0.4, -1.1, -0.6), lamps = v(1.5, 0.9, -5), tail = v(2.2, 1, 6.2) },
 	bathtub = { front = -3.2, rear = 3.2, halfFront = 3, halfRear = 3, frontScale = 0.85, rearScale = 0.85, seat = v(0, 0.9, 0.6), nose = v(0, 0.2, 0), engine = v(0, 0.2, 2.2), wing = v(0, 1.4, 1.9), block = v(-0.6, -1.4, 0), lamps = v(1.5, 2.6, -4.8), tail = v(1.8, 0.8, 7.4) },
-	canoe = { front = -5, rear = 5, halfFront = 1.9, halfRear = 1.9, frontScale = 0.95, rearScale = 0.95, seat = v(0, 0.1, -0.6), nose = v(0, -0.6, -4.4), engine = v(0, -0.6, 0), wing = v(0, 0.2, 2.3), block = v(0.9, -0.7, 0), lamps = v(1.2, 1.9, -6.6), tail = v(0.9, 1.7, 7.4) },
-	needle = { front = -6.4, rear = 4.8, halfFront = 3.1, halfRear = 3.1, frontScale = 0.95, rearScale = 1.2, seat = v(0, 0.1, 1.2), nose = v(0, -1.7, -6), engine = v(0, -0.9, 1.3), wing = v(0, -0.4, 3), block = v(1.2, -1.4, 0), lamps = v(1.1, 0.2, -8), tail = v(1.1, 0.3, 7.4) },
+	canoe = { front = -5, rear = 5, halfFront = 1.9, halfRear = 1.9, frontScale = 0.95, rearScale = 0.95, seat = v(0, 0.1, -0.6), nose = v(0, -0.6, -3.2), engine = v(0, -0.6, 0), wing = v(0, 0.2, 2.3), block = v(0.9, -0.7, 0), lamps = v(1.2, 1.9, -6.6), tail = v(0.9, 1.7, 7.4) },
+	needle = { front = -6.4, rear = 4.8, halfFront = 3.1, halfRear = 3.1, frontScale = 0.95, rearScale = 1.2, seat = v(0, 0.1, 1.2), nose = v(0, -1.7, -5), engine = v(0, -0.9, 1.3), wing = v(0, -0.4, 3), block = v(1.2, -1.4, 0), lamps = v(1.1, 0.2, -8), tail = v(1.1, 0.3, 7.4) },
 	beetle = { front = -3.5, rear = 3.3, halfFront = 2.9, halfRear = 2.9, frontScale = 0.95, rearScale = 0.95, seat = v(0, 1.1, -0.6), nose = v(0, -0.9, -0.9), engine = v(0, 0.2, 0.2), wing = v(0, 0.9, 0.9), block = v(-0.5, -0.9, 0), tail = v(1.6, 0.6, 5.6) },
 	bed = { front = -4.2, rear = 4.2, halfFront = 2.9, halfRear = 2.9, frontScale = 0.8, rearScale = 0.8, seat = v(0, 1.2, 0.4), nose = v(0, -0.6, -1.3), engine = v(0, -0.6, 3.3), wing = v(0, 0.4, 3), block = v(-0.2, -1, -1), lamps = v(2.9, 3.6, -5.6), tail = v(2.4, 0.2, 6) },
 	piano = { front = -5.2, rear = 3.6, halfFront = 2.6, halfRear = 3, frontScale = 0.9, rearScale = 0.9, seat = v(0, 0.8, 1.4), nose = v(0, -0.3, -3.4), engine = v(0, -0.4, 1), wing = v(0, 0.2, 1.4), block = v(-0.2, -1.2, 1), lamps = v(2.2, 0.8, -7.6), tail = v(2.2, 0.4, 5.8) },
@@ -162,242 +68,299 @@ local LAYOUT: { [string]: Layout } = {
 
 -- Joins cross-sections into two side walls. station = { z, half width, bottom, top }
 type Station = { number }
-local function hull(put: AddFn, stations: { Station }, color: Color3, material: Enum.Material, flare: number, rim: ((Vector3, Vector3) -> ())?)
+local function hull(k: Kit, stations: { Station }, color: Color3, material: Enum.Material, flare: number, rim: Color3, rimMaterial: Enum.Material, thick: number)
 	for i = 1, #stations - 1 do
 		local a, b = stations[i], stations[i + 1]
 		for _, s in { -1, 1 } do
 			local from = v(s * a[2], (a[3] + a[4]) / 2, a[1])
 			local to = v(s * b[2], (b[3] + b[4]) / 2, b[1])
 			local height = math.max(a[4] - a[3], b[4] - b[3])
-			put(v(0.4, height, (to - from).Magnitude + 0.25), CFrame.lookAt(from:Lerp(to, 0.5), to) * rot(0, 0, s * -flare), color, material)
-			if rim then
-				local out = v(s * math.sin(math.rad(flare)) * height / 2, 0, 0)
-				rim(v(s * a[2], a[4], a[1]) + out, v(s * b[2], b[4], b[1]) + out)
-			end
+			k.add(v(0.4, height, (to - from).Magnitude + 0.25), CFrame.lookAt(from:Lerp(to, 0.5), to) * rot(0, 0, s * flare), color, material)
+			local out = v(s * math.sin(math.rad(flare)) * height / 2, 0, 0)
+			k.fineBar(v(s * a[2], a[4], a[1]) + out, v(s * b[2], b[4], b[1]) + out, thick, rim, rimMaterial)
 		end
 	end
 end
--- a round bar between two points
-local function bar(put: AddFn, a: Vector3, b: Vector3, thick: number, color: Color3, material: Enum.Material?)
-	put(v((b - a).Magnitude + thick * 0.4, thick, thick), CFrame.lookAt(a:Lerp(b, 0.5), b) * ALONG_Z, color, material or M.Metal, CYL)
-end
 
 -- ============ FRAME ============
--- c is the frame's own material colour (wood, enamel); paint is the player's colour.
+-- c is the frame's own material colour (wood, enamel); k.P is the player's paint, k.D and
+-- k.L its darker and lighter tones.
 local frames: { [string]: Builder } = {
 	-- a proper soapbox racer: pointed, low at the front, big wheels at the back
-	crate = function(add, paint, c)
-		local body = { { -7, 0.7, -1.7, 0.3 }, { -4, 1.8, -1.8, 1 }, { 0, 2.6, -1.8, 1.7 }, { 5, 2.6, -1.6, 2.4 } }
-		hull(paint, body, INK, M.WoodPlanks, 0, function(a, b)
-			bar(add, a, b, 0.4, c, M.Wood)
-		end)
-		add(v(4.8, 0.3, 11), at(0, -1.6, -0.6), c, M.WoodPlanks)
-		paint(v(3, 0.35, 4.4), at(0, 0.75, -4.6) * rot(9, 0, 0), INK, M.WoodPlanks) -- bonnet
-		paint(v(5.2, 4, 0.4), at(0, 0.6, 5), INK, M.WoodPlanks)
-		add(v(5.4, 0.35, 3.4), at(0, 1.2, 5.6), c, M.WoodPlanks) -- engine shelf
+	crate = function(k, c)
+		hull(k, { { -7, 0.7, -1.7, 0.3 }, { -4, 1.8, -1.8, 1 }, { 0, 2.6, -1.8, 1.7 }, { 5, 2.6, -1.6, 2.4 } }, k.P, M.WoodPlanks, 0, c, M.Wood, 0.42)
+		k.add(v(4.8, 0.3, 11), at(0, -1.6, -0.6), c, M.WoodPlanks)
+		k.add(v(3, 0.35, 4.6), at(0, 0.78, -4.6) * rot(9, 0, 0), k.L, M.WoodPlanks) -- bonnet
+		k.fine(v(3.3, 0.16, 0.5), at(0, 0.98, -4.4) * rot(9, 0, 0), LEATHER, M.Leather) -- and its strap
+		k.add(v(5.2, 4, 0.4), at(0, 0.6, 5), k.D, M.WoodPlanks)
 		for _, s in { -1, 1 } do
-			add(v(0.15, 2.2, 2.2), at(s * 2.45, 0.3, -0.6), CREAM, M.SmoothPlastic, CYL) -- race number
+			k.number(2.2, at(s * 2.44, -0.1, -2) * rot(0, s * 11, 0), s)
+			k.fine(v(0.5, 4.2, 0.6), at(s * 2.6, 0.5, 4.9), k.trim, M.Metal) -- corner irons
 		end
-		bar(add, v(-2.3, 1, 5.2), v(-2.3, 8.4, 5.8), 0.25, WOOD, M.Wood) -- pennant
-		add(v(0.12, 1.6, 2.6), at(-2.3, 7.6, 7.1), TAIL, M.Fabric, "Wedge")
+		k.fineBar(v(-2.3, 1, 5.2), v(-2.3, 8.4, 5.8), 0.25, WOOD, M.Wood)
+		if not k.lite then
+			k.mover("flap", at(-2.3, 7.6, 5.8), function(sleeve) -- pennant
+				sleeve.Size = v(0.4, 1.9, 0.4)
+				sleeve.Color, sleeve.Material = k.trim, M.Metal
+				k.add(v(0.14, 3.2, 1.6), at(0, 0, 1.7) * rot(90, 0, 0), k.L, M.Fabric, "Wedge")
+			end)
+		end
 	end,
 	-- a slipper bath: short, wide, high-backed, open on top
-	bathtub = function(add, paint, c)
-		local rim = function(a, b)
-			bar(add, a, b, 0.7, c, M.Marble)
+	bathtub = function(k, c)
+		hull(k, { { -4.7, 1.5, -0.8, 2.2 }, { -2.9, 2.8, -1, 2.2 }, { 2.4, 2.8, -1, 2.9 }, { 4.5, 1.5, -0.6, 4.4 } }, k.P, M.SmoothPlastic, 8, c, M.Marble, 0.75)
+		k.add(v(6, 2.6, 9.6), at(0, -0.9, 0), k.D, M.SmoothPlastic, "Egg")
+		k.add(v(3.2, 3, 0.4), at(0, 0.7, -4.8), k.P)
+		k.add(v(3.2, 5, 0.4), at(0, 1.9, 4.6), k.P)
+		k.fineBar(v(-1.7, 2.3, -4.8), v(1.7, 2.3, -4.8), 0.75, c, M.Marble)
+		for _, s in { -1, 1 } do
+			k.fine(v(1, 1.8, 1.2), at(s * 2, -1.9, -1.6) * rot(0, 0, s * 14), k.trim, M.Metal, "Egg") -- claw feet
+			k.number(1.9, at(s * 3.02, 0.9, -0.2) * rot(0, 0, s * -8), s)
 		end
-		hull(paint, { { -4.7, 1.5, -0.8, 2.2 }, { -3.4, 2.7, -1, 2.2 }, { 0, 3, -1, 2.4 }, { 3, 2.7, -1, 3.4 }, { 4.5, 1.5, -0.6, 4.4 } }, INK, M.SmoothPlastic, 8, rim)
-		paint(v(6, 2.4, 9.6), at(0, -0.9, 0), INK, M.SmoothPlastic, "Egg")
-		paint(v(3.2, 3, 0.4), at(0, 0.7, -4.8), INK)
-		paint(v(3.2, 5, 0.4), at(0, 1.9, 4.6), INK)
-		bar(add, v(-1.7, 2.3, -4.8), v(1.7, 2.3, -4.8), 0.7, c, M.Marble)
-		bar(add, v(-1.7, 4.5, 4.7), v(1.7, 4.5, 4.7), 0.7, c, M.Marble)
-		for _, x in { -1, 1 } do
-			for _, z in { -2, 2 } do
-				add(v(1, 1.5, 1), at(x * 2.2, -1.8, z), BRASS, M.Metal, "Egg") -- claw feet
-			end
-			add(v(0.9, 0.5, 0.5), at(x * 0.8, 3, -4.4) * UPRIGHT, BRASS, M.Metal, CYL)
-		end
-		bar(add, v(0, 2.4, -4.6), v(0, 3.6, -4.3), 0.4, BRASS)
-		bar(add, v(0, 3.6, -4.3), v(0, 3.4, -3.1), 0.4, BRASS)
-		bar(add, v(2.4, 2, 4.4), v(2.4, 9, 4.2), 0.35, BRASS) -- shower
-		bar(add, v(2.4, 9, 4.2), v(0.4, 9.2, 1.6), 0.35, BRASS)
-		add(v(0.4, 1.9, 1.9), at(0.4, 8.8, 1.6) * UPRIGHT, BRASS, M.Metal, CYL)
-		add(v(3.4, 0.4, 3.2), at(0, 1.2, 6.2), STEEL, M.DiamondPlate)
+		k.fineBar(v(0, 2.4, -4.6), v(0, 3.8, -4.3), 0.42, k.trim) -- tap
+		k.fineBar(v(0, 3.8, -4.3), v(0, 3.5, -3), 0.42, k.trim)
+		k.fineBar(v(2.4, 2, 4.4), v(2.4, 9, 4.2), 0.35, k.trim) -- shower
+		k.fineBar(v(2.4, 9, 4.2), v(0.4, 9.2, 1.6), 0.35, k.trim)
+		k.fine(v(0.4, 1.9, 1.9), at(0.4, 8.8, 1.6) * UPRIGHT, k.trim, M.Metal, CYL)
+		k.fine(v(1, 0.85, 1.3), at(1.5, 3, -3.9) * rot(0, 24, 0), Color3.fromRGB(246, 196, 62), M.SmoothPlastic, "Egg") -- the duck
+		k.fine(v(0.7, 0.7, 0.7), at(1.65, 3.6, -4.25), Color3.fromRGB(246, 196, 62), M.SmoothPlastic, BALL)
 	end,
 	-- long and narrow, both ends curling up, with an outrigger float
-	canoe = function(add, paint, c)
-		hull(paint, { { -9.4, 0.15, 1.4, 4.2 }, { -7.2, 1, -0.7, 2.2 }, { -3.5, 1.8, -1.4, 1.2 }, { 0, 2, -1.5, 1 }, { 3.5, 1.8, -1.4, 1.2 }, { 7.2, 1, -0.7, 2.2 }, { 9.2, 0.15, 1.4, 4 } }, INK, M.Wood, 10, function(a, b)
-			bar(add, a, b, 0.35, CREAM, M.Wood)
-		end)
-		paint(v(3.8, 1.8, 14.4), at(0, -1.2, 0), INK, M.Wood, "Egg")
+	canoe = function(k, c)
+		hull(k, { { -9.3, 0.15, 1.4, 4.2 }, { -5.8, 1.45, -1, 1.7 }, { 0, 2.05, -1.5, 1 }, { 5.8, 1.45, -1, 1.7 }, { 9.2, 0.15, 1.4, 4 } }, k.P, M.Wood, 3, k.L, M.Wood, 0.4)
+		k.add(v(3.8, 1.9, 14.4), at(0, -1.2, 0), k.D, M.Wood, "Egg")
 		for _, z in { -2.6, 2.8 } do
-			bar(add, v(-3, 1.2, z), v(5.6, 1.2, z), 0.35, c, M.Wood)
-			bar(add, v(5.6, 1.2, z), v(5.8, -1.2, z), 0.35, c, M.Wood)
+			local beam = z < 0 and k.bar or k.fineBar
+			beam(v(-2.6, 1.2, z), v(5.8, -1.1, z), 0.38, c, M.Wood)
 		end
-		paint(v(1.4, 1.4, 9.5), at(5.8, -1.7, 0), INK, M.Wood, "Egg")
-		for _, s in { -1, 1 } do -- crossed paddles on the prow
-			bar(add, v(s * -1, 1.5, -5.2), v(s * 2.6, 4.6, -5.8), 0.25, c, M.Wood)
-			add(v(0.25, 2.2, 1.3), at(s * 3.1, 5, -5.9) * rot(0, 90, s * -40), CREAM, M.Wood, "Egg")
+		k.add(v(1.5, 1.5, 9.5), at(5.8, -1.7, 0), k.P, M.Wood, "Egg")
+		k.fine(v(1.56, 1.56, 1.6), at(5.8, -1.7, -2.6), k.L, M.Wood, "Egg")
+		for _, s in { -1, 1 } do
+			k.fineBar(v(s * -1, 1.5, -5.2), v(s * 2.6, 4.6, -5.8), 0.25, c, M.Wood) -- crossed paddles on the prow
+			k.fine(v(0.25, 2.2, 1.3), at(s * 3.1, 5, -5.9) * rot(0, 90, s * -40), k.L, M.Wood, "Egg")
+			k.fine(v(0.3, 1, 1.5), at(s * 1.05, 1.6, -7.6) * rot(18, s * 21, 0), CREAM, M.SmoothPlastic, "Egg") -- a painted eye
 		end
 	end,
 	-- a streamliner: huge pointed nose, open wheels out on struts, tail fin
-	needle = function(add, paint, c)
-		paint(v(3.7, 3, 12), at(0, -0.5, 0.4), INK, M.SmoothPlastic, "Egg")
-		paint(v(2.9, 2.3, 13), at(0, -0.7, -5), INK, M.SmoothPlastic, "Egg")
-		paint(v(2.2, 2, 8), at(0, -0.1, 5.4), INK, M.SmoothPlastic, "Egg")
-		add(v(0.8, 0.14, 9), at(0, 0.62, -5) * rot(4, 0, 0), CREAM)
-		paint(v(0.45, 4, 5), at(0, 2.4, 5.6), INK, M.SmoothPlastic, "Wedge")
-		add(v(2.6, 1.3, 0.2), at(0, 1.6, -1.6) * rot(-38, 0, 0), Color3.fromRGB(180, 225, 235), M.Glass).Transparency = 0.45
+	needle = function(k, c)
+		k.add(v(3.7, 3, 12), at(0, -0.5, 0.4), k.P, M.SmoothPlastic, "Egg")
+		k.add(v(2.9, 2.3, 13), at(0, -0.7, -5), k.P, M.SmoothPlastic, "Egg")
+		k.add(v(2.2, 2, 8), at(0, -0.1, 5.4), k.D, M.SmoothPlastic, "Egg")
+		k.fine(v(2.5, 2, 0.5), at(0, -0.7, -8), k.L, M.SmoothPlastic, "Egg") -- nose band
+		k.fine(v(0.8, 0.14, 9), at(0, 0.56, -5) * rot(4, 0, 0), k.L)
+		k.add(v(0.45, 4, 5), at(0, 2.4, 5.6), k.P, M.SmoothPlastic, "Wedge")
+		k.fine(v(0.52, 1, 1.25), at(0, 3.9, 7.45), k.L, M.SmoothPlastic, "Wedge")
+		if not k.lite then
+			k.add(v(2.6, 1.3, 0.2), at(0, 1.6, -1.6) * rot(-38, 0, 0), GLASS, M.Glass).Transparency = 0.45
+		end
 		for _, s in { -1, 1 } do
 			for _, z in { -6.4, 4.8 } do
-				bar(add, v(s * 0.7, -0.6, z + 0.9), v(s * 3.2, -1.9, z), 0.3, STEEL)
-				bar(add, v(s * 0.7, -0.6, z - 0.9), v(s * 3.2, -1.9, z), 0.3, STEEL)
+				k.fineBar(v(s * 0.7, -0.6, z + 0.9), v(s * 3.2, -1.9, z), 0.3, k.trim)
+				k.fineBar(v(s * 0.7, -0.6, z - 0.9), v(s * 3.2, -1.9, z), 0.3, k.trim)
 			end
-			for k = 0, 2 do
-				bar(add, v(s * 1.4, 0, -1 + k * 0.9), v(s * 2.2, -0.2, 0 + k * 0.9), 0.4, STEEL)
+			for i = 0, 2 do
+				k.fineBar(v(s * 1.4, 0, -1 + i * 0.9), v(s * 2.2, -0.2, i * 0.9), 0.42, k.trim)
 			end
-			bar(add, v(s * 2.2, -0.3, 0), v(s * 2.1, -0.3, 6.6), 0.5, STEEL)
-			add(v(0.12, 1.7, 1.7), at(s * 1.72, -0.2, -3), c, M.SmoothPlastic, CYL)
+			k.fineBar(v(s * 2.2, -0.3, -0.1), v(s * 2.1, -0.3, 6.8), 0.55, k.trim)
+			k.number(1.7, at(s * 1.78, -0.4, -1.7) * rot(0, s * 6, 0), s)
 		end
+		k.fine(v(0.5, 0.5, 1.4), at(0, -0.7, -11.3), c, M.SmoothPlastic, "Egg")
 	end,
 	-- round as a button, wing cases half open, bulging lamp eyes
-	beetle = function(add, paint, c)
-		paint(v(6.6, 3.6, 9), at(0, -0.4, 0.4), INK, M.SmoothPlastic, "Egg")
-		paint(v(4.8, 2.6, 4), at(0, -0.5, -4), INK, M.SmoothPlastic, "Egg")
+	beetle = function(k, c)
+		k.add(v(6.6, 3.6, 9), at(0, -0.4, 0.4), k.D, M.SmoothPlastic, "Egg")
+		k.add(v(4.8, 2.6, 4), at(0, -0.5, -4), k.P, M.SmoothPlastic, "Egg")
+		k.fine(v(4.5, 0.4, 1), at(0, -0.9, -5.6), k.trim, M.Metal, "Egg") -- bumper
 		for _, s in { -1, 1 } do
-			paint(v(3.2, 1, 7), at(s * 2.7, 2.6, 2.7) * rot(14, s * 14, s * 30), INK, M.SmoothPlastic, "Egg")
-			for k = 0, 2 do
-				add(v(0.9 - k * 0.15, 0.3, 0.9 - k * 0.15), at(s * (2.6 + k * 0.25), 3.15 + k * 0.08, 1 + k * 1.6) * rot(14, 0, s * 30), INK, M.SmoothPlastic, "Egg")
+			k.add(v(3.2, 1, 7), at(s * 2.7, 2.6, 2.7) * rot(14, s * 14, s * 30), k.P, M.SmoothPlastic, "Egg")
+			if not k.lite then -- a gauzy wing under the case
+				k.add(v(2.6, 0.2, 6.4), at(s * 2.1, 1.7, 4.4) * rot(8, s * 22, s * 16), k.L, M.Glass, "Egg").Transparency = 0.4
+			end
+			for i = 0, 1 do
+				k.fine(v(1.15 - i * 0.25, 0.35, 1.15 - i * 0.25), at(s * (2.65 + i * 0.35), 3.12 + i * 0.1, 1.3 + i * 2.3) * rot(14, 0, s * 30), k.D, M.SmoothPlastic, "Egg")
 			end
 			for _, z in { -3.5, 3.3 } do
-				paint(v(2, 1.6, 4.4), at(s * 3.7, 0.1, z), INK, M.SmoothPlastic, "Egg") -- mudguards
+				k.add(v(2, 1.6, 4.4), at(s * 3.7, 0.1, z), k.P, M.SmoothPlastic, "Egg") -- mudguards
 			end
-			add(v(1.9, 1.9, 1.4), at(s * 1.5, 0.7, -5.2), GLOW, M.Neon, "Egg")
-			add(v(2.2, 2.2, 1), at(s * 1.5, 0.7, -4.9), BRASS, M.Metal, "Egg")
-			bar(add, v(s * 0.7, 1, -4.6), v(s * 1.4, 3.8, -6), 0.2, INK)
-			bar(add, v(s * 1.4, 3.8, -6), v(s * 2.5, 4.6, -7.4), 0.2, INK)
-			add(v(0.8, 0.8, 0.8), at(s * 2.5, 4.6, -7.4), c, M.Neon, BALL)
+			k.add(v(1.9, 1.9, 1.4), at(s * 1.5, 0.7, -5.2), GLOW, M.Neon, "Egg")
+			k.fine(v(2.3, 2.3, 1), at(s * 1.5, 0.7, -4.85), k.trim, M.Metal, "Egg")
+			k.fineBar(v(s * 0.7, 1, -4.6), v(s * 1.4, 3.8, -6), 0.2, INK)
+			k.fineBar(v(s * 1.4, 3.8, -6), v(s * 2.5, 4.6, -7.4), 0.2, INK)
+			k.fine(v(0.8, 0.8, 0.8), at(s * 2.5, 4.6, -7.4), c, M.Neon, BALL)
 		end
 	end,
 	-- half a four-poster: headboard, canopy, quilt
-	bed = function(add, paint, c)
-		add(v(5.8, 0.7, 11), at(0, -0.9, 0), c, M.Wood)
-		add(v(5.5, 1, 10.4), at(0, 0, 0), CREAM, M.Fabric)
-		paint(v(5.9, 1.2, 5.6), at(0, 0.1, -2.4), INK, M.Fabric)
-		add(v(6, 1.25, 0.9), at(0, 0.12, 0.2), CREAM, M.Fabric)
-		add(v(4.4, 1.3, 2), at(0, 1.1, 4), CREAM, M.Fabric, "Egg")
-		add(v(6, 4.4, 0.6), at(0, 1.6, 5.6), c, M.Wood)
-		add(v(0.6, 5.6, 5.6), at(0, 3.4, 5.6) * ALONG_Z, c, M.Wood, CYL)
-		add(v(6, 2.2, 0.6), at(0, 0.4, -5.6), c, M.Wood)
-		for _, s in { -1, 1 } do
-			bar(add, v(s * 2.9, -1, 5.6), v(s * 2.9, 9.2, 5.6), 0.55, c, M.Wood)
-			bar(add, v(s * 2.9, -1, -5.6), v(s * 2.9, 2.8, -5.6), 0.55, c, M.Wood)
-			add(v(1, 1, 1), at(s * 2.9, 9.6, 5.6), BRASS, M.Metal, BALL)
-			paint(v(0.25, 1.4, 4.4), at(s * 3, 8.4, 3.4), INK, M.Fabric)
-			paint(v(0.3, 5, 1.1), at(s * 2.8, 5.8, 5), INK, M.Fabric) -- tied-back curtain
+	bed = function(k, c)
+		k.add(v(5.8, 0.7, 11), at(0, -0.9, 0), c, M.Wood)
+		k.add(v(5.5, 1, 10.4), at(0, 0, 0), CREAM, M.Fabric)
+		k.add(v(5.9, 1.2, 5.6), at(0, 0.1, -2.4), k.P, M.Fabric)
+		for i = 0, 3 do -- patchwork, over the edge of the quilt
+			local s = i % 2 * 2 - 1
+			k.fine(v(1.5, 1.3, 1.5), at(s * (i < 2 and 2.27 or 0.76), 0.1, i < 2 and -1.6 or -3.2), i < 2 and k.L or k.D, M.Fabric)
 		end
-		paint(v(6.2, 0.35, 4.6), at(0, 9.1, 3.4), INK, M.Fabric)
-		paint(v(6.2, 1.4, 0.25), at(0, 8.4, 1.2), INK, M.Fabric)
+		k.fine(v(6, 1.25, 0.9), at(0, 0.12, 0.2), CREAM, M.Fabric)
+		k.add(v(4.4, 1.3, 2), at(0, 1.1, 4), CREAM, M.Fabric, "Egg")
+		k.add(v(6, 4.4, 0.6), at(0, 1.6, 5.6), c, M.Wood)
+		k.fine(v(0.62, 5.6, 5.6), at(0, 3.4, 5.6) * ALONG_Z, c, M.Wood, CYL)
+		k.fine(v(0.7, 2.6, 2.6), at(0, 4, 5.6) * ALONG_Z, k.trim, M.Metal, CYL) -- a plaque in the headboard
+		k.add(v(6, 2.2, 0.6), at(0, 0.4, -5.6), c, M.Wood)
+		for _, s in { -1, 1 } do
+			k.bar(v(s * 2.9, -1, 5.6), v(s * 2.9, 9.2, 5.6), 0.55, c, M.Wood)
+			k.fineBar(v(s * 2.9, -1, -5.6), v(s * 2.9, 2.8, -5.6), 0.55, c, M.Wood)
+			k.fine(v(1, 1, 1), at(s * 2.9, 9.7, 5.6), k.trim, M.Metal, BALL)
+			k.fine(v(0.25, 1.4, 4.4), at(s * 3, 8.4, 3.4), k.L, M.Fabric)
+			k.fine(v(0.5, 5, 1.2), at(s * 2.8, 5.8, 5), k.P, M.Fabric, "Egg") -- tied-back curtain
+			k.fine(v(0.65, 0.4, 1), at(s * 2.8, 5, 5), k.trim, M.Metal, "Egg")
+		end
+		k.add(v(6.2, 0.35, 4.6), at(0, 9.1, 3.4), k.P, M.Fabric)
+		k.fine(v(6.2, 1.4, 0.25), at(0, 8.4, 1.2), k.L, M.Fabric)
 	end,
 	-- a runaway grand: keys at the driver, lid propped open to one side
-	piano = function(add, paint, c)
-		paint(v(6, 2, 6), at(0, -0.5, -2.2), INK, M.SmoothPlastic)
-		paint(v(2, 5.2, 5.2), at(-0.4, -0.5, -5.4) * UPRIGHT, INK, M.SmoothPlastic, CYL)
-		add(v(5.4, 0.2, 5.6), at(0, 0.6, -2.6), BRASS, M.Metal)
-		for k = -3, 3 do
-			add(v(0.07, 0.1, 5.4), at(k * 0.7, 0.75, -2.8) * rot(0, k * -1.5, 0), CREAM, M.Metal)
+	piano = function(k, c)
+		k.add(v(6, 2, 6), at(0, -0.5, -2.2), k.P, M.SmoothPlastic)
+		k.add(v(2, 5.2, 5.2), at(-0.4, -0.5, -5.4) * UPRIGHT, k.P, M.SmoothPlastic, CYL)
+		k.add(v(5.4, 0.2, 5.6), at(0, 0.6, -2.6), k.trim, M.Metal)
+		for i = -2, 2 do
+			k.fine(v(0.08, 0.12, 5.4), at(i * 1, 0.75, -2.8) * rot(0, i * -2, 0), CREAM, M.Metal)
 		end
-		paint(v(6.2, 0.3, 8), at(-1.1, 3, -3.2) * rot(0, 0, -42), INK, M.SmoothPlastic) -- lid
-		bar(add, v(2.6, 0.4, -3), v(0.6, 4.3, -3.4), 0.2, BRASS)
-		paint(v(6.2, 0.6, 1.8), at(0, 0.4, -0.2), INK, M.SmoothPlastic)
-		add(v(5.4, 0.25, 1.2), at(0, 0.85, 0), CREAM, M.SmoothPlastic)
-		for k = -4, 4 do
-			if k ~= -2 and k ~= 1 then
-				add(v(0.3, 0.2, 0.7), at(k * 0.6, 1.05, -0.2), Color3.fromRGB(24, 24, 30), M.SmoothPlastic)
+		k.add(v(6.2, 0.3, 8), at(-1.1, 3, -3.2) * rot(0, 0, -42), k.P, M.SmoothPlastic) -- lid
+		k.fine(v(5.4, 0.12, 7.2), at(-1.1, 3, -3.2) * rot(0, 0, -42) * at(0, -0.17, 0), k.L, M.Wood)
+		k.fineBar(v(2.6, 0.4, -3), v(0.6, 4.3, -3.4), 0.2, k.trim)
+		k.add(v(6.2, 0.6, 1.8), at(0, 0.4, -0.2), k.D, M.SmoothPlastic)
+		k.add(v(5.4, 0.25, 1.2), at(0, 0.85, 0), CREAM, M.SmoothPlastic)
+		for i = -3, 3 do
+			if i ~= 0 then
+				k.fine(v(0.34, 0.24, 0.72), at(i * 0.72, 1.05, -0.2), INK, M.SmoothPlastic)
 			end
 		end
-		add(v(4.6, 0.5, 5.6), at(0, -1.2, 3), c, M.Wood)
-		add(v(4.2, 0.8, 2.6), at(0, 0.1, 1.6), Color3.fromRGB(150, 40, 48), M.Fabric) -- stool
-		add(v(4.8, 1.8, 2), at(0, -0.1, 5), c, M.Wood)
+		for _, s in { -1, 1 } do
+			k.fine(v(0.14, 0.3, 6), at(s * 3.02, -0.9, -2.2), k.trim, M.Metal) -- a line down each side
+			k.fine(v(0.8, 0.5, 0.5), at(s * 2.7, 1.2, -0.3) * UPRIGHT, k.trim, M.Metal, CYL) -- candles
+			k.fine(v(0.35, 0.8, 0.35), at(s * 2.7, 2, -0.3), EMBER, M.Neon, "Egg")
+		end
+		k.add(v(4.6, 0.5, 5.6), at(0, -1.2, 3), c, M.Wood)
+		k.add(v(4.8, 1.8, 2), at(0, -0.1, 5), c, M.Wood)
 	end,
 	-- fairground teacup: round, flared, on a saucer
-	teacup = function(add, paint, c)
-		add(v(0.4, 10.4, 10.4), at(0, -1.7, 0) * UPRIGHT, c, M.Marble, CYL)
-		add(v(0.42, 9, 9), at(0, -1.6, 0) * UPRIGHT, BRASS, M.Metal, CYL)
-		add(v(0.8, 5, 5), at(0, -1.1, 0) * UPRIGHT, c, M.Marble, CYL)
-		paint(v(6.4, 3, 6.4), at(0, -0.1, 0), INK, M.SmoothPlastic, "Egg")
-		local n = 12
-		for k = 0, n - 1 do
-			local turn = CFrame.Angles(0, math.rad(k * 360 / n), 0)
-			paint(v(2.05, 3, 0.35), turn * at(0, 1.1, -3.5) * rot(14, 0, 0), INK, M.SmoothPlastic)
-			add(v(2.25, 0.4, 0.5), turn * at(0, 2.6, -3.88), c, M.Marble)
-			if k % 2 == 0 then
-				add(v(0.9, 0.9, 0.2), turn * at(0, 1.1, -3.7) * rot(14, 0, 0), CREAM, M.SmoothPlastic, "Egg")
-			end
+	teacup = function(k, c)
+		k.add(v(0.4, 10.4, 10.4), at(0, -1.7, 0) * UPRIGHT, c, M.Marble, CYL)
+		k.fine(v(0.42, 9, 9), at(0, -1.6, 0) * UPRIGHT, k.trim, M.Metal, CYL)
+		k.add(v(0.8, 5, 5), at(0, -1.1, 0) * UPRIGHT, k.L, M.Marble, CYL)
+		k.add(v(6.4, 3, 6.4), at(0, -0.1, 0), k.D, M.SmoothPlastic, "Egg")
+		local n = k.lite and 6 or 10
+		local wide = 2 * 3.6 * math.tan(math.pi / n)
+		for i = 0, n - 1 do
+			local turn = rot(0, (i + 0.5) * 360 / n, 0)
+			k.add(v(wide, 3, 0.35), turn * at(0, 1.1, -3.5) * rot(14, 0, 0), i % 2 == 0 and k.P or k.L, M.SmoothPlastic)
+			k.fine(v(wide * 1.1, 0.42, 0.55), turn * at(0, 2.6, -3.88), k.trim, M.Metal)
 		end
-		bar(add, v(3.7, 2, 0), v(5.8, 2.2, 0), 0.7, c, M.Marble) -- handle
-		bar(add, v(5.8, 2.2, 0), v(5.9, 0.4, 0), 0.7, c, M.Marble)
-		bar(add, v(5.9, 0.4, 0), v(3.3, -0.4, 0), 0.7, c, M.Marble)
-		bar(add, v(-1.6, 0, 1.6), v(-4, 6.6, 3), 0.35, STEEL) -- spoon
-		add(v(1.7, 2.4, 0.6), at(-4.3, 7.4, 3.2) * rot(0, 25, 20), STEEL, M.Metal, "Egg")
+		k.bar(v(3.7, 2, 0), v(5.8, 1.6, 0), 0.7, c, M.Marble) -- handle
+		k.fineBar(v(-1.6, 0, 1.6), v(-4, 6.6, 3), 0.35, STEEL) -- spoon
+		k.fine(v(1.7, 2.4, 0.6), at(-4.3, 7.4, 3.2) * rot(0, 25, 20), STEEL, M.Metal, "Egg")
 	end,
 }
 
 -- ============ ENGINE (sits behind the seat) ============
 local engines: { [string]: Builder } = {
-	windup = function(add, _, c, mover)
-		add(v(2.6, 2.2, 2.2), at(0, 2.5, 3.9), c, M.Metal, CYL)
+	windup = function(k, c)
+		k.add(v(2.6, 2.2, 2.2), at(0, 2.5, 3.9), c, M.Metal, CYL)
+		local hot, hotM = k.hot(INK, M.Metal)
 		for i = -1, 1 do
-			add(v(0.25, 2.5, 2.5), at(i * 0.8, 2.5, 3.9), INK, M.Metal, CYL)
+			k.fine(v(0.25, 2.5, 2.5), at(i * 0.85, 2.5, 3.9), i == 0 and hot or k.trim, i == 0 and hotM or M.Metal, CYL)
 		end
-		add(v(1.8, 0.35, 0.35), at(0, 2.5, 5.7) * ALONG_Z, STEEL, M.Metal, CYL)
-		mover("spinZ", at(0, 2.5, 6.8), 1.4, false, function() -- the key
+		k.fine(v(1.8, 0.4, 0.4), at(0, 2.5, 5.7) * ALONG_Z, STEEL, M.Metal, CYL)
+		k.mover("spinZ", at(0, 2.5, 6.8), function(boss) -- the key
+			boss.Size = v(0.9, 0.7, 0.7)
+			boss.Color, boss.Material = STEEL, M.Metal
+			if k.lite then
+				k.add(v(4.4, 2, 0.45), at(0, 0, 0), k.trim, M.Metal, "Egg")
+				return
+			end
 			for _, s in { -1, 1 } do
-				add(v(2.2, 2.4, 0.45), at(s * 1.2, 0, 0), BRASS, M.Metal, "Egg")
-				add(v(0.5, 0.9, 0.9), at(s * 1.25, 0, 0) * ALONG_Z, INK, M.Metal, CYL)
+				k.add(v(2.2, 2.4, 0.45), at(s * 1.2, 0, 0), k.trim, M.Metal, "Egg")
+				k.add(v(0.5, 0.95, 0.95), at(s * 1.25, 0, 0) * ALONG_Z, INK, M.Metal, CYL)
 			end
 		end)
+		k.puff(v(0, 3.8, 4), "steam")
 	end,
-	kettle = function(add, _, c)
-		add(v(3.4, 3, 3), at(0, 2.9, 4), c, M.Metal, "Egg")
-		add(v(0.6, 1.8, 1.8), at(0, 4.4, 4) * UPRIGHT, BRASS, M.Metal, CYL)
-		add(v(0.6, 0.6, 0.6), at(0, 5, 4), INK, M.SmoothPlastic, BALL)
-		add(v(2.2, 0.6, 0.6), at(0, 3.6, 6) * rot(35, 0, 0) * ALONG_Z, c, M.Metal, CYL)
-		add(v(0.4, 1, 1), at(0, 2.5, 5.45) * ALONG_Z, CREAM, M.SmoothPlastic, CYL) -- gauge
+	kettle = function(k, c)
+		k.add(v(3.5, 3.1, 3.1), at(0, 2.9, 4), c, M.Metal, "Egg")
+		k.fine(v(0.35, 3.2, 3.2), at(0, 2.6, 4) * UPRIGHT, k.trim, M.Metal, CYL) -- riveted band
+		k.add(v(0.6, 1.8, 1.8), at(0, 4.4, 4) * UPRIGHT, k.trim, M.Metal, CYL)
+		k.fine(v(0.6, 0.6, 0.6), at(0, 5, 4), INK, M.SmoothPlastic, BALL)
+		k.add(v(2.4, 0.65, 0.65), at(0, 3.7, 6) * rot(35, 0, 0) * ALONG_Z, c, M.Metal, CYL)
+		k.fine(v(0.4, 1.1, 1.1), at(0, 2.7, 5.4) * ALONG_Z, CREAM, M.SmoothPlastic, CYL) -- gauge
+		k.fine(v(2, 0.6, 2), at(0, 1.45, 4), EMBER, M.Neon) -- coals underneath
+		if not k.lite then
+			k.mover("spinX", at(-2.05, 2.5, 4.2), function(axle) -- flywheel
+				axle.Shape = CYL
+				axle.Size = v(0.3, 2.3, 2.3)
+				axle.Color, axle.Material = k.trim, M.Metal
+				k.add(v(0.36, 1.7, 0.6), at(0, 0, 0), INK, M.Metal)
+			end)
+		end
+		k.puff(v(0, 4.6, 7), "steam")
 	end,
-	twin = function(add, _, c)
-		add(v(3.6, 1.4, 2.4), at(0, 1.9, 4), c, M.Metal)
+	twin = function(k, c)
+		k.add(v(3.6, 1.4, 2.4), at(0, 1.9, 4), c, M.Metal)
+		local hot, hotM = k.hot(INK, M.Metal)
 		for _, s in { -1, 1 } do
 			local cant = at(s * 0.95, 3.4, 4) * rot(0, 0, s * -18)
-			add(v(2.4, 1.4, 1.4), cant * UPRIGHT, STEEL, M.Metal, CYL)
-			for k = -1, 1 do
-				add(v(0.18, 1.8, 1.8), cant * at(0, k * 0.55, 0) * UPRIGHT, INK, M.Metal, CYL)
+			k.add(v(2.4, 1.4, 1.4), cant * UPRIGHT, STEEL, M.Metal, CYL)
+			for i = 0, 1 do
+				k.fine(v(0.2, 1.85, 1.85), cant * at(0, i * 0.6 - 0.25, 0) * UPRIGHT, hot, hotM, CYL)
 			end
-			add(v(2.8, 0.6, 0.6), at(s * 1.2, 1.5, 6) * ALONG_Z, BRASS, M.Metal, CYL)
+			k.fine(v(3, 0.65, 0.65), at(s * 1.2, 1.5, 6) * rot(10, 0, 0) * ALONG_Z, k.trim, M.Metal, CYL)
+			k.puff(v(s * 1.2, 1.7, 7.5), "smoke")
+		end
+		if not k.lite then
+			k.mover("spinZ", at(0, 2.1, 5.35), function(crank)
+				crank.Size = v(1.9, 0.5, 0.3)
+				crank.Color, crank.Material = k.trim, M.Metal
+			end)
 		end
 	end,
-	turbine = function(add, _, c, mover)
-		add(v(4.2, 2.9, 2.9), at(0, 2.9, 4.4) * ALONG_Z, c, M.Glass, CYL).Transparency = 0.45
-		add(v(4, 0.7, 0.7), at(0, 2.9, 4.4) * ALONG_Z, BRASS, M.Metal, CYL)
-		mover("spinZ", at(0, 2.9, 4.4), 0.5, false, function()
-			for i = 0, 3 do
-				add(v(0.4, 2.5, 0.3), at(0, 0, -1.4 + i * 0.9) * rot(0, 0, i * 38), STEEL, M.Metal)
-			end
-		end)
-		for _, z in { 2.4, 6.5 } do
-			add(v(0.4, 3.2, 3.2), at(0, 2.9, z) * ALONG_Z, BRASS, M.Metal, CYL)
+	turbine = function(k, c)
+		k.add(v(4.2, 2.9, 2.9), at(0, 2.9, 4.4) * ALONG_Z, c, M.Glass, CYL).Transparency = 0.45
+		if not k.lite then
+			k.mover("spinZ", at(0, 2.9, 4.4), function(shaft)
+				shaft.Size = v(0.6, 0.6, 4)
+				shaft.Color, shaft.Material = k.trim, M.Metal
+				for i = 0, 2 do
+					k.add(v(0.45, 2.5, 0.35), at(0, 0, -1.3 + i * 1.2) * rot(0, 0, i * 60), STEEL, M.Metal)
+				end
+			end)
+			k.add(v(1.2, 1.7, 1.7), at(0, 2.9, 1.9) * ALONG_Z, INK, M.Metal, CYL) -- intake
 		end
-		add(v(0.3, 2, 2), at(0, 2.9, 6.7) * ALONG_Z, GLOW, M.Neon, CYL)
+		k.fine(v(0.4, 3.2, 3.2), at(0, 2.9, 2.4) * ALONG_Z, k.trim, M.Metal, CYL)
+		k.add(v(0.4, 3.2, 3.2), at(0, 2.9, 6.5) * ALONG_Z, k.trim, M.Metal, CYL)
+		local hot, hotM = k.hot(GLOW, M.Neon)
+		k.add(v(0.3, 2, 2), at(0, 2.9, 6.7) * ALONG_Z, hot, hotM, CYL)
+		for _, s in { -1, 1 } do
+			k.fine(v(0.5, 1.4, 3), at(s * 1, 1.4, 4.4), INK, M.Metal) -- cradle
+		end
+		k.puff(v(0, 2.9, 7), "steam")
 	end,
-	coil = function(add, _, c)
-		add(v(3.4, 0.9, 2.6), at(0, 1.8, 4.2), INK, M.Metal)
-		add(v(3, 0.8, 0.8), at(0, 3.5, 4.2) * UPRIGHT, BRASS, M.Metal, CYL)
+	coil = function(k, c)
+		k.add(v(3.4, 0.9, 2.6), at(0, 1.8, 4.2), INK, M.Metal)
+		k.fine(v(3.5, 0.3, 2.7), at(0, 2.15, 4.2), k.trim, M.Metal)
+		k.fine(v(3, 0.9, 0.9), at(0, 3.5, 4.2) * UPRIGHT, k.trim, M.Metal, CYL)
+		if k.lite then
+			k.add(v(2.4, 1.6, 1.6), at(0, 3.4, 4.2) * UPRIGHT, c, M.Neon, CYL)
+		end
 		for i = 0, 3 do
 			local d = 2.3 - i * 0.35
-			add(v(0.28, d, d), at(0, 2.6 + i * 0.6, 4.2) * UPRIGHT, c, M.Neon, CYL)
+			k.fine(v(0.28, d, d), at(0, 2.6 + i * 0.6, 4.2) * UPRIGHT, c, M.Neon, CYL)
 		end
-		add(v(1.5, 1.5, 1.5), at(0, 5.3, 4.2), c, M.Neon, BALL)
+		local hot, hotM = k.hot(c, M.Neon)
+		k.mover("spinY", at(0, 5.3, 4.2), function(ball)
+			ball.Shape = BALL
+			ball.Size = v(1.5, 1.5, 1.5)
+			ball.Color, ball.Material = hot, hotM
+			k.fine(v(2.8, 0.22, 0.4), at(0, 0, 0), k.trim, M.Metal) -- whirling prongs
+			k.fine(v(0.4, 0.22, 2.8), at(0, 0, 0), k.trim, M.Metal)
+		end)
+		k.puff(v(0, 5.3, 4.2), "sparks")
 	end,
 }
 
@@ -410,155 +373,229 @@ local WHEEL: { [string]: WheelSpec } = {
 	tractor = { r = 2.35, w = 2 },
 	wire = { r = 2, w = 0.8 },
 }
-local function buildWheels(add: AddFn, mover: MoverFn, id: string, c: Color3, layout: Layout)
+local function buildWheels(k: Kit, id: string, c: Color3, layout: Layout)
 	local spec = WHEEL[id] or WHEEL.spools
-	for _, s in { -1, 1 } do
-		for _, front in { true, false } do
-			local r = spec.r * (front and layout.frontScale or layout.rearScale)
-			local half = front and layout.halfFront or layout.halfRear
-			local pivot = at(s * (half + spec.w / 2), -3.5 + r, front and layout.front or layout.rear)
-			add(v(half + 0.4, 0.5, 0.5), pivot * at(-s * (half + spec.w) / 2, 0, 0), INK, M.Metal, CYL)
+	local w = spec.w
+	local rim, rimM = k.hot(c, M.SmoothPlastic)
+	for _, front in { true, false } do
+		local r = spec.r * (front and layout.frontScale or layout.rearScale)
+		local half = front and layout.halfFront or layout.halfRear
+		local z = front and layout.front or layout.rear
+		k.add(v(half * 2 + 0.8, 0.5, 0.5), at(0, -3.5 + r, z), INK, M.Metal, CYL)
+		for _, s in { -1, 1 } do
+			local pivot = at(s * (half + w / 2), -3.5 + r, z)
 			if id == "casters" then -- the fork stays still while the wheel turns
-				add(v(spec.w + 0.7, 0.4, r * 1.3), pivot * at(0, r + 0.2, 0), c, M.Metal)
-				add(v(0.25, r + 0.4, r * 0.8), pivot * at(s * (spec.w / 2 + 0.25), r * 0.4, 0), c, M.Metal)
+				k.fine(v(w + 0.7, 0.4, r * 1.3), pivot * at(0, r + 0.2, 0), c, M.Metal)
+				k.fine(v(0.25, r + 0.4, r * 0.8), pivot * at(s * (w / 2 + 0.25), r * 0.4, 0), k.trim, M.Metal)
 			end
-			mover("wheel", pivot, r, front, function()
+			k.mover("wheel", pivot, function(hub)
+				hub.Shape = CYL -- the hub cap is the piece everything turns on
+				hub.Size = v(w + 0.5, r * 0.45, r * 0.45)
+				hub.Color, hub.Material = k.trim, M.Metal
 				if id == "spools" then
-					add(v(spec.w * 0.7, r * 1.3, r * 1.3), CFrame.new(), INK, M.Fabric, CYL)
-					for _, e in { -1, 1 } do
-						add(v(0.3, r * 2, r * 2), at(e * spec.w * 0.45, 0, 0), c, M.Wood, CYL)
+					k.add(v(w * 0.7, r * 1.4, r * 1.4), CFrame.new(), Color3.fromRGB(196, 160, 104), M.Fabric, CYL) -- rope
+					if k.lite then
+						k.add(v(w, r * 2, r * 2), CFrame.new(), c, M.Wood, CYL)
+						return
 					end
-					for k = 0, 1 do
-						add(v(spec.w * 0.9 + 0.4, r * 1.7, 0.4), rot(k * 90, 0, 0), CREAM, M.Wood)
+					for _, e in { -1, 1 } do
+						k.add(v(0.32, r * 2, r * 2), at(e * w * 0.45, 0, 0), c, M.Wood, CYL)
+					end
+					for i = 0, 1 do
+						k.add(v(w * 0.9 + 0.45, r * 1.7, 0.42), rot(i * 90, 0, 0), i == 0 and rim or CREAM, i == 0 and rimM or M.Wood)
 					end
 				elseif id == "tractor" then
-					add(v(spec.w, r * 1.8, r * 1.8), CFrame.new(), INK, M.SmoothPlastic, CYL)
-					for k = 0, 4 do
-						add(v(spec.w + 0.1, r * 2, 0.55), rot(k * 36, 0, 0), INK)
+					k.add(v(w, r * 1.84, r * 1.84), CFrame.new(), INK, M.Rubber, CYL)
+					for i = 0, 2 do
+						k.fine(v(w + 0.1, r * 1.98, 0.7), rot(i * 60, 0, 0), INK, M.Rubber)
 					end
-					add(v(spec.w + 0.2, r * 0.95, r * 0.95), CFrame.new(), c, M.Metal, CYL)
-					add(v(spec.w + 0.3, r * 0.8, 0.3), CFrame.new(), INK, M.Metal)
+					k.add(v(w + 0.2, r * 1.1, r * 1.1), CFrame.new(), rim, rimM, CYL)
 				elseif id == "wire" then
-					add(v(spec.w, r * 2, r * 2), CFrame.new(), INK, M.SmoothPlastic, CYL)
-					add(v(spec.w + 0.1, r * 1.65, r * 1.65), CFrame.new(), CREAM, M.SmoothPlastic, CYL)
-					for k = 0, 3 do
-						add(v(spec.w + 0.25, r * 1.65, 0.16), rot(k * 45, 0, 0), c, M.Metal)
+					k.add(v(w, r * 2, r * 2), CFrame.new(), INK, M.Rubber, CYL)
+					k.add(v(w + 0.1, r * 1.62, r * 1.62), CFrame.new(), CREAM, M.SmoothPlastic, CYL)
+					for i = 0, 2 do
+						k.fine(v(w + 0.25, r * 1.62, 0.18), rot(i * 60, 0, 0), rim, rimM)
 					end
+				elseif id == "casters" then
+					k.add(v(w, r * 2, r * 2), CFrame.new(), INK, M.Rubber, CYL)
+					k.add(v(w + 0.08, r * 1.4, r * 1.4), CFrame.new(), rim, rimM, CYL)
+					k.fine(v(w + 0.16, r * 1.3, 0.4), CFrame.new(), INK, M.Metal)
 				else
-					add(v(spec.w, r * 2, r * 2), CFrame.new(), INK, M.SmoothPlastic, CYL)
-					add(v(spec.w + 0.06, r * 1.35, r * 1.35), CFrame.new(), c, M.SmoothPlastic, CYL)
-					for k = 0, 2 do
-						add(v(spec.w + 0.14, r * 1.2, 0.35), rot(k * 60, 0, 0), INK, M.Metal)
+					k.add(v(w, r * 2, r * 2), CFrame.new(), INK, M.Rubber, CYL)
+					k.fine(v(w + 0.05, r * 1.62, r * 1.62), CFrame.new(), CREAM, M.SmoothPlastic, CYL) -- whitewall
+					k.add(v(w + 0.1, r * 1.35, r * 1.35), CFrame.new(), rim, rimM, CYL)
+					for i = 0, 1 do
+						k.fine(v(w + 0.18, r * 1.2, 0.35), rot(i * 90, 0, 0), INK, M.Metal)
 					end
 				end
-				add(v(spec.w + 0.5, r * 0.4, r * 0.4), CFrame.new(), BRASS, M.Metal, CYL)
-			end)
+			end, r, front)
 		end
 	end
 end
 
 -- ============ NOSE ============
 local noses: { [string]: Builder } = {
-	bare = function(add, _, c)
-		add(v(5, 1.4, 0.5), at(0, 1, -5.1), c, M.WoodPlanks)
+	bare = function(k, c)
+		k.add(v(5, 1.4, 0.5), at(0, 1, -5.1), c, M.WoodPlanks)
+		k.fine(v(5.1, 0.4, 0.55), at(0, 1.1, -5.1), k.P, M.WoodPlanks)
+		for _, s in { -1, 1 } do
+			k.fine(v(0.65, 0.5, 0.5), at(s * 2.1, 1, -5.1) * ALONG_Z, k.trim, M.Metal, CYL)
+		end
+		k.fine(v(0.8, 1.2, 1.2), at(1.1, 2.1, -5.4) * ALONG_Z, k.trim, M.Metal, CYL) -- bulb horn
+		k.fine(v(0.8, 0.8, 0.8), at(1.1, 2.1, -4.7), TAIL, M.Rubber, BALL)
 	end,
-	cone = function(add, _, c)
+	cone = function(k, c)
+		k.fine(v(0.5, 3.3, 3.3), at(0, 1.4, -4.7) * ALONG_Z, k.trim, M.Metal, CYL)
+		if k.lite then
+			k.add(v(2, 2.7, 2.7), at(0, 1.4, -5.6) * ALONG_Z, c, M.Cardboard, CYL)
+			k.add(v(1.8, 1.5, 1.5), at(0, 1.4, -7.2) * ALONG_Z, TAIL, M.Cardboard, CYL)
+			return
+		end
 		for i = 0, 3 do
 			local d = 2.9 - i * 0.75
-			add(v(1.1, d, d), at(0, 1.4, -5.2 - i * 1) * ALONG_Z, i % 2 == 0 and c or TAIL, M.SmoothPlastic, CYL)
+			k.add(v(1.1, d, d), at(0, 1.4, -5.2 - i * 1) * ALONG_Z, i % 2 == 0 and c or k.P, M.Cardboard, CYL)
 		end
+		local hot, hotM = k.hot(TAIL, M.Fabric)
+		k.add(v(0.95, 0.95, 0.95), at(0, 1.4, -8.4), hot, hotM, BALL)
 	end,
-	plough = function(add, _, c)
+	plough = function(k, c)
+		local hot, hotM = k.hot(k.trim, M.Metal)
 		for _, s in { -1, 1 } do
-			add(v(4.6, 2.4, 0.5), at(s * 1.9, 0, -6) * rot(-12, s * 28, 0), c, M.Metal)
-			add(v(4.6, 0.4, 0.6), at(s * 1.9, -1.1, -6.1) * rot(-12, s * 28, 0), INK, M.Metal)
+			local blade = at(s * 1.9, 0, -6) * rot(-12, s * 28, 0)
+			k.add(v(4.6, 2.4, 0.5), blade, c, M.Metal)
+			k.fine(v(4.7, 0.4, 0.65), blade * at(0, -1.1, -0.05), k.trim, M.Metal)
 		end
+		k.fine(v(0.6, 3.1, 0.9), at(0, 0.1, -7.1) * rot(-12, 0, 0), hot, hotM) -- the cutting edge
 	end,
-	splitter = function(add, paint, c)
-		add(v(8, 0.3, 2.6), at(0, -1.1, -5.8), c)
-		paint(v(4.4, 1.6, 2.6), at(0, 0.8, -5.6), INK, M.SmoothPlastic, "Wedge")
+	splitter = function(k, c)
+		k.add(v(8, 0.3, 2.6), at(0, -1.1, -5.8), c)
+		k.add(v(4.4, 1.6, 2.6), at(0, 0.8, -5.6), k.P, M.SmoothPlastic, "Wedge")
+		local hot, hotM = k.hot(k.trim, M.Metal)
+		k.fine(v(8.1, 0.2, 0.35), at(0, -1.1, -7.1), hot, hotM)
 		for _, s in { -1, 1 } do
-			add(v(0.25, 1.4, 2.6), at(s * 4, -0.5, -5.8), TAIL)
+			k.fine(v(0.25, 1.4, 2.6), at(s * 4, -0.5, -5.8), TAIL)
 		end
+		k.fine(v(2.8, 0.7, 0.3), at(0, 0.45, -6.7) * rot(-31, 0, 0), INK, M.Metal) -- air slot
 	end,
-	lamp = function(add, _, c)
-		add(v(1.4, 3, 3), at(0, 1.7, -5.2) * ALONG_Z, BRASS, M.Metal, CYL)
-		add(v(2.7, 2.7, 1.8), at(0, 1.7, -6), c, M.Neon, "Egg")
-		add(v(3.4, 0.3, 0.3), at(0, 1.7, -6.8), BRASS, M.Metal, CYL)
+	lamp = function(k, c)
+		k.add(v(1.4, 3, 3), at(0, 1.7, -5.2) * ALONG_Z, k.trim, M.Metal, CYL)
+		k.fine(v(0.5, 3.4, 3.4), at(0, 1.7, -4.6) * ALONG_Z, k.D, M.Metal, CYL)
+		k.add(v(2.7, 2.7, 1.8), at(0, 1.7, -6), c, M.Neon, "Egg")
+		k.fine(v(3.2, 0.25, 0.25), at(0, 1.7, -6.85), k.trim, M.Metal, CYL)
+		k.fine(v(3.2, 0.25, 0.25), at(0, 1.7, -6.85) * UPRIGHT, k.trim, M.Metal, CYL)
+		k.fine(v(3.3, 0.5, 2), at(0, 3, -5.7) * rot(-8, 0, 0), k.P, M.Metal, "Egg") -- hood
 	end,
 }
 
 -- ============ WING ============
 local wings: { [string]: Builder } = {
-	hoop = function(add, _, c)
+	hoop = function(k, c)
 		for _, s in { -1, 1 } do
-			add(v(3.4, 0.45, 0.45), at(s * 1.9, 3.8, 2.4) * UPRIGHT, c, M.Metal, CYL)
+			k.bar(v(s * 1.9, 2.1, 2.4), v(s * 1.9, 5.5, 2.4), 0.48, c, M.Metal)
+			k.fineBar(v(s * 1.8, 4.9, 2.5), v(s * 1.8, 2, 4.4), 0.32, k.trim)
 		end
-		add(v(4.2, 0.45, 0.45), at(0, 5.5, 2.4), c, M.Metal, CYL)
+		k.bar(v(-1.9, 5.5, 2.4), v(1.9, 5.5, 2.4), 0.48, c, M.Metal)
+		local hot, hotM = k.hot(k.P, M.Leather)
+		k.fine(v(2.2, 0.85, 0.85), at(0, 5.5, 2.4), hot, hotM, CYL) -- padding
 	end,
-	plank = function(add, _, c)
+	plank = function(k, c)
 		for _, s in { -1, 1 } do
-			add(v(0.4, 3, 0.6), at(s * 2.3, 3.6, 5.6), INK, M.Metal)
+			k.add(v(0.4, 3, 0.6), at(s * 2.3, 3.6, 5.6), INK, M.Metal)
+			k.fine(v(0.3, 1.3, 2.3), at(s * 3.7, 5.3, 5.7) * rot(12, 0, 0), k.trim, M.Metal)
 		end
-		add(v(7.4, 0.45, 1.9), at(0, 5.2, 5.7) * rot(12, 0, 0), c, M.WoodPlanks)
+		k.add(v(7.4, 0.45, 1.9), at(0, 5.2, 5.7) * rot(12, 0, 0), c, M.WoodPlanks)
+		local hot, hotM = k.hot(k.P, M.WoodPlanks)
+		k.fine(v(7.3, 0.5, 0.5), at(0, 5.2, 5.7) * rot(12, 0, 0) * at(0, 0.02, 0.75), hot, hotM)
 	end,
-	kite = function(add, _, c)
-		for _, y in { 5, 7.4 } do
-			add(v(6.4, 0.25, 2.4), at(0, y, 5.4), c, M.Fabric)
+	kite = function(k, c)
+		k.add(v(6.4, 0.25, 2.4), at(0, 5, 5.4), k.lite and c or k.P, M.Fabric)
+		k.add(v(6.4, 0.25, 2.4), at(0, 7.4, 5.4), c, M.Fabric)
+		if k.lite then
+			k.add(v(5.2, 4, 0.3), at(0, 5.4, 5.4), CREAM, M.Fabric)
+			return
 		end
 		for _, s in { -1, 1 } do
-			add(v(0.25, 2.4, 2.4), at(s * 3.1, 6.2, 5.4), CREAM, M.Fabric)
-			add(v(3.4, 0.3, 0.3), at(s * 1.6, 3.6, 5.4) * UPRIGHT, WOOD, M.Wood, CYL)
+			k.add(v(0.25, 2.4, 2.4), at(s * 3.1, 6.2, 5.4), CREAM, M.Fabric)
 		end
+		k.bar(v(0, 1.9, 5.4), v(0, 7.4, 5.4), 0.45, WOOD, M.Wood)
+		k.mover("flap", at(0, 7.3, 6.4), function(knot)
+			knot.Size = v(0.7, 0.4, 0.5)
+			knot.Color, knot.Material = k.hot(k.trim, M.Metal)
+			k.add(v(0.7, 0.12, 1.7), at(0, 0, 0.85), k.L, M.Fabric)
+		end)
 	end,
-	fins = function(add, paint, c)
+	fins = function(k, c)
+		local hot, hotM = k.hot(TAIL, M.Neon)
 		for _, s in { -1, 1 } do
-			add(v(0.4, 3.6, 3.4), at(s * 2.6, 3.8, 5.2) * rot(0, 0, s * -10), c, M.SmoothPlastic, "Wedge")
-			paint(v(0.5, 0.6, 3.4), at(s * 2.4, 2.4, 5.2), INK)
-			add(v(0.5, 0.7, 0.7), at(s * 2.95, 5, 6.8), TAIL, M.Neon, BALL)
+			local fin = at(s * 2.6, 3.8, 5.2) * rot(0, 0, s * -10)
+			k.add(v(0.4, 3.6, 3.4), fin, c, M.SmoothPlastic, "Wedge")
+			k.fine(v(0.48, 1.1, 1.04), fin * at(0, 1.25, 1.18), k.L, M.SmoothPlastic, "Wedge")
+			k.fine(v(0.5, 0.8, 0.8), at(s * 2.95, 5.2, 6.95), hot, hotM, BALL)
 		end
+		k.fine(v(5.4, 0.5, 0.5), at(0, 2.3, 5.8), k.trim, M.Metal, CYL) -- ties the pair together
 	end,
-	biplane = function(add, paint, c)
-		add(v(9.4, 0.35, 2), at(0, 4.5, 5.4) * rot(6, 0, 0), c, M.SmoothPlastic)
-		paint(v(9.4, 0.35, 2), at(0, 6.7, 5.4) * rot(6, 0, 0), INK)
-		for _, s in { -1, 1 } do
-			for _, x in { 1.6, 4.2 } do
-				add(v(2.2, 0.25, 0.25), at(s * x, 5.6, 5.4) * UPRIGHT, WOOD, M.Wood, CYL)
-			end
-			add(v(2.6, 0.4, 0.4), at(s * 1.6, 3.4, 5.4) * UPRIGHT, INK, M.Metal, CYL)
+	biplane = function(k, c)
+		k.add(v(9.4, 0.35, 2), at(0, 4.5, 5.4) * rot(6, 0, 0), c, M.SmoothPlastic)
+		k.add(v(9.4, 0.35, 2), at(0, 6.7, 5.4) * rot(6, 0, 0), k.P)
+		if k.lite then
+			k.add(v(3, 4.6, 0.3), at(0, 4.4, 5.4), INK, M.Metal)
+			return
 		end
+		for _, s in { -1, 1 } do
+			k.bar(v(s * 4.2, 4.5, 5), v(s * 3.4, 6.7, 5.4), 0.25, WOOD, M.Wood)
+			k.bar(v(s * 1.6, 2.1, 5.4), v(s * 1.6, 6.7, 5.4), 0.4, INK)
+		end
+		k.mover("spinZ", at(0, 5.6, 6.5), function(boss) -- a little propeller between the wings
+			boss.Size = v(0.5, 2, 0.25)
+			boss.Color, boss.Material = k.hot(k.trim, M.Metal)
+		end)
 	end,
 }
 
--- ============ BLOCK (strapped to the left running board, balanced by a toolbox) ============
+-- ============ BLOCK (strapped to the left running board) ============
 local BX = -3.9
 local blocks: { [string]: Builder } = {
-	sandbag = function(add, _, c)
-		add(v(1.7, 1.2, 2.4), at(BX, 0.5, 0), c, M.Fabric, "Egg")
-		add(v(1.5, 1, 2), at(BX, 1.3, 0.1), c, M.Fabric, "Egg")
+	sandbag = function(k, c)
+		k.add(v(1.8, 1.3, 2.5), at(BX, 0.5, 0), c, M.Fabric, "Egg")
+		k.fine(v(1.5, 1, 2), at(BX, 1.35, 0.1), c, M.Fabric, "Egg")
+		k.fine(v(1.86, 1.9, 0.3), at(BX, 0.85, 0.1), LEATHER, M.Leather, "Egg")
+		local hot, hotM = k.hot(k.trim, M.Metal)
+		k.fine(v(0.3, 0.55, 0.5), at(BX - 0.85, 0.9, 0.1), hot, hotM)
 	end,
-	anvil = function(add, _, c)
-		add(v(1.6, 0.5, 2), at(BX, 0.2, 0), c, M.Metal)
-		add(v(0.9, 0.8, 1.2), at(BX, 0.8, 0), c, M.Metal)
-		add(v(1.7, 0.8, 2.6), at(BX, 1.5, 0.2), c, M.Metal)
-		add(v(1.2, 0.7, 1.6), at(BX, 1.5, -1.6), c, M.Metal, "Egg")
+	anvil = function(k, c)
+		k.fine(v(1.1, 1.2, 1.5), at(BX, 0.55, 0), c, M.Metal)
+		k.add(v(1.7, 0.8, 2.6), at(BX, 1.5, 0.2), c, M.Metal)
+		k.fine(v(1.2, 0.7, 1.8), at(BX, 1.5, -1.5), c, M.Metal, "Egg")
+		local hot, hotM = k.hot(k.trim, M.Metal)
+		k.fine(v(1.76, 0.2, 2.1), at(BX, 1.87, 0.3), hot, hotM) -- worn bright on top
 	end,
-	cork = function(add, _, c)
-		add(v(1.8, 1.8, 2.2), at(BX, 0.9, 0), c, M.WoodPlanks)
-		for i = -1, 1 do
-			add(v(0.8, 0.6, 0.6), at(BX, 2, i * 0.65) * UPRIGHT, CREAM, M.Sand, CYL)
+	cork = function(k, c)
+		k.add(v(1.8, 1.8, 2.2), at(BX, 0.9, 0), c, M.WoodPlanks)
+		for i = -1, 1, 2 do
+			k.fine(v(0.8, 0.7, 0.7), at(BX, 2, i * 0.5) * UPRIGHT, CREAM, M.Sand, CYL)
+		end
+		local hot, hotM = k.hot(k.trim, M.Metal)
+		k.fine(v(1.9, 0.3, 2.3), at(BX, 1.5, 0), hot, hotM)
+	end,
+	gyro = function(k, c)
+		k.mover("spinX", at(BX, 1.4, 0), function(drum)
+			drum.Shape = CYL
+			drum.Size = v(0.6, 2.4, 2.4)
+			drum.Color, drum.Material = c, M.Metal
+			local hot, hotM = k.hot(INK, M.Metal)
+			k.fine(v(0.7, 1.9, 0.45), at(0, 0, 0), hot, hotM)
+		end)
+		if not k.lite then
+			k.add(v(0.25, 2.9, 2.9), at(BX, 1.4, 0) * UPRIGHT, k.trim, M.Metal, CYL).Transparency = 0.15
+			k.add(v(1.6, 0.5, 0.5), at(BX, 1.4, 0), INK, M.Metal, CYL)
 		end
 	end,
-	gyro = function(add, _, c)
-		add(v(0.5, 2.6, 2.6), at(BX, 1.3, 0), c, M.Metal, CYL)
-		add(v(1.4, 1.2, 1.2), at(BX, 1.3, 0), INK, M.Metal, CYL)
-		add(v(0.4, 2.8, 2.8), at(BX, 1.3, 0) * ALONG_Z, BRASS, M.Metal, CYL).Transparency = 0.25
-	end,
-	battery = function(add, _, c)
-		add(v(2.2, 1.7, 1.7), at(BX, 1.1, 0) * UPRIGHT, c, M.Glass, CYL).Transparency = 0.3
-		add(v(1.4, 0.7, 0.7), at(BX, 1, 0) * UPRIGHT, Color3.fromRGB(96, 156, 62), M.SmoothPlastic, CYL)
-		add(v(0.4, 1.8, 1.8), at(BX, 2.3, 0) * UPRIGHT, BRASS, M.Metal, CYL)
-		add(v(0.5, 0.5, 0.5), at(BX, 2.8, 0), TAIL, M.Neon, BALL)
+	battery = function(k, c)
+		k.add(v(2.2, 1.7, 1.7), at(BX, 1.1, 0) * UPRIGHT, c, M.Glass, CYL).Transparency = 0.3
+		k.fine(v(0.75, 1.5, 0.75), at(BX, 1, 0) * rot(0, 0, 12), Color3.fromRGB(96, 156, 62), M.SmoothPlastic, "Egg")
+		k.fine(v(0.4, 1.8, 1.8), at(BX, 2.3, 0) * UPRIGHT, k.trim, M.Metal, CYL)
+		local hot, hotM = k.hot(TAIL, M.Neon)
+		k.fine(v(0.5, 0.5, 0.5), at(BX, 2.75, 0), hot, hotM, BALL)
 	end,
 }
 
@@ -567,60 +604,90 @@ function KartModel.seat(loadout: { [string]: string }): Vector3
 	return LAYOUT[KartParts.sanitize(loadout).frame].seat
 end
 
+local function cockpit(k: Kit)
+	k.add(v(2.8, 2.6, 0.6), at(0, 1.4, 1.4) * rot(8, 0, 0), LEATHER, M.Leather)
+	k.fine(v(2.7, 0.5, 2.5), at(0, 0.1, 0.1), LEATHER, M.Leather)
+	local tilt = rot(-35, 0, 0)
+	k.mover("helm", at(0, 1.3, -1.8) * tilt * ALONG_Z, function(wheel)
+		wheel.Shape = CYL
+		wheel.Size = v(0.3, 1.9, 1.9)
+		wheel.Color, wheel.Material = WOOD, M.Wood
+		k.fine(v(0.4, 1.5, 0.35), at(0, 0, 0), k.trim, M.Metal)
+	end)
+end
+
+-- the same words always give the same number: race numbers and made-up drivers
+local function seedOf(words: string): number
+	local n = 7
+	for i = 1, #words do
+		n = (n * 31 + words:byte(i)) % 1000003
+	end
+	return n
+end
+
 function KartModel.Build(model: Model, root: BasePart, look: Look, welded: boolean): { BasePart }
-	local ctx: Ctx = { model = model, root = root, welded = welded, paint = look.paint, painted = {}, shift = CFrame.new() }
-	local add, paint, mover = adder(ctx)
 	local lo = KartParts.sanitize(look.loadout)
 	local layout = LAYOUT[lo.frame]
-	local function colorOf(slot: string): Color3
-		return KartParts.byId[lo[slot]].color
+	local rival = look.who and (Rivals.byId[look.who] or Rivals.byName[look.who])
+	local words = (look.who or "") .. look.paint:ToHex()
+	for _, slot in KartParts.SLOTS do
+		words ..= lo[slot]
 	end
-	local function mount(where: Vector3, builders: { [string]: Builder }, slot: string)
-		ctx.shift = CFrame.new(where)
-		builders[lo[slot]](add, paint, colorOf(slot), mover)
-		ctx.shift = CFrame.new()
+	local seed = seedOf(words)
+	local k = RigKit.new(model, root, welded, look.paint, look.detail == false, seed % 99 + 1)
+
+	local function fit(slot: string, where: Vector3, build: (Color3) -> ())
+		local level = look.levels and (look.levels[lo[slot]] or 1) or 3
+		k.mount(where, level, function()
+			build(KartParts.byId[lo[slot]].color)
+		end)
+	end
+	local function mount(slot: string, where: Vector3, builders: { [string]: Builder })
+		fit(slot, where, function(color)
+			builders[lo[slot]](k, color)
+		end)
 	end
 
 	root.Transparency = 1 -- the physics box; the frame is what you see
-	mount(Vector3.zero, frames, "frame")
-	mount(layout.engine, engines, "engine")
-	mount(layout.nose, noses, "nose")
-	mount(layout.wing, wings, "wing")
-	mount(layout.block, blocks, "block")
-	buildWheels(add, mover, lo.wheels, colorOf("wheels"), layout)
-	local tray = layout.block + v(BX, -0.2, 0)
-	add(v(math.abs(tray.X) + 0.8, 0.3, 2.6), at(tray.X / 2 - 0.4, tray.Y, tray.Z), WOOD, M.WoodPlanks) -- carries the block
+	fit("wheels", Vector3.zero, function(color)
+		buildWheels(k, lo.wheels, color, layout)
+	end)
+	k.mover("body", CFrame.new(), function(hub)
+		hub.Transparency = 1
+		mount("frame", Vector3.zero, frames)
+		mount("engine", layout.engine, engines)
+		mount("nose", layout.nose, noses)
+		mount("wing", layout.wing, wings)
+		mount("block", layout.block, blocks)
 
-	-- cockpit, placed from the seat
-	ctx.shift = CFrame.new(layout.seat)
-	add(v(2.8, 2.6, 0.6), at(0, 1.4, 1.4) * rot(8, 0, 0), INK, M.Fabric)
-	local tilt = rot(-35, 0, 0)
-	add(v(0.3, 0.3, 1.8), at(0, 0.8, -2.5) * tilt, BRASS, M.Metal)
-	add(v(0.3, 1.9, 1.9), at(0, 1.3, -1.8) * tilt * ALONG_Z, WOOD, M.Wood, CYL)
-	if look.driver then
-		add(v(2.4, 2.3, 1.7), at(0, 1.8, 0.2), INK, M.Fabric, "Egg")
-		add(v(2.1, 2.2, 2.1), at(0, 3.7, 0.1), Color3.fromRGB(226, 176, 138), M.SmoothPlastic, "Egg")
-		paint(v(2.4, 1.7, 2.4), at(0, 4.3, 0.2), INK, M.Fabric, "Egg") -- leather cap
-		for _, s in { -1, 1 } do
-			add(v(0.35, 0.95, 0.95), at(s * 0.52, 3.85, -0.9) * ALONG_Z, BRASS, M.Metal, CYL)
-			add(v(0.4, 0.65, 0.65), at(s * 0.52, 3.85, -0.95) * ALONG_Z, Color3.fromRGB(150, 220, 230), M.Glass, CYL)
-			add(v(0.6, 0.6, 2.4), at(s * 1.1, 1.8, -1) * rot(10, s * 14, 0), INK, M.Fabric)
-		end
-		local scarf = add(v(0.7, 0.25, 2.6), at(0.7, 2.8, 1.8) * rot(-14, 10, 0), CREAM, M.Fabric)
-		scarf.Name = "Scarf"
-	end
-	ctx.shift = CFrame.new()
+		fit("frame", Vector3.zero, function()
+			local tray = layout.block + v(BX, -0.2, 0)
+			k.add(v(math.abs(tray.X) + 0.8, 0.3, 2.6), at(tray.X / 2 - 0.4, tray.Y, tray.Z), WOOD, M.WoodPlanks) -- carries the block
+			local lamp, tail = layout.lamps, layout.tail
+			for _, s in { -1, 1 } do
+				if lamp then
+					k.add(v(1.1, 1.1, 1.1), at(s * lamp.X, lamp.Y, lamp.Z), GLOW, M.Neon, BALL)
+					k.fine(v(1.45, 1.45, 1), at(s * lamp.X, lamp.Y, lamp.Z + 0.35), k.trim, M.Metal, "Egg")
+				end
+				k.fine(v(0.8, 0.65, 0.35), at(s * tail.X, tail.Y, tail.Z), TAIL, M.Neon, "Egg")
+			end
+			if k.level >= 5 then -- light spilling out from under the floor
+				k.fine(v(3, 0.2, 7), at(0, -1.95, 0), EMBER, M.Neon)
+			end
+			if k.lite then
+				k.add(v(tail.X * 2 + 0.7, 0.5, 0.3), at(0, tail.Y, tail.Z), TAIL, M.Neon)
+			end
+		end)
 
-	for _, s in { -1, 1 } do
-		local lamp = layout.lamps
-		if lamp then
-			add(v(1.1, 1.1, 1.1), at(s * lamp.X, lamp.Y, lamp.Z), GLOW, M.Neon, BALL)
-			add(v(1.4, 1.4, 0.9), at(s * lamp.X, lamp.Y, lamp.Z + 0.35), BRASS, M.Metal, "Egg")
-		end
-		add(v(0.7, 0.6, 0.3), at(s * layout.tail.X, layout.tail.Y, layout.tail.Z), TAIL, M.Neon)
-	end
+		fit("frame", layout.seat, function()
+			cockpit(k)
+			if look.driver then
+				DriverModel.build(k, rival and rival.look or DriverModel.random(seed, look.paint))
+			end
+		end)
+	end)
 
-	return ctx.painted
+	return k.painted
 end
 
 return KartModel

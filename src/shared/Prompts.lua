@@ -31,6 +31,11 @@ local WORDS: { [string]: { [Enum.PreferredInput]: string } } = {
 		[Enum.PreferredInput.Gamepad] = "Press X to use your gadget. Glowing crates refill it.",
 		[Enum.PreferredInput.Touch] = "Tap the round button to use your gadget. Glowing crates refill it.",
 	},
+	skip = {
+		[Enum.PreferredInput.KeyboardAndMouse] = "Press any key to skip",
+		[Enum.PreferredInput.Gamepad] = "Press any button to skip",
+		[Enum.PreferredInput.Touch] = "Tap to skip",
+	},
 	recover = {
 		[Enum.PreferredInput.KeyboardAndMouse] = "R  back on the road      hold R  restart      H  horn",
 		[Enum.PreferredInput.Gamepad] = "Y  back on the road      hold Y  restart      L1  horn",

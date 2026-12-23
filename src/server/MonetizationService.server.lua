@@ -4,8 +4,7 @@
 -- gated on GameConfig ids (0 = disabled) so it's dormant until the owner creates
 -- the products/passes on roblox.com and fills GameConfig.
 --
--- Grants route through DataService's GrantCoinsBus (the single coin authority),
--- so balances stay server-authoritative and persist immediately.
+-- Coins are granted by DataService (GrantPurchase), which answers once they are saved.
 
 local MarketplaceService = game:GetService("MarketplaceService")
 local Players = game:GetService("Players")
@@ -13,7 +12,12 @@ local ServerStorage = game:GetService("ServerStorage")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("GameConfig"))
-local grantCoinsBus = ServerStorage:WaitForChild("GrantCoinsBus") :: BindableEvent
+local grantPurchase = ServerStorage:WaitForChild("GrantPurchase") :: BindableFunction
+local milestoneBus = ServerStorage:WaitForChild("MilestoneBus") :: BindableEvent
+
+local coinsBoughtBus = Instance.new("BindableEvent") -- for AnalyticsService
+coinsBoughtBus.Name = "CoinsBoughtBus"
+coinsBoughtBus.Parent = ServerStorage
 
 -- ============ game passes → feature attributes ============
 local function refreshPasses(player: Player)
@@ -45,8 +49,13 @@ for _, p in Players:GetPlayers() do
 end
 
 MarketplaceService.PromptGamePassPurchaseFinished:Connect(function(player, _passId, purchased)
-	if purchased then
-		task.spawn(refreshPasses, player)
+	if not purchased then
+		return
+	end
+	local before = player:GetAttribute("VIPDoubleCoins") == true or player:GetAttribute("HasStarterPack") == true
+	refreshPasses(player)
+	if not before and (player:GetAttribute("VIPDoubleCoins") or player:GetAttribute("HasStarterPack")) then
+		milestoneBus:Fire(player, "purchase")
 	end
 end)
 
@@ -60,7 +69,14 @@ MarketplaceService.ProcessReceipt = function(receipt)
 	end
 	local coins = Config.productCoins[receipt.ProductId]
 	if coins and coins > 0 then
-		grantCoinsBus:Fire(player, coins)
+		local ok, granted = pcall(function()
+			return grantPurchase:Invoke(player, coins, receipt.PurchaseId)
+		end)
+		if not (ok and granted) then
+			return Enum.ProductPurchaseDecision.NotProcessedYet -- not saved: Roblox asks again later
+		end
+		milestoneBus:Fire(player, "purchase")
+		coinsBoughtBus:Fire(player, coins, receipt.ProductId)
 		return Enum.ProductPurchaseDecision.PurchaseGranted
 	end
 	-- Unknown product: don't consume money for nothing — leave it unprocessed so

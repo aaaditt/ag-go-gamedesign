@@ -1,18 +1,20 @@
 --!strict
--- Everything you hear. Effects answer ClientBus events; engine, wind and tyres follow
--- the rig; music follows where you are. Ids and levels live in GameConfig, the player's
--- own volumes in the SettingsJson attribute.
+-- Everything you hear of the race. Effects answer ClientBus events; engine, wind and tyres
+-- follow the rig; music follows where you are and steps back when something matters. The
+-- sound of the place itself is in Ambience. Ids and levels live in GameConfig, the
+-- player's own volumes in the SettingsJson attribute.
 
+local ContentProvider = game:GetService("ContentProvider")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local SoundService = game:GetService("SoundService")
-local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Bus = require(Shared:WaitForChild("ClientBus"))
 local Config = require(Shared:WaitForChild("GameConfig"))
 local Course = require(Shared:WaitForChild("Course"))
+local DriveState = require(Shared:WaitForChild("DriveState"))
 local InputState = require(Shared:WaitForChild("InputState"))
 local KartParts = require(Shared:WaitForChild("KartParts"))
 local Tracks = require(Shared:WaitForChild("Tracks"))
@@ -50,18 +52,18 @@ end
 -- Each effect keeps up to three voices and won't restart within 60 ms, so a burst of
 -- events stays a burst of sounds, not a buzz.
 local VOICES, MIN_GAP = 3, 0.06
-type Effect = { voices: { Sound }, next: number, last: number, pitch: number }
+type Effect = { id: number, volume: number, pitch: number, voices: { Sound }, next: number, last: number }
 local effects: { [string]: Effect } = {}
+local firstVoices: { Instance } = {}
 for key, def in Config.sounds do
 	if def[1] ~= 0 then
-		local voices = {}
-		for _ = 1, VOICES do
-			table.insert(voices, make(def[1], def[2] or 0.6, false, sfxGroup))
-		end
-		effects[key] = { voices = voices, next = 1, last = 0, pitch = def[3] or 1 }
+		local volume = def[2] or 0.6
+		local voice = make(def[1], volume, false, sfxGroup)
+		effects[key] = { id = def[1], volume = volume, pitch = def[3] or 1, voices = { voice }, next = 1, last = 0 }
+		table.insert(firstVoices, voice)
 	end
 end
-local function play(key: string, pitch: number?)
+local function play(key: string, pitch: number?, loudness: number?)
 	local fx = effects[key]
 	local now = os.clock()
 	if not fx or now - fx.last < MIN_GAP then
@@ -69,38 +71,71 @@ local function play(key: string, pitch: number?)
 	end
 	fx.last = now
 	local s = fx.voices[fx.next]
+	if not s then
+		s = make(fx.id, fx.volume, false, sfxGroup)
+		fx.voices[fx.next] = s
+	end
 	fx.next = fx.next % VOICES + 1
+	s.Volume = fx.volume * (loudness or 1)
 	s.PlaybackSpeed = fx.pitch * (pitch or 1) * (0.97 + math.random() * 0.06)
 	s.TimePosition = 0
 	s:Play()
 end
-
-for event, key in {
-	launch = "launch", skidBoost = "skidBoost", boostPad = "boostPad", shield = "shield",
-	shieldBlocked = "shieldBlocked", playerFrozen = "frozen", gatePassed = "gatePassed",
-	gateMissed = "gateMissed", star = "star", crate = "crate", gadgetUsed = "gadget",
-	incoming = "incoming", landed = "land", bought = "buy", fitted = "fitted",
-	countTick = "countTick", countGo = "countGo", uiClick = "uiClick", openGarage = "uiOpen",
-	openMap = "uiOpen", openGadgets = "uiOpen", challenge = "uiClick",
-} do
-	Bus.on(event, function()
-		play(key)
-	end)
+local function silence(key: string)
+	local fx = effects[key]
+	for _, s in fx and fx.voices or {} do
+		s:Stop()
+	end
 end
-local cogRun, lastCog = 0, 0
-Bus.on("cog", function() -- a run of cogs climbs gently
-	local now = os.clock()
-	cogRun = now - lastCog < 3 and math.min(cogRun + 1, 10) or 0
-	lastCog = now
-	play("coin", 1 + cogRun * 0.02)
-end)
+
+-- ============ sounds out in the world ============
+-- Four places to play from, reused in turn: a crowd of rivals can't pile up more.
+local SPOTS = 4
+local spots: { Sound } = {}
+local nextSpot = 1
+for i = 1, SPOTS do
+	local at = Instance.new("Attachment")
+	at.Name = "PassingSound"
+	at.Parent = workspace.Terrain
+	local s = Instance.new("Sound")
+	s.SoundGroup = sfxGroup
+	s.RollOffMode = Enum.RollOffMode.InverseTapered
+	s.RollOffMinDistance, s.RollOffMaxDistance = 25, 260
+	s.Parent = at
+	spots[i] = s
+end
+local function playAt(id: number, volume: number, where: Vector3)
+	local s = spots[nextSpot]
+	nextSpot = nextSpot % SPOTS + 1
+	s:Stop()
+	s.SoundId = "rbxassetid://" .. tostring(id)
+	s.Volume = volume
+	s.PlaybackSpeed = 0.95 + math.random() * 0.1
+	local at = s.Parent :: Attachment
+	at.WorldPosition = where
+	s:Play()
+end
+local function anyTake(name: string): number
+	local ids = Config.takes[name]
+	return ids[math.random(#ids)]
+end
 
 -- ============ music ============
+local MUSIC_LEVEL = 0.4
+local FINAL_LIFT = 1.3 -- the last stretch is a little louder
 local tracks: { [any]: Sound } = {}
 local current: Sound? = nil
-local MUSIC_LEVEL = 0.4
-local function fade(s: Sound, to: number, seconds: number)
-	TweenService:Create(s, TweenInfo.new(seconds), { Volume = to }):Play()
+local duckTo, duckUntil, lift = 1, 0, 1
+
+-- the music steps back for a moment; a deeper or longer one already running wins
+local function duck(to: number, seconds: number)
+	local now = os.clock()
+	if now >= duckUntil then
+		duckTo = to
+	else
+		duckTo = math.min(duckTo, to)
+	end
+	duckUntil = math.max(duckUntil, now + seconds)
 end
 local function setMusic(key: any)
 	local id = Config.music[key]
@@ -115,21 +150,36 @@ local function setMusic(key: any)
 	if s == current then
 		return
 	end
-	local old = current
 	current = s
-	if old then
-		fade(old, 0, 1.2)
-		task.delay(1.3, function()
-			if current ~= old then
-				old:Pause()
-			end
-		end)
-	end
-	s:Resume()
-	if not s.IsPlaying then
+	if s.TimePosition > 0 then
+		s:Resume()
+	else
 		s:Play()
 	end
-	fade(s, MUSIC_LEVEL, 1.5)
+end
+local function mixMusic(dt: number)
+	local level = MUSIC_LEVEL * lift
+	if os.clock() < duckUntil then
+		level *= duckTo
+	end
+	for _, s in tracks do
+		local target = 0
+		if s == current then
+			target = level
+		end
+		if s.Volume ~= target then
+			-- down quickly, back up gently
+			local rate = target < s.Volume and 4 or 1.3
+			local volume = s.Volume + (target - s.Volume) * (1 - math.exp(-rate * dt))
+			if math.abs(volume - target) < 0.002 then
+				volume = target
+			end
+			s.Volume = volume
+		end
+		if s ~= current and s.Volume == 0 and s.IsPlaying then
+			s:Pause()
+		end
+	end
 end
 local playing = false
 local function chooseMusic()
@@ -143,28 +193,126 @@ end)
 player:GetAttributeChangedSignal("CourseId"):Connect(chooseMusic)
 chooseMusic()
 
-Bus.on("finished", function(_t: number, _place: number, success: boolean)
-	play(success and "finishWin" or "finishLose")
-	local s = current -- let the result have its moment
-	if s then
-		fade(s, MUSIC_LEVEL * 0.35, 0.3)
-		task.delay(3.5, function()
-			if current == s then
-				fade(s, MUSIC_LEVEL, 1.5)
-			end
-		end)
+-- ============ what happens in a race ============
+for event, key in {
+	launch = "launch", skidBoost = "skidBoost", boostPad = "boostPad", shield = "shield",
+	shieldBlocked = "shieldBlocked", playerFrozen = "frozen", gatePassed = "gatePassed",
+	gateMissed = "gateMissed", star = "star", crate = "crate", chargeGained = "fitted",
+	incoming = "incoming", bought = "buy", fitted = "fitted", countTick = "countTick",
+	uiClick = "uiClick", openGarage = "uiOpen", openMap = "uiOpen", openGadgets = "uiOpen",
+	challenge = "uiClick", perfectLaunch = "perfectLaunch", overtook = "overtook",
+	overtaken = "overtaken", voteOpened = "gateBell", votePicked = "rankBell",
+} do
+	Bus.on(event, function()
+		play(key)
+	end)
+end
+local cogRun, lastCog = 0, 0
+Bus.on("cog", function() -- a run of cogs climbs gently
+	local now = os.clock()
+	cogRun = now - lastCog < 3 and math.min(cogRun + 1, 10) or 0
+	lastCog = now
+	play("coin", 1 + cogRun * 0.02)
+end)
+Bus.on("landed", function(impact: number?)
+	play("land", 1, math.clamp((impact or 40) / 60, 0.4, 1.3))
+end)
+Bus.on("skidStage", function(stage: number?)
+	play("skidStage", 0.94 + (stage or 1) * 0.05)
+end)
+Bus.on("gadgetUsed", function(id: string)
+	if id ~= "dome" then -- its own `shield` event sounds
+		play(effects[id] and id or "gadget")
+	end
+end)
+Bus.on("countTick", function()
+	duck(0.45, 1.3)
+end)
+Bus.on("countGo", function()
+	play("countGo")
+end)
+Bus.on("incoming", function()
+	duck(0.55, 1.6)
+end)
+Bus.on("playerFrozen", function(seconds: number?)
+	duck(0.5, seconds or 1)
+end)
+Bus.on("finalStretch", function()
+	play("finalStretch")
+	duck(0.6, 1.2) -- let the bell ring, then come back stronger
+	lift = FINAL_LIFT
+end)
+for _, event in { "launch", "reset", "finished" } do
+	Bus.on(event, function()
+		lift = 1
+	end)
+end
+Bus.on("reset", function() -- racing again already: no fanfare over the start line
+	for _, key in { "stingFirst", "stingGood", "finalStretch", "finishWin" } do
+		silence(key)
+	end
+end)
+Bus.on("finished", function(_t: number, place: number?, good: boolean)
+	silence("finalStretch")
+	duck(0.3, 5)
+	if not good then
+		play("finishLose")
+		return
+	end
+	play("finishWin")
+	play(place == 1 and "stingFirst" or "stingGood")
+end)
+Bus.on("rankUp", function()
+	silence("stingFirst")
+	silence("stingGood")
+	duck(0.35, 3.5)
+	play("rankBell")
+	play("finishWin", 1, 0.6)
+	task.delay(0.25, play, "rankUp")
+end)
+Bus.on("thunder", function(loudness: number?)
+	local loud = math.clamp(loudness or 0.6, 0, 1)
+	local cam = workspace.CurrentCamera
+	if not cam then
+		return
+	end
+	-- somewhere up in the clouds, near enough that only `loud` sets the volume
+	local turn = math.random() * 2 * math.pi
+	local where = cam.CFrame.Position + Vector3.new(math.cos(turn) * 18, 12, math.sin(turn) * 18)
+	playAt(anyTake(loud > 0.75 and "thunderNear" or "thunderFar"), 0.25 + loud * 0.45, where)
+	if loud > 0.75 then
+		duck(0.7, 1.5)
 	end
 end)
 
+-- rivals' gadgets, heard from where they are
+task.spawn(function()
+	local fxRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("GadgetFx") :: RemoteEvent
+	fxRemote.OnClientEvent:Connect(function(fx: { [string]: any })
+		local def = Config.sounds[fx.gadgetId or ""]
+		if fx.action ~= "cast" or not def or type(fx.by) ~= "string" or fx.by == "p" .. player.UserId then
+			return
+		end
+		local rig: Instance? = nil
+		if fx.by:sub(1, 1) == "b" then
+			local bots = workspace:FindFirstChild("Bots")
+			rig = bots and bots:FindFirstChild("BotKart_" .. fx.by:sub(2))
+		else
+			local other = Players:GetPlayerByUserId(tonumber(fx.by:sub(2)) or 0)
+			rig = other and workspace:FindFirstChild(other.Name .. "_Kart")
+		end
+		if rig and rig:IsA("Model") then
+			playAt(def[1], (def[2] or 0.6) * 0.8, rig:GetPivot().Position)
+		end
+	end)
+end)
+
 -- ============ engine, wind, tyres ============
-local function loop(name: string): (Sound, number)
-	local def = Config.loops[name]
-	local s = make(def[1], 0, true, sfxGroup)
-	return s, def[2]
+type Loop = { sound: Sound, level: number, target: number }
+local loops: { [string]: Loop } = {}
+for name, def in Config.loops do
+	loops[name] = { sound = make(def[1], 0, true, sfxGroup), level = def[2], target = 0 }
 end
-local engine, engineLevel = loop("engine")
-local wind, windLevel = loop("wind")
-local tyres, tyresLevel = loop("skid")
 
 local voice = { 1, 1 }
 local function readVoice()
@@ -177,29 +325,254 @@ readVoice()
 player:GetAttributeChangedSignal("CardsJson"):Connect(readVoice)
 player:GetAttributeChangedSignal("ActiveCard"):Connect(readVoice)
 
-local function follow(s: Sound, target: number, dt: number)
-	s.Volume += (target - s.Volume) * (1 - math.exp(-8 * dt))
-	if s.Volume > 0.004 then
-		if not s.IsPlaying then
-			s:Play()
+local SURFACES = Config.surfaces
+local surface = SURFACES.Slate
+local fast, load, airborneFor = 0, 0, 0
+local lastSpeed = 0
+
+local function want(name: string, share: number)
+	loops[name].target = math.max(share, 0) * loops[name].level
+end
+
+local function driveSounds(dt: number)
+	for _, l in loops do
+		l.target = 0
+	end
+	local chassis = DriveState.chassis
+	if not (playing and chassis and chassis.Parent) or DriveState.phase == "none" then
+		fast, load, airborneFor, lastSpeed = 0, 0, 0, 0
+		return
+	end
+	local speed = chassis.AssemblyLinearVelocity.Magnitude
+	fast += (math.clamp(speed / 90, 0, 1) - fast) * (1 - math.exp(-6 * dt))
+	-- working hard: gaining speed or on a boost. Coasting and braking let it relax.
+	local pull = math.clamp((speed - lastSpeed) / math.max(dt, 1 / 240) / 40, 0, 1)
+	lastSpeed = speed
+	if DriveState.boost > 0 then
+		pull = 1
+	elseif DriveState.braking then
+		pull = 0
+	end
+	load += (pull - load) * (1 - math.exp(-3 * dt))
+
+	-- the engine: a purr that hands over to the motor, and a whir on top at speed.
+	-- A narrow pitch range: it should strain, not squeal.
+	local pitch, loud = voice[1], voice[2]
+	loops.purr.sound.PlaybackSpeed = pitch * (0.92 + fast * 0.16)
+	loops.engine.sound.PlaybackSpeed = pitch * (0.84 + fast * 0.24 + load * 0.05)
+	loops.whir.sound.PlaybackSpeed = 0.9 + fast * 0.15
+	want("purr", loud * (1 - fast * 0.7))
+	want("engine", loud * (0.2 + fast * 0.55 + load * 0.25))
+	want("whir", loud * math.clamp((fast - 0.55) / 0.45, 0, 1) * (0.5 + load * 0.5))
+
+	if DriveState.phase == "ready" then
+		if DriveState.charging then
+			want("boiler", math.clamp(DriveState.charge, 0, 1.2))
+			want("purr", loud * (1 + math.clamp(DriveState.charge, 0, 1) * 0.4))
 		end
-	elseif target == 0 and s.IsPlaying then
-		s:Stop()
+		return
+	end
+
+	local ground = DriveState.ground
+	if ground then
+		surface = SURFACES[ground.Material.Name] or SURFACES.Slate
+		if ground:GetAttribute("Ice") then
+			surface = SURFACES.Ice
+		end
+	end
+	want("wind", fast * fast)
+	loops.wind.sound.PlaybackSpeed = 0.92 + fast * 0.12
+	if DriveState.grounded then
+		airborneFor = 0
+		local roll = math.min(fast * 1.3, 1)
+		want("rollRough", surface.rough * roll)
+		want("rollGrit", surface.grit * roll)
+		want("rollIce", surface.ice * roll)
+		loops.rollRough.sound.PlaybackSpeed = 0.88 + fast * 0.18
+		loops.rollGrit.sound.PlaybackSpeed = 0.9 + fast * 0.15
+		if InputState.skidding then
+			want(surface.skid, 0.4 + fast * 0.6)
+		end
+		if DriveState.scraping then
+			want("scrape", 0.4 + fast * 0.6)
+		end
+	else
+		airborneFor += dt
+		want("glide", math.clamp((airborneFor - 0.3) / 0.5, 0, 1))
 	end
 end
+
 RunService.Heartbeat:Connect(function(dt)
-	local kart = playing and workspace:FindFirstChild(player.Name .. "_Kart")
-	local chassis = kart and kart:FindFirstChild("Chassis")
-	local fast, idle, skidding = 0, 0, false
-	if chassis and chassis:IsA("BasePart") then
-		fast = math.clamp(chassis.AssemblyLinearVelocity.Magnitude / 90, 0, 1)
-		idle = 0.35
-		skidding = InputState.skidding
+	mixMusic(dt)
+	driveSounds(dt)
+	local ease = 1 - math.exp(-8 * dt)
+	for _, l in loops do
+		local s = l.sound
+		if l.target > 0 and not s.IsPlaying then
+			if s.TimeLength > 0 then -- never the same first second twice running
+				s.TimePosition = math.random() * s.TimeLength * 0.8
+			end
+			s:Play()
+		end
+		if s.IsPlaying then
+			s.Volume += (l.target - s.Volume) * ease
+			if l.target == 0 and s.Volume < 0.004 then
+				s.Volume = 0
+				s:Stop()
+			end
+		end
 	end
-	-- a narrow pitch range: the engine should strain, not squeal
-	engine.PlaybackSpeed = voice[1] * (0.8 + fast * 0.45)
-	follow(engine, idle > 0 and engineLevel * voice[2] * (idle + fast * 0.65) or 0, dt)
-	wind.PlaybackSpeed = 0.9 + fast * 0.2
-	follow(wind, windLevel * fast * fast, dt)
-	follow(tyres, skidding and tyresLevel * (0.4 + fast * 0.6) or 0, dt)
+end)
+
+-- ============ things rushing past ============
+local PASS_REACH = 45 -- studs from our side
+local PASS_SPEED = 32 -- studs/s; slower than this nothing whooshes
+local NEAR_ROAD, FAR_ROAD = 24, 62 -- from the road's middle, where roadside things stand
+local CELL = FAR_ROAD
+local lastWhoosh = 0
+local roadside: { Vector3 } = {} -- one point per big thing beside this course
+local roadsideOf = ""
+
+local function whoosh(where: Vector3, relative: number)
+	local now = os.clock()
+	if now - lastWhoosh < 0.22 then
+		return
+	end
+	lastWhoosh = now
+	playAt(anyTake("pass"), math.clamp(relative / 90, 0.3, 1) * 0.55, where)
+end
+
+-- Finds the big things close to the road, once per visit: big parts at
+-- the right distance from the driving line, one for every 30 studs or so.
+local function findRoadside(id: string)
+	local track = Course.waitFor(id, 30)
+	local scenery = workspace:FindFirstChild("Scenery_" .. id)
+	local line = track and track:FindFirstChild("DrivingLine")
+	if not (scenery and line) or roadsideOf ~= id then
+		return
+	end
+	local cells: { [Vector3]: { Vector3 } } = {}
+	local function cellOf(p: Vector3): Vector3
+		return Vector3.new(p.X // CELL, p.Y // CELL, p.Z // CELL)
+	end
+	for _, mark in line:GetChildren() do
+		if mark:IsA("Attachment") then
+			local p = mark.WorldPosition
+			local key = cellOf(p)
+			cells[key] = cells[key] or {}
+			table.insert(cells[key], p)
+		end
+	end
+	local found: { Vector3 } = {}
+	for i, part in scenery:GetDescendants() do
+		if i % 400 == 0 then
+			task.wait()
+			if roadsideOf ~= id then
+				return
+			end
+		end
+		if not part:IsA("BasePart") or part.Size.Magnitude < 9 then
+			continue
+		end
+		local p = part.Position
+		local home, nearest, height = cellOf(p), math.huge, 0
+		for x = -1, 1 do
+			for y = -1, 1 do
+				for z = -1, 1 do
+					local marks = cells[home + Vector3.new(x, y, z)]
+					if not marks then
+						continue
+					end
+					for _, mark in marks do
+						local d = (mark - p).Magnitude
+						if d < nearest then
+							nearest, height = d, p.Y - mark.Y
+						end
+					end
+				end
+			end
+		end
+		if nearest < NEAR_ROAD or nearest > FAR_ROAD or math.abs(height) > 30 then
+			continue
+		end
+		local fresh = true
+		for _, other in found do
+			if (other - p).Magnitude < 30 then
+				fresh = false
+				break
+			end
+		end
+		if fresh then
+			table.insert(found, p)
+		end
+	end
+	roadside = found
+end
+Bus.on("launch", function()
+	local id = Course.idOf(player)
+	if roadsideOf ~= id then
+		roadsideOf = id
+		roadside = {}
+		findRoadside(id)
+	end
+end)
+
+local before: { [any]: number } = {} -- how far ahead of us each thing was last time
+local function watchPassing()
+	local chassis = DriveState.chassis
+	if DriveState.phase ~= "rolling" or not (chassis and chassis.Parent) then
+		table.clear(before)
+		return
+	end
+	local here, velocity = chassis.Position, chassis.AssemblyLinearVelocity
+	local speed = velocity.Magnitude
+	if speed < 1 then
+		return
+	end
+	local ahead = velocity / speed
+	local function check(key: any, at: Vector3, closing: number, reach: number)
+		local to = at - here
+		if to.Magnitude > reach * 2 then
+			before[key] = nil
+			return
+		end
+		local now, was = to:Dot(ahead), before[key]
+		before[key] = now
+		if was and was * now < 0 and closing > PASS_SPEED and to.Magnitude < reach then
+			whoosh(at, closing)
+		end
+	end
+	if speed > PASS_SPEED then
+		for i, at in roadside do
+			check(i, at, speed, FAR_ROAD + 20)
+		end
+	end
+	-- rivals: at one steady, modest level, because their speed is only a guess here
+	local bots = workspace:FindFirstChild("Bots")
+	for _, bot in bots and bots:GetChildren() or {} do
+		local body = bot:FindFirstChild("Chassis")
+		if body and body:IsA("BasePart") then
+			check(bot, body.Position, PASS_SPEED + 14, PASS_REACH)
+		end
+	end
+	for _, other in Players:GetPlayers() do
+		if other ~= player and other:GetAttribute("HeatId") == player:GetAttribute("HeatId") then
+			local kart = workspace:FindFirstChild(other.Name .. "_Kart")
+			local body = kart and kart:FindFirstChild("Chassis")
+			if body and body:IsA("BasePart") then
+				check(other, body.Position, PASS_SPEED + 14, PASS_REACH)
+			end
+		end
+	end
+end
+task.spawn(function()
+	while true do
+		task.wait(0.08)
+		watchPassing()
+	end
+end)
+
+-- so the first honk, pop or bell isn't late
+task.spawn(function()
+	ContentProvider:PreloadAsync(firstVoices)
 end)

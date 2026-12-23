@@ -41,6 +41,11 @@ return {
 	DriftBoostCeiling = 92,
 	DriftBoostDurations = { 1.0, 1.5, 2.2 }, -- s of boost per stage
 	DriftChargeSteerBonus = 1.6, -- charge rate multiplier at full steering input
+	DriftColors = { -- smoke, sparks, flames and the meter all agree on these
+		Color3.fromRGB(246, 188, 72), -- stage 1: brass
+		Color3.fromRGB(255, 110, 70), -- stage 2: coral
+		Color3.fromRGB(120, 240, 214), -- stage 3: storm green
+	},
 
 	-- Boost pads
 	BoostPadSpeed = 78,
@@ -77,7 +82,10 @@ return {
 	CameraDistance = 26,
 	CameraHeight = 9,
 	CameraFOVBase = 70,
-	CameraFOVMax = 96, -- at DownhillMaxSpeed+
+	CameraFOVMax = 94, -- at DownhillMaxSpeed; boosts go past it
+	CameraFOVLimit = 106, -- however many boosts pile up
+	CameraRollDeg = 2.4, -- tilt into a corner at full speed (more in a skid)
+	CameraLead = 3, -- studs the shot looks into a corner
 
 	-- Respawn
 	FallY = -120,

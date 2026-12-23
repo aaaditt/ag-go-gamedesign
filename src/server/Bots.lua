@@ -11,19 +11,30 @@ local ServerStorage = game:GetService("ServerStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local SplineUtil = require(Shared:WaitForChild("SplineUtil"))
 local Tracks = require(Shared:WaitForChild("Tracks"))
+local Gadgets = require(Shared:WaitForChild("Gadgets"))
 local Grid = require(Shared:WaitForChild("Grid"))
 local Rivals = require(Shared:WaitForChild("Rivals"))
 local Courses = require(script.Parent:WaitForChild("Courses"))
 local RaceState = require(script.Parent:WaitForChild("RaceState"))
 
 local MAX_BOTS = 7
--- target cruise speeds per bot (difficulty spread; rubber-band scales these)
--- Halved with the casual rebalance (docs/15 P1) to match the slower player kart.
+-- cruise speeds, slowest rival to quickest; the slope and PACE come on top. A tidy run in
+-- a starter rig averages about 66 studs/s, just above the quickest of these.
 local BOT_SPEEDS = { 31, 34, 37, 39, 42, 44, 47 }
+local PACE = 1.1
+-- How each spreads that speed over the course: + starts fast and tires, - finishes fast.
+-- It keeps places changing without changing anybody's total time much.
+local FADE = { 0.04, 0, 0.06, -0.04, 0.08, -0.07, 0.1 }
+local START_SURGE, SURGE_UNTIL = 1.15, 800 -- quick off the line, so there is someone to chase
 -- rigs get faster as parts are bought and upgraded, so later worlds field faster bots
 local WORLD_PACE = { 1, 1.06, 1.12, 1.18 }
-local RUBBERBAND_RANGE = 700 -- studs of gap at which the full factor applies
-local RUBBERBAND_MIN, RUBBERBAND_MAX = 0.85, 1.25
+-- Every bot drives its own race ("own", its honest distance). What the racers see is that
+-- race with the long gaps squeezed: ahead of the first player by never more than
+-- AHEAD_SPAN, behind the last by never more than BEHIND_SPAN. Squeezing never changes who is
+-- in front, so company is always near and the better run still wins.
+local AHEAD_SPAN, BEHIND_SPAN = 260, 90
+local SQUEEZE_PULL = 1.2 -- /s, how briskly a bot moves to its squeezed place
+local PULL_MIN, PULL_MAX = 0.6, 1.5 -- of its own speed, so it never looks towed
 local SLOPE_SPEED_BONUS = 1.4 -- downhill tangent multiplier cap
 local SEND_EVERY = 1 / 15
 local PAD_HALF = 25 -- the line ends mid finish pad; racers are home at its near edge
@@ -39,12 +50,19 @@ stateRemote.Parent = remotes
 export type Config = { count: number, cruiseOverride: number?, rivalId: string? }
 type Bot = {
 	name: string,
-	dist: number,
+	dist: number, -- where it is: places and finishing go by this
+	own: number, -- where its own race has got to
+	speed: number,
+	fade: number,
 	cruise: number,
 	finished: boolean,
 	frozenUntil: number,
 	slowUntil: number,
 	attackAt: number,
+	boostUntil: number,
+	boostAt: number,
+	slipUntil: number, -- a small mistake
+	slipAt: number,
 }
 type BotGrid = {
 	line: SplineUtil.Spline,
@@ -53,7 +71,9 @@ type BotGrid = {
 	bots: { Bot },
 	moving: boolean,
 	home: { [any]: number }, -- when each bot or player crossed the line
-	lastAttack: number,
+	nextAttack: number,
+	lead: number, -- the players' foremost and hindmost distances, for the squeeze
+	tail: number,
 	sinceSend: number,
 	sincePlaces: number,
 }
@@ -78,24 +98,34 @@ local function sendState(heat: RaceState.Heat, grid: BotGrid)
 		return
 	end
 	local now = os.clock()
-	local dists, frozen = {}, {}
+	local dists, moods = {}, {}
 	for i, bot in grid.bots do
 		dists[i] = bot.dist
-		frozen[i] = now < bot.frozenUntil
+		-- what HeatView should act out: 1 stalled, 2 slowed, 4 boosting, 8 slipping
+		moods[i] = (now < bot.frozenUntil and 1 or 0)
+			+ (now < bot.slowUntil and 2 or 0)
+			+ (now < bot.boostUntil and 4 or 0)
+			+ (now < bot.slipUntil and 8 or 0)
 	end
 	for player in heat.members do
-		stateRemote:FireClient(player, heat.id, now, dists, frozen)
+		stateRemote:FireClient(player, heat.id, now, dists, moods)
 	end
 end
 
 local function lineUp(grid: BotGrid)
 	grid.moving = false
+	grid.lead, grid.tail = 0, 0
 	table.clear(grid.home)
+	local now = os.clock()
+	grid.nextAttack = now + 9
 	for i, bot in grid.bots do
 		bot.dist = -Grid.slot(grid.first + i).Z
+		bot.own, bot.speed = bot.dist, 0
 		bot.finished = false
-		bot.frozenUntil, bot.slowUntil = 0, 0
-		bot.attackAt = os.clock() + 9 + i * 3
+		bot.frozenUntil, bot.slowUntil, bot.boostUntil, bot.slipUntil = 0, 0, 0, 0
+		bot.attackAt = now + 9 + i * 3
+		bot.boostAt = now + 8 + math.random() * 16
+		bot.slipAt = now + 6 + math.random() * 20
 	end
 end
 
@@ -115,7 +145,9 @@ function Bots.setUp(heat: RaceState.Heat, config: Config)
 		bots = {},
 		moving = false,
 		home = {},
-		lastAttack = 0,
+		nextAttack = 0,
+		lead = 0,
+		tail = 0,
 		sinceSend = 0,
 		sincePlaces = 0,
 	}
@@ -126,11 +158,18 @@ function Bots.setUp(heat: RaceState.Heat, config: Config)
 		grid.bots[i] = {
 			name = who.name,
 			dist = 0,
-			cruise = config.cruiseOverride or BOT_SPEEDS[i] * grid.pace,
+			own = 0,
+			speed = 0,
+			fade = config.count == 1 and 0.08 or FADE[i],
+			cruise = (config.cruiseOverride or BOT_SPEEDS[i] * grid.pace) * PACE,
 			finished = false,
 			frozenUntil = 0,
 			slowUntil = 0,
 			attackAt = 0,
+			boostUntil = 0,
+			boostAt = 0,
+			slipUntil = 0,
+			slipAt = 0,
 		}
 		looks[i] = { name = who.name, color = who.color }
 	end
@@ -179,46 +218,128 @@ RaceState.onHeatClosed(function(heat)
 	grids[heat] = nil
 end)
 
--- ============ hits on players ============
-local function hitRacer(player: Player, seconds: number, from: string)
-	local fx = remotes:FindFirstChild("GadgetFx") :: RemoteEvent?
-	if not fx then
-		return
-	end
-	if os.clock() < ((player:GetAttribute("ShieldUntil") :: number?) or 0) then
-		fx:FireClient(player, { action = "shieldBlocked" })
-	else
-		fx:FireClient(player, { action = "stalled", duration = math.clamp(seconds, 0.6, 2.2), from = from })
+-- ============ hits ============
+local fxRemote: RemoteEvent? = nil -- made by GadgetService, which loads on its own
+local function fx(): RemoteEvent?
+	fxRemote = fxRemote or remotes:FindFirstChild("GadgetFx") :: RemoteEvent?
+	return fxRemote
+end
+local function tell(heat: RaceState.Heat, message: { [string]: any })
+	local remote = fx()
+	for player in remote and heat.members or {} do
+		(remote :: RemoteEvent):FireClient(player, message)
 	end
 end
 
-local WARNING = 1.3 -- seconds of notice: long enough to raise a Glass Dome
-local ATTACK_REACH = 260
+type Hit = { who: string, t: number } -- a racer, and seconds until it lands
+local function cast(heat: RaceState.Heat, gadgetId: string, by: string, hits: { Hit }, seconds: number?)
+	tell(heat, { action = "cast", gadgetId = gadgetId, by = by, hits = hits, seconds = seconds })
+end
 
--- a bot close behind (or beside) a player takes a shot, with warning
-local function maybeAttack(heat: RaceState.Heat, grid: BotGrid, bot: Bot, now: number)
-	if now < bot.attackAt or now - grid.lastAttack < 7 then
+-- true if it got through; a Glass Dome stops it
+local function hitRacer(heat: RaceState.Heat, player: Player, wanted: number, from: string, by: string, gadgetId: string): boolean
+	local remote = fx()
+	if not remote then
+		return false
+	end
+	local blocked = os.clock() < ((player:GetAttribute("ShieldUntil") :: number?) or 0)
+	local seconds = math.clamp(wanted, 0.6, 2.2)
+	if blocked then
+		remote:FireClient(player, { action = "shieldBlocked" })
+	else
+		remote:FireClient(player, { action = "stalled", duration = seconds, from = from, gadgetId = gadgetId })
+	end
+	tell(heat, { action = "struck", gadgetId = gadgetId, by = by, who = "p" .. player.UserId, seconds = seconds, blocked = blocked })
+	return not blocked
+end
+
+local WARNING = 1.3 -- seconds of notice: long enough to raise a Glass Dome
+local PLAYER_WARNING = 0.9 -- and of an attack by another player
+local STALL = 0.9
+
+-- what a bot reaches for, by how far the player is in front of it
+local function weaponFor(gap: number): string?
+	if gap > 70 and gap < 260 then
+		return math.random() < 0.6 and "popper" or "arc"
+	elseif gap > -20 and gap <= 70 then
+		return math.random() < 0.6 and "clapper" or "coldsnap"
+	elseif gap > -120 and gap <= -20 then
+		return "slick"
+	end
+	return nil
+end
+
+-- a bot near a player takes a shot, with warning. Stall the bot in time and it can't.
+local function maybeAttack(heat: RaceState.Heat, grid: BotGrid, index: number, now: number)
+	local bot = grid.bots[index]
+	if now < bot.attackAt or now < grid.nextAttack then
 		return
 	end
 	for player in heat.members do
 		local dist = progressOf(player).dist
-		local gap = dist - bot.dist
-		if RaceState.isRacing(player) and dist > 300 and gap > -20 and gap < ATTACK_REACH then
-			bot.attackAt = now + 16 + math.random() * 10
-			grid.lastAttack = now
-			local fx = remotes:FindFirstChild("GadgetFx") :: RemoteEvent?
-			if fx then
-				fx:FireClient(player, { action = "incoming", from = bot.name, seconds = WARNING })
-			end
-			task.delay(WARNING, function()
-				if grids[heat] == grid and RaceState.isRacing(player) and not bot.finished then
-					hitRacer(player, 0.9, bot.name)
-				end
-			end)
-			return
+		local weapon = RaceState.isRacing(player) and dist > 300 and weaponFor(dist - bot.dist)
+		if not weapon then
+			continue
 		end
+		bot.attackAt = now + 16 + math.random() * 10
+		grid.nextAttack = now + 9 + math.random() * 5
+		local me, who = "b" .. index, "p" .. player.UserId
+		local remote = fx()
+		if remote then
+			remote:FireClient(player, { action = "incoming", from = bot.name, by = me, gadgetId = weapon, seconds = WARNING })
+		end
+		local function still(): boolean
+			return grids[heat] == grid and grid.moving and heat.members[player] ~= nil and RaceState.isRacing(player)
+		end
+		task.delay(WARNING, function()
+			if not still() then
+				return
+			end
+			if bot.finished or os.clock() < bot.frozenUntil then
+				if remote then
+					remote:FireClient(player, { action = "incomingOff" })
+				end
+				return
+			end
+			local travel = Gadgets.byId[weapon].travel or 0
+			cast(heat, weapon, me, { { who = who, t = travel } })
+			task.wait(travel)
+			if still() then
+				hitRacer(heat, player, STALL, bot.name, me, weapon)
+			end
+		end)
+		return
 	end
 	bot.attackAt = now + 3
+end
+
+-- ============ the squeeze ============
+-- own distance to shown distance
+local function squeezed(grid: BotGrid, own: number): number
+	if own > grid.lead then
+		local g = own - grid.lead
+		return grid.lead + AHEAD_SPAN * g / (AHEAD_SPAN + g)
+	elseif own < grid.tail then
+		local g = grid.tail - own
+		return grid.tail - BEHIND_SPAN * g / (BEHIND_SPAN + g)
+	end
+	return own
+end
+-- and back
+local function unsqueezed(grid: BotGrid, shown: number): number
+	if shown > grid.lead then
+		local g = math.min(shown - grid.lead, AHEAD_SPAN * 0.9)
+		return grid.lead + AHEAD_SPAN * g / (AHEAD_SPAN - g)
+	elseif shown < grid.tail then
+		local g = math.min(grid.tail - shown, BEHIND_SPAN * 0.9)
+		return grid.tail - BEHIND_SPAN * g / (BEHIND_SPAN - g)
+	end
+	return shown
+end
+-- Ground lost to a gadget counts in the bot's own race too, up to three times over;
+-- otherwise the squeeze would hand it straight back.
+local function lose(grid: BotGrid, bot: Bot, studs: number)
+	bot.own = math.min(bot.own - studs, math.max(bot.own - studs * 3, unsqueezed(grid, bot.dist)))
 end
 
 -- ============ gadget effects (from GadgetService) ============
@@ -227,7 +348,7 @@ task.spawn(function()
 	if not bus then
 		return
 	end
-	bus.Event:Connect(function(fromPlayer: Player, effect: { [string]: any })
+	bus.Event:Connect(function(fromPlayer: Player, effect: Gadgets.GadgetDef)
 		local heat = RaceState.currentHeat(fromPlayer)
 		local grid = heat and grids[heat]
 		if not (heat and grid) then
@@ -242,44 +363,80 @@ task.spawn(function()
 		end
 
 		-- everyone in the heat is fair game, nearest first
-		local candidates: { { bot: Bot?, player: Player?, gap: number } } = {}
-		for _, bot in grid.bots do
+		local candidates: { { who: string, bot: Bot?, player: Player?, gap: number } } = {}
+		for i, bot in grid.bots do
 			if not bot.finished and inReach(bot.dist) then
-				table.insert(candidates, { bot = bot, gap = math.abs(bot.dist - from) })
+				table.insert(candidates, { who = "b" .. i, bot = bot, gap = math.abs(bot.dist - from) })
 			end
 		end
 		for other in heat.members do
 			local dist = progressOf(other).dist
 			if other ~= fromPlayer and RaceState.isRacing(other) and inReach(dist) then
-				table.insert(candidates, { player = other, gap = math.abs(dist - from) })
+				table.insert(candidates, { who = "p" .. other.UserId, player = other, gap = math.abs(dist - from) })
 			end
 		end
 		table.sort(candidates, function(a, b)
 			return a.gap < b.gap
 		end)
 
-		local hits: { string } = {}
+		local travel = effect.travel or 0
+		local by = "p" .. fromPlayer.UserId
+		local hits: { Hit } = {}
+		local latest = 0
 		for i = 1, math.min(effect.targets or #candidates, #candidates) do
-			local hitPlayer, bot = candidates[i].player, candidates[i].bot
-			table.insert(hits, hitPlayer and hitPlayer.DisplayName or bot and bot.name or "")
-			if hitPlayer then
-				hitRacer(hitPlayer, (effect.stallTime or 0) + (effect.slowTime or 0) * 0.5, fromPlayer.DisplayName)
-			elseif bot then
-				if effect.slowTime then
-					bot.slowUntil = os.clock() + effect.slowTime
-				end
-				if effect.knockback then
-					bot.dist = math.max(bot.dist - effect.knockback, 0)
-				end
-				if effect.stallTime then
-					bot.frozenUntil = os.clock() + effect.stallTime
-				end
+			local t = candidates[i].player and math.max(travel, PLAYER_WARNING) or travel
+			hits[i] = { who = candidates[i].who, t = t }
+			latest = math.max(latest, t)
+		end
+		cast(heat, effect.id, by, hits, effect.boostDuration)
+		local remote = fx()
+		for i in hits do
+			local victim = candidates[i].player
+			if victim and remote then
+				remote:FireClient(victim, { action = "incoming", from = fromPlayer.DisplayName, by = by, gadgetId = effect.id, seconds = hits[i].t })
 			end
 		end
-		local fx = remotes:FindFirstChild("GadgetFx") :: RemoteEvent?
-		if fx then
-			fx:FireClient(fromPlayer, { action = "hits", names = hits })
+
+		-- each lands when it gets there; then the user hears who it got
+		local names: { string } = {}
+		for i, hit in hits do
+			local victim, bot = candidates[i].player, candidates[i].bot
+			task.delay(hit.t, function()
+				if grids[heat] ~= grid then
+					return
+				end
+				if victim then
+					if heat.members[victim] and RaceState.isRacing(victim) then
+						local seconds = (effect.stallTime or 0) + (effect.slowTime or 0) * 0.5
+						if hitRacer(heat, victim, seconds, fromPlayer.DisplayName, by, effect.id) then
+							table.insert(names, victim.DisplayName)
+						end
+					end
+				elseif bot and grid.moving and not bot.finished then
+					local now = os.clock()
+					if effect.slowTime then
+						bot.slowUntil = now + effect.slowTime
+					end
+					if effect.stallTime then
+						bot.frozenUntil = now + effect.stallTime
+					end
+					if effect.knockback then
+						local pushed = math.max(bot.dist - effect.knockback, 0)
+						local lost = bot.dist - pushed
+						bot.dist = pushed
+						lose(grid, bot, lost)
+					end
+					bot.boostUntil = 0
+					table.insert(names, bot.name)
+					tell(heat, { action = "struck", gadgetId = effect.id, by = by, who = hit.who, seconds = effect.stallTime or effect.slowTime or 1, blocked = false })
+				end
+			end)
 		end
+		task.delay(#hits > 0 and latest + 0.05 or 0, function()
+			if remote and fromPlayer.Parent then
+				remote:FireClient(fromPlayer, { action = "hits", names = names, aimed = #hits })
+			end
+		end)
 	end)
 end)
 
@@ -300,24 +457,68 @@ local function follow(player: Player, line: SplineUtil.Spline)
 	end
 end
 
-local function moveBots(heat: RaceState.Heat, grid: BotGrid, lead: number, now: number, dt: number)
-	for _, bot in grid.bots do
-		if bot.finished or now < bot.frozenUntil then
+local function moveBots(heat: RaceState.Heat, grid: BotGrid, anyone: boolean, now: number, dt: number)
+	local length = grid.line.total
+	for i, bot in grid.bots do
+		if bot.finished then
 			continue
 		end
-		local gap = lead - bot.dist
-		local rubber = math.clamp(1 + (gap / RUBBERBAND_RANGE) * 0.35, RUBBERBAND_MIN, RUBBERBAND_MAX)
 		local tangent = grid.line:TangentAt(math.max(bot.dist, 0))
 		local slope = math.clamp(1 + math.max(-tangent.Y, 0) * 1.2, 1, SLOPE_SPEED_BONUS)
-		local slow = now < bot.slowUntil and 0.5 or 1
-		maybeAttack(heat, grid, bot, now)
-		bot.dist += bot.cruise * rubber * slope * slow * dt
-		if bot.dist >= grid.line.total - PAD_HALF then
+		local through = math.clamp(bot.own / length, 0, 1)
+		local normal = bot.cruise * slope * (1 + bot.fade * (1 - 2 * through))
+		if bot.own < SURGE_UNTIL then
+			normal *= START_SURGE
+		end
+
+		-- a burst now and then when there is a player to catch, and the odd mistake
+		if now >= bot.boostAt then
+			bot.boostAt = now + 14 + math.random() * 12
+			local gap = grid.lead - bot.dist
+			if anyone and gap > 20 and gap < 220 and now > bot.slowUntil and now > bot.frozenUntil then
+				bot.boostUntil = now + 1.4
+				cast(heat, "kickvalve", "b" .. i, {}, 1.4)
+			end
+		end
+		if now >= bot.slipAt then
+			bot.slipAt = now + 14 + math.random() * 18
+			bot.slipUntil = now + 0.9
+		end
+		local pace = normal
+		if now < bot.frozenUntil then
+			pace = 0
+		elseif now < bot.slowUntil then
+			pace *= 0.5
+		elseif now < bot.boostUntil then
+			pace *= 1.3
+		elseif now < bot.slipUntil then
+			pace *= 0.65
+		end
+		if now >= bot.frozenUntil then
+			maybeAttack(heat, grid, i, now)
+		end
+
+		if anyone then
+			bot.own += pace * dt
+			if now < bot.frozenUntil or now < bot.slowUntil then
+				-- the step above already left out this much; this is the "three times over"
+				bot.own += (normal - pace) * dt
+				lose(grid, bot, (normal - pace) * dt)
+			end
+			local pull = (squeezed(grid, bot.own) - bot.dist) * SQUEEZE_PULL
+			pace = math.clamp(pace + pull, pace * PULL_MIN, pace * PULL_MAX)
+		else -- nobody left to keep company: drive home
+			bot.own = bot.dist
+		end
+		bot.speed = pace == 0 and 0 or bot.speed + (pace - bot.speed) * (1 - math.exp(-4 * dt))
+		bot.dist += bot.speed * dt
+
+		if bot.dist >= length - PAD_HALF then
 			grid.home[bot] = grid.home[bot] or now
 		end
-		if bot.dist >= grid.line.total then
+		if bot.dist >= length then
 			bot.finished = true
-			bot.dist = grid.line.total
+			bot.dist = length
 		end
 	end
 end
@@ -406,12 +607,19 @@ RunService.Heartbeat:Connect(function(dt)
 		if not grid.moving then
 			continue
 		end
-		local lead = 0 -- furthest player: the rubber-band reference
+		local lead, tail = 0, math.huge -- of the players on the road: what the squeeze works from
 		for player in heat.members do
 			follow(player, grid.line)
-			lead = math.max(lead, progressOf(player).dist)
+			local dist = progressOf(player).dist
+			if RaceState.isRacing(player) and dist > 5 then
+				lead, tail = math.max(lead, dist), math.min(tail, dist)
+			end
 		end
-		moveBots(heat, grid, lead, now, dt)
+		local anyone = lead > 0
+		if anyone then
+			grid.lead, grid.tail = lead, tail
+		end
+		moveBots(heat, grid, anyone, now, dt)
 		grid.sinceSend += dt
 		if grid.sinceSend >= SEND_EVERY then
 			grid.sinceSend = 0

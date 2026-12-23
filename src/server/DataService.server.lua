@@ -2,6 +2,10 @@
 -- Player profiles (DataStore): coins, parts, three rig cards, gadget, paint,
 -- stars. Publishes everything the client shows as attributes, and validates
 -- finishes before paying out.
+--
+-- Saves: store "WorksProfiles_v1", key "p_<UserId>" (deletion-request template
+-- "p_{UserId}"). One server at a time holds a save, through a lock in the key's metadata.
+-- A save that couldn't be read, or that another server has taken over, is never written.
 
 local DataStoreService = game:GetService("DataStoreService")
 local HttpService = game:GetService("HttpService")
@@ -12,6 +16,7 @@ local RunService = game:GetService("RunService")
 
 local KartParts = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("KartParts"))
 local Challenges = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Challenges"))
+local Ranks = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Ranks"))
 local Jobs = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Jobs"))
 local Bots = require(script.Parent:WaitForChild("Bots"))
 local RaceState = require(script.Parent:WaitForChild("RaceState"))
@@ -60,15 +65,21 @@ local rebuildKartBus = Instance.new("BindableEvent")
 rebuildKartBus.Name = "RebuildKartBus"
 rebuildKartBus.Parent = ServerStorage
 
--- docs/15 P9: milestone signals (BadgeService + AnalyticsService listen) and a
--- coin-grant inlet (MonetizationService fires it after a validated purchase).
+-- milestone signals (BadgeService, AnalyticsService and Showroom listen)
 local milestoneBus = Instance.new("BindableEvent")
 milestoneBus.Name = "MilestoneBus"
 milestoneBus.Parent = ServerStorage
 
-local grantCoinsBus = Instance.new("BindableEvent")
-grantCoinsBus.Name = "GrantCoinsBus"
-grantCoinsBus.Parent = ServerStorage
+-- a finish the server believes: (player, challengeId, seconds, seconds without penalties).
+-- WeeklyService and GhostService listen.
+local acceptedFinishBus = Instance.new("BindableEvent")
+acceptedFinishBus.Name = "AcceptedFinishBus"
+acceptedFinishBus.Parent = ServerStorage
+
+-- MonetizationService asks for paid coins here; the answer is "granted AND saved"
+local grantPurchaseFn = Instance.new("BindableFunction")
+grantPurchaseFn.Name = "GrantPurchase"
+grantPurchaseFn.Parent = ServerStorage
 
 -- admin/test coins from AdminService (docs/15 P16) — not logged as a purchase
 local adminCoinsBus = Instance.new("BindableEvent")
@@ -93,6 +104,14 @@ type Profile = {
 	bestTimes: { [string]: number },
 	settings: { [string]: any },
 	jobs: { day: number, have: { [string]: number }, courses: { [string]: boolean } },
+	xp: number, -- all of it; Ranks works out the rank
+	milestones: number, -- medal milestones already paid
+	launches: number,
+	finishes: number,
+	raced2: boolean, -- has started another race after finishing one
+	receipts: { string }, -- the last purchases granted, so none is granted twice
+	dailyStreak: number, -- days visited; a missed day takes nothing away
+	lastDailyDay: number,
 }
 
 local function defaultCards()
@@ -122,6 +141,14 @@ local function defaultProfile(): Profile
 		bestTimes = {},
 		settings = { music = 0.6, sfx = 0.8, shake = true, tutorialDone = false },
 		jobs = { day = 0, have = {}, courses = {} },
+		xp = 0,
+		milestones = 0,
+		launches = 0,
+		finishes = 0,
+		raced2 = false,
+		receipts = {},
+		dailyStreak = 0,
+		lastDailyDay = 0,
 	}
 end
 
@@ -173,6 +200,14 @@ local function publish(player: Player)
 	player:SetAttribute("BestTimesJson", HttpService:JSONEncode(p.bestTimes))
 	player:SetAttribute("TotalStars", totalStars(p))
 	player:SetAttribute("SettingsJson", HttpService:JSONEncode(p.settings))
+	local rank, into, need = Ranks.at(p.xp)
+	player:SetAttribute("Rank", rank)
+	player:SetAttribute("RankTitle", Ranks.title(rank))
+	player:SetAttribute("RankXp", into)
+	player:SetAttribute("RankNeed", need)
+	local medals, medalTotal = Challenges.medalsFrom(p.bestTimes)
+	player:SetAttribute("MedalsJson", HttpService:JSONEncode(medals))
+	player:SetAttribute("MedalTotal", medalTotal)
 end
 
 -- ============ daily jobs ============
@@ -211,28 +246,151 @@ local function workOn(player: Player, p: Profile, done: { [string]: number }): {
 end
 
 -- ============ load/save ============
--- A failed READ must never be followed by a save, or a brief outage would wipe
--- the player's progress with defaults.
-local readFailed: { [Player]: boolean } = {}
+local SESSION = HttpService:GenerateGUID(false) -- this server's name on a lock
+local LOCK_STALE = 600 -- seconds; a server that is alive refreshes its lock every few minutes
+local LOCK_WAIT = 4 -- seconds between looks at a save another server still holds...
+local LOCK_LOOKS = 6 -- ...and how often to look before taking it over (that server crashed)
+local READ_TRIES = RunService:IsStudio() and 1 or 5 -- Studio without API access never gets better
+local AUTOSAVE = 180
 
-local function load(player: Player)
-	local profile = defaultProfile()
-	if store then
+local here: { [Player]: boolean } = {} -- from joining to leaving
+local canSave: { [Player]: boolean } = {}
+local busy: { [number]: boolean } = {} -- one request at a time per save, so none overtakes another
+local closing: { [number]: boolean } = {} -- the last write of a visit is still to come
+local closings = 0
+
+local function tell(player: Player, text: string)
+	task.delay(5, function() -- after the loading screen
+		local ui = remotes:FindFirstChild("LobbyUi") :: RemoteEvent?
+		if ui and player.Parent then
+			ui:FireClient(player, { action = "toast", text = text })
+		end
+	end)
+end
+
+local function lockOf(info: DataStoreKeyInfo?): { [string]: any }
+	return info and info:GetMetadata() or {}
+end
+
+-- Reads a save and puts our lock on it in one step. Returns whether that worked, and what
+-- was saved (nil for somebody new).
+local function openSave(player: Player): (boolean, any)
+	local userId = player.UserId
+	while busy[userId] or closing[userId] do -- rejoined the same server: let the old visit finish
+		task.wait(0.1)
+	end
+	busy[userId] = true
+	local failures, looks = 0, 0
+	local opened, saved = false, nil
+	while here[player] and not opened and failures < READ_TRIES do
 		local ok, err = pcall(function()
-			local saved = (store :: any):GetAsync("p_" .. player.UserId)
-			if saved then
-				for k, v in saved do
-					(profile :: any)[k] = v
+			(store :: any):UpdateAsync("p_" .. userId, function(old: any, info: DataStoreKeyInfo?)
+				opened, saved = false, old -- this can run more than once
+				local lock = lockOf(info)
+				local held = lock.lock ~= nil and lock.lock ~= SESSION and os.time() - (lock.at or 0) < LOCK_STALE
+				if not here[player] or (held and looks < LOCK_LOOKS) then
+					return nil -- changes nothing
 				end
-			end
+				opened = true
+				return old or defaultProfile(), { userId }, { lock = SESSION, at = os.time() }
+			end)
 		end)
 		if not ok then
-			readFailed[player] = true
-			warn(("[DataService] Could not read %s's save; this session won't be saved (%s)"):format(player.Name, tostring(err)))
+			opened = false
+			failures += 1
+			warn(("[DataService] Could not read %s's save: %s"):format(player.Name, tostring(err)))
+			if failures < READ_TRIES then
+				task.wait(2 ^ failures + math.random())
+			end
+		elseif not opened then
+			looks += 1
+			task.wait(LOCK_WAIT)
 		end
 	end
-	if not player.Parent then
-		return
+	busy[userId] = nil
+	return opened, saved
+end
+
+-- Writes a save if the lock on it is still ours. `last` gives the lock back.
+local function writeSave(player: Player, p: Profile, last: boolean): boolean
+	local userId = player.UserId
+	while busy[userId] do
+		task.wait(0.1)
+	end
+	if not last and profiles[player] ~= p then
+		return false -- the visit ended while we waited; its last write covers this one
+	end
+	busy[userId] = true
+	local saved, lost = false, false
+	local tries = last and 4 or 2
+	for try = 1, tries do
+		local ok, err = pcall(function()
+			(store :: any):UpdateAsync("p_" .. userId, function(_: any, info: DataStoreKeyInfo?)
+				lost = lockOf(info).lock ~= SESSION
+				if lost then
+					return nil
+				end
+				return p, { userId }, last and {} or { lock = SESSION, at = os.time() }
+			end)
+		end)
+		if ok then
+			saved = not lost
+			break
+		end
+		warn(("[DataService] Save failed for %s: %s"):format(player.Name, tostring(err)))
+		if try < tries then
+			task.wait(2 ^ (try - 1) + math.random())
+		end
+	end
+	busy[userId] = nil
+	if lost and canSave[player] then
+		canSave[player] = nil
+		warn(("[DataService] %s's save now belongs to another server; not writing it from here"):format(player.Name))
+		tell(player, "Your save is open somewhere else. Rejoin to keep your progress.")
+	end
+	return saved
+end
+
+local function save(player: Player): boolean
+	local p = profiles[player]
+	return p ~= nil and canSave[player] == true and writeSave(player, p, false)
+end
+
+local function closeSave(player: Player, p: Profile)
+	closing[player.UserId] = true
+	closings += 1
+	writeSave(player, p, true)
+	closings -= 1
+	closing[player.UserId] = nil
+end
+
+local function leave(player: Player)
+	local p, safe = profiles[player], canSave[player]
+	here[player], profiles[player], canSave[player] = nil, nil, nil
+	if p and safe then
+		closeSave(player, p)
+	end
+end
+
+-- what was saved, over the defaults: anything missing or of the wrong type stays default
+local function profileFrom(saved: any): Profile
+	local profile = defaultProfile()
+	for k, v in saved or {} do
+		local default = (profile :: any)[k]
+		if default == nil or typeof(default) == typeof(v) then
+			(profile :: any)[k] = v
+		end
+	end
+	for k, v in defaultProfile().settings do
+		if profile.settings[k] == nil then
+			profile.settings[k] = v
+		end
+	end
+	if saved and saved.xp == nil then -- from before ranks: start from the events already cleared
+		profile.xp = Ranks.fromStars(profile.stars)
+		if next(profile.bestTimes) then -- not a newcomer: keep them out of the first-visit funnel
+			profile.launches, profile.finishes, profile.raced2 = 1, 1, true
+		end
 	end
 	-- repair anything the current catalog doesn't recognise
 	for i = 1, KartParts.CARD_COUNT do
@@ -244,65 +402,84 @@ local function load(player: Player)
 	if not Gadgets.byId[profile.gadgetId] then
 		profile.gadgetId = Gadgets.DEFAULT
 	end
+	return profile
+end
+
+local function load(player: Player)
+	if here[player] then
+		return
+	end
+	here[player] = true
+	local opened, saved = false, nil
+	if store then
+		opened, saved = openSave(player)
+	end
+	local profile = profileFrom(saved)
+	if not here[player] then -- left while it was loading
+		if opened then
+			closeSave(player, profile)
+		end
+		return
+	end
+	if store and not opened then
+		tell(player, "Your save couldn't be loaded, so this visit won't be kept. Try rejoining.")
+	end
 	profiles[player] = profile
+	canSave[player] = opened or nil
 	publish(player)
 	publishJobs(player, profile)
+	if not saved and (opened or not store) then
+		milestoneBus:Fire(player, "visit")
+	end
 
-	-- daily login streak (docs/13 W5.8 lean): new UTC day = streak + coins
-	local today = math.floor(os.time() / 86400)
-	local last = (profile :: any).lastDailyDay or 0
-	if today > last then
-		local streak = ((profile :: any).dailyStreak or 0)
-		streak = (today - last == 1) and streak + 1 or 1
-		;(profile :: any).dailyStreak = streak
-		;(profile :: any).lastDailyDay = today
-		local bonus = 100 + 25 * math.min(streak, 7)
+	-- daily welcome: grows with the days you have visited, in a row or not
+	local today = Jobs.today()
+	if today > profile.lastDailyDay then
+		profile.dailyStreak += 1
+		profile.lastDailyDay = today
+		local bonus = 100 + 25 * math.min(profile.dailyStreak, 7)
 		profile.coins += bonus
 		publish(player)
 		task.delay(6, function()
 			if player.Parent then
-				rewardFxRemote:FireClient(player, { coins = bonus, stars = 0, daily = streak })
+				rewardFxRemote:FireClient(player, { coins = bonus, stars = 0, daily = profile.dailyStreak })
 			end
 		end)
 	end
-end
 
-local function save(player: Player)
-	local p = profiles[player]
-	if not (p and store) or readFailed[player] then
-		return
-	end
-	local ok, err = pcall(function()
-		(store :: any):SetAsync("p_" .. player.UserId, p, { player.UserId })
-	end)
-	if not ok then
-		warn(("[DataService] Save failed for %s: %s"):format(player.Name, tostring(err)))
+	-- Autosave, so a server crash costs minutes rather than a session. It also keeps the
+	-- lock fresh. The random start spreads the requests out.
+	task.wait(AUTOSAVE * (0.3 + 0.7 * math.random()))
+	while profiles[player] == profile do
+		save(player)
+		task.wait(AUTOSAVE)
 	end
 end
 
 Players.PlayerAdded:Connect(load)
 for _, pl in Players:GetPlayers() do
-	if not profiles[pl] then
-		load(pl)
-	end
+	task.spawn(load, pl)
 end
-Players.PlayerRemoving:Connect(function(pl)
-	save(pl)
-	profiles[pl] = nil
-	readFailed[pl] = nil
+Players.PlayerRemoving:Connect(leave)
+game:BindToClose(function()
+	for pl in table.clone(here) do -- also anyone still loading, so their lock is given back
+		task.spawn(leave, pl)
+	end
+	local untilTime = os.clock() + 27 -- Roblox stops the server after 30
+	while (closings > 0 or next(busy) ~= nil) and os.clock() < untilTime do
+		task.wait(0.1)
+	end
 end)
--- autosave, so a server crash costs minutes rather than a session
+
+-- new jobs at midnight, also for someone who is only looking at the list
 task.spawn(function()
 	while true do
-		task.wait(180)
-		for pl in table.clone(profiles) do
-			save(pl)
+		task.wait(30)
+		for pl, p in table.clone(profiles) do
+			if p.jobs.day ~= Jobs.today() then
+				publishJobs(pl, p)
+			end
 		end
-	end
-end)
-game:BindToClose(function()
-	for pl in profiles do
-		save(pl)
 	end
 end)
 
@@ -386,7 +563,7 @@ selectGadgetRemote.OnServerEvent:Connect(function(player, id)
 end)
 
 -- ============ settings persistence (docs/15 P7) ============
-local ALLOWED_SETTINGS = { music = "number", sfx = "number", shake = "boolean", tutorialDone = "boolean" }
+local ALLOWED_SETTINGS = { music = "number", sfx = "number", shake = "boolean", tutorialDone = "boolean", fancy = "boolean", ghost = "boolean" }
 saveSettingsRemote.OnServerEvent:Connect(function(player, json)
 	local p = profiles[player]
 	if not p or typeof(json) ~= "string" or #json > 500 then
@@ -410,19 +587,30 @@ saveSettingsRemote.OnServerEvent:Connect(function(player, json)
 	publish(player)
 end)
 
--- ============ coin grants from MonetizationService (docs/15 P9) ============
-grantCoinsBus.Event:Connect(function(player: Player, coins: number)
+-- ============ purchases ============
+-- True only once the coins are in a written save. Otherwise Roblox keeps the receipt and
+-- asks again later; the receipt id in the profile stops a second grant.
+grantPurchaseFn.OnInvoke = function(player: Player, coins: number, receiptId: string): boolean
+	local untilTime = os.clock() + 60
+	while here[player] and not profiles[player] and os.clock() < untilTime do
+		task.wait(0.2) -- receipts can arrive before the save has loaded
+	end
 	local p = profiles[player]
-	if not p or typeof(coins) ~= "number" or coins <= 0 then
-		return
+	local practice = store == nil and RunService:IsStudio() -- nothing to save to; let it be tested
+	if not p or not (canSave[player] or practice) then
+		return false
 	end
-	p.coins += math.floor(coins)
-	publish(player)
-	save(player) -- purchases persist immediately
-	if player.Parent then
-		rewardFxRemote:FireClient(player, { coins = math.floor(coins), stars = 0 })
+	if not table.find(p.receipts, receiptId) then
+		p.coins += coins
+		table.insert(p.receipts, receiptId)
+		if #p.receipts > 100 then
+			table.remove(p.receipts, 1)
+		end
+		publish(player)
+		rewardFxRemote:FireClient(player, { coins = coins, stars = 0 })
 	end
-end)
+	return practice or save(player)
+end
 
 adminCoinsBus.Event:Connect(function(player: Player, coins: number)
 	local p = profiles[player]
@@ -436,6 +624,15 @@ end)
 -- ============ finish validation → rewards (docs/06 lean) ============
 RaceState.onLaunch(function(player)
 	player:SetAttribute("RunTainted", nil) -- a fresh run; admin skips re-taint it
+	local p = profiles[player]
+	if p then
+		p.launches += 1
+		milestoneBus:Fire(player, "launch", p.launches)
+		if p.finishes > 0 and not p.raced2 then -- came back for more after a finished run
+			p.raced2 = true
+			milestoneBus:Fire(player, "secondRace")
+		end
+	end
 end)
 
 local function starsFor(def, success: boolean, t: number, place: number?, cogs: number): number
@@ -461,6 +658,32 @@ local function starsFor(def, success: boolean, t: number, place: number?, cogs: 
 	return 1
 end
 
+local function hasLoop(trackId: string): boolean
+	for _, s in Tracks.byId[trackId].segments do
+		if s.loop then
+			return true
+		end
+	end
+	return false
+end
+
+-- pays the medal milestones reached since last time
+local function payMilestones(p: Profile, news: { string }): number
+	local _, total = Challenges.medalsFrom(p.bestTimes)
+	local paid = 0
+	for i = p.milestones + 1, #Challenges.MILESTONES do
+		local step = Challenges.MILESTONES[i]
+		if total < step.medals then
+			break
+		end
+		p.milestones = i
+		paid += step.coins
+		table.insert(news, ("%d medals collected: +%d coins."):format(step.medals, step.coins))
+	end
+	p.coins += paid
+	return paid
+end
+
 -- The client only says "I'm done, and I think I made it". Time, place, cogs, gates and
 -- whether the rig really got there all come from the server.
 local TIME_GRACE = 1 -- seconds of network delay that must not turn a win into a loss
@@ -471,7 +694,8 @@ reportFinishRemote.OnServerEvent:Connect(function(player, success)
 	if not (p and run and run.racing and def) or typeof(success) ~= "boolean" then
 		return
 	end
-	local timeTaken = RaceState.elapsed(player)
+	local driven = RaceState.elapsed(player)
+	local timeTaken = driven
 	local missed = def.mode == "GateRun" and math.max(run.gateCount - run.gatesPassed, 0) or 0
 	timeTaken += missed * (def.gatePenalty or 0)
 	if not RaceState.atFinish(player) then
@@ -499,6 +723,11 @@ reportFinishRemote.OnServerEvent:Connect(function(player, success)
 	end
 	local starsBefore = totalStars(p)
 	local wonPaint: string? = nil
+	local firstClear = false
+	local best = p.bestTimes[def.id] :: number?
+	local tainted = player:GetAttribute("RunTainted") == true -- an admin skipped ahead: no records
+	local medalBefore = Challenges.medalFor(def, p.bestTimes[def.id])
+	local featured = workspace:GetAttribute("WeeklyCourse") == def.trackId
 
 	if success then
 		coins = 100
@@ -508,7 +737,8 @@ reportFinishRemote.OnServerEvent:Connect(function(player, success)
 		stars = starsFor(def, success, timeTaken, place, cogs)
 		coins += stars * 50
 		if (p.stars[def.id] or 0) == 0 and (stars > 0 or def.mode == "Showdown" and place == 1) then
-			coins += 300 -- first clear
+			coins += 300
+			firstClear = true
 			milestoneBus:Fire(player, "clear")
 		end
 		if def.mode == "GrandRace" and place == 1 then
@@ -538,14 +768,21 @@ reportFinishRemote.OnServerEvent:Connect(function(player, success)
 		end
 
 		p.stars[def.id] = math.max(p.stars[def.id] or 0, stars)
-		local best = p.bestTimes[def.id]
-		if not best or timeTaken < best then
+		if not tainted and (not best or timeTaken < best) then
 			p.bestTimes[def.id] = timeTaken
+		end
+		p.finishes += 1
+		milestoneBus:Fire(player, "finish", p.finishes)
+		if hasLoop(def.trackId) then
+			milestoneBus:Fire(player, "loop")
 		end
 	else
 		coins = 25 -- consolation
 	end
 
+	if featured then
+		coins *= 2
+	end
 	if player:GetAttribute("VIPDoubleCoins") then
 		coins = math.floor(coins * Config.vipCoinMultiplier)
 	end
@@ -568,6 +805,24 @@ reportFinishRemote.OnServerEvent:Connect(function(player, success)
 	if newCourse then
 		p.jobs.courses[def.trackId] = true
 	end
+
+	-- medals: only this run can have earned a better one
+	local medal = Challenges.medalFor(def, p.bestTimes[def.id])
+	local medalCoins = payMilestones(p, jobNews)
+
+	-- XP and ranks
+	local xp = Ranks.eventXp(def, success, races and place or nil, stars, firstClear)
+	local rankBefore = Ranks.at(p.xp)
+	p.xp += xp
+	local rank = Ranks.at(p.xp)
+	local rankCoins = 0
+	for reached = rankBefore + 1, rank do
+		rankCoins += Ranks.reward(reached)
+	end
+	p.coins += rankCoins
+	if rank > rankBefore then
+		milestoneBus:Fire(player, "rank", rank)
+	end
 	publish(player)
 	local starsNow = totalStars(p)
 	local newGadget: string? = nil
@@ -582,19 +837,42 @@ reportFinishRemote.OnServerEvent:Connect(function(player, success)
 			newWorld = i
 		end
 	end
-	rewardFxRemote:FireClient(player, { finish = true, success = success, time = timeTaken, missed = missed, coins = coins, stars = stars, gadget = newGadget, world = newWorld, paint = wonPaint, jobs = jobNews, order = races and Bots.standings(player) or nil, friend = player:GetAttribute("FriendHere") == true, best = p.bestTimes[def.id], id = def.id })
+	rewardFxRemote:FireClient(player, {
+		finish = true,
+		id = def.id,
+		success = success,
+		time = timeTaken,
+		best = p.bestTimes[def.id],
+		missed = missed,
+		coins = coins,
+		stars = stars,
+		gadget = newGadget,
+		world = newWorld,
+		paint = wonPaint,
+		jobs = jobNews,
+		order = races and Bots.standings(player) or nil,
+		friend = player:GetAttribute("FriendHere") == true,
+		weekly = featured,
+		xp = xp,
+		rankUp = rank > rankBefore and rank or nil,
+		rankCoins = rankCoins,
+		medal = medal > medalBefore and medal or nil, -- 1 bronze, 2 silver, 3 gold: newly won
+		medalCoins = medalCoins,
+	})
 
 	-- per-challenge best-time leaderboard (validated runs only, docs/13 W7.4);
 	-- runs where an admin skipped ahead never post a time (docs/15 P16)
-	if success and not player:GetAttribute("RunTainted") then
+	if success and not tainted then
+		acceptedFinishBus:Fire(player, def.id, timeTaken, driven)
+		if best and timeTaken >= best then
+			return -- the board already has a better one
+		end
 		task.spawn(function()
 			pcall(function()
-				local board = DataStoreService:GetOrderedDataStore("TT1_" .. def.id)
 				local ms = math.floor(timeTaken * 1000)
-				local existing = board:GetAsync(tostring(player.UserId))
-				if not existing or ms < existing then
-					board:SetAsync(tostring(player.UserId), ms)
-				end
+				DataStoreService:GetOrderedDataStore("TT1_" .. def.id):UpdateAsync(tostring(player.UserId), function(old: number?)
+					return (not old or ms < old) and ms or nil
+				end)
 			end)
 		end)
 	end
@@ -621,7 +899,11 @@ end)
 
 -- top ten for the results screen, asked for again at most once a minute per event
 local boardCache: { [string]: { at: number, rows: { any } } } = {}
-leaderboardFn.OnServerInvoke = function(_, challengeId)
+local lastBoardRead: { [Player]: number } = {}
+Players.PlayerRemoving:Connect(function(player)
+	lastBoardRead[player] = nil
+end)
+leaderboardFn.OnServerInvoke = function(player, challengeId)
 	if typeof(challengeId) ~= "string" or not Challenges.byId[challengeId] then
 		return {}
 	end
@@ -629,6 +911,10 @@ leaderboardFn.OnServerInvoke = function(_, challengeId)
 	if kept and os.clock() - kept.at < 60 then
 		return kept.rows
 	end
+	if os.clock() - (lastBoardRead[player] or -9) < 2 then -- one player can't use up the server's reads
+		return kept and kept.rows or {}
+	end
+	lastBoardRead[player] = os.clock()
 	local out = {}
 	boardCache[challengeId] = { at = os.clock(), rows = out } -- fills in below
 	pcall(function()

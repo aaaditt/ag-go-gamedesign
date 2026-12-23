@@ -1,10 +1,13 @@
 --!strict
 -- Ribbon track generator (docs/12 geometry standard), parametrized by
--- TrackDef (segments + theme). Returns the Track folder (unparented).
+-- TrackDef (segments + theme). Returns the Track folder (unparented). Only the shape is
+-- made here: what rigs drive on, lean against and are measured by. RoadArt decorates it.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TracksConfig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Tracks"))
 local RaceLine = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("RaceLine"))
+local Kit = require(script.Parent:WaitForChild("RoadArtKit"))
+local RoadArt = require(script.Parent:WaitForChild("RoadArt"))
 
 -- KEEP IN SYNC with tools/tracklint.py (GEN), which validates every track offline.
 local ROAD_WIDTH = 56 -- widened from 42 (playtest feedback)
@@ -25,16 +28,8 @@ local LINE_EVERY = 17 -- driving-line marks: close enough to trace a loop smooth
 -- docs/15 P4: start high enough that even the long new tracks (which descend
 -- 500–800 studs) stay above Tuning.FallY (-120) for the whole lap.
 local START_HEIGHT = 1100
--- track dressing (docs/15 P14)
-local PILLAR_EVERY = 10 -- road steps between support pillars
-local PILLAR_LENGTH = 120
-local SIGN_EVERY = 8 -- steps between turn-arrow signs along a bend
-local FLAG_EVERY = 26 -- steps between flag poles
-local CURB_YAW = 0.9 -- deg per step: bends at least this sharp get red/white curbs
+local CURB_YAW = 0.9 -- deg per step: bends at least this sharp get kerbs and turn signs
 local WHITE = Color3.fromRGB(245, 245, 240)
-local CHECKER_DARK = Color3.fromRGB(24, 24, 28)
-
-type PillarSpot = { cf: CFrame, index: number }
 
 local TrackGen = {}
 
@@ -70,61 +65,6 @@ function TrackGen.Build(def: TracksConfig.TrackDef, origin: Vector3): Folder
 		return p
 	end
 
-	-- decor never collides and never counts as ground for the hover rays
-	local function decorPart(size: Vector3, cf: CFrame, color: Color3, name: string, material: Enum.Material?): Part
-		local p = makePart(size, cf, color, name)
-		p.CanCollide = false
-		p.CanQuery = false
-		p.CanTouch = false
-		if material then
-			p.Material = material
-		end
-		return p
-	end
-
-	local function label(target: BasePart, face: Enum.NormalId, text: string, textColor: Color3)
-		local gui = Instance.new("SurfaceGui")
-		gui.Face = face
-		gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
-		gui.PixelsPerStud = 30
-		local t = Instance.new("TextLabel")
-		t.Size = UDim2.fromScale(1, 1)
-		t.BackgroundTransparency = 1
-		t.TextScaled = true
-		t.Font = Enum.Font.Oswald
-		t.Text = text
-		t.TextColor3 = textColor
-		t.Parent = gui
-		gui.Parent = target
-	end
-
-	-- a pair of black/white-or-accent striped towers joined by a banner beam
-	local function archway(at: CFrame, accent: Color3, text: string, name: string)
-		for _, side in { -1, 1 } do
-			for i = 0, 5 do
-				decorPart(
-					Vector3.new(4, 4, 4),
-					at * CFrame.new(side * (ROAD_WIDTH / 2 + 3), 3.5 + i * 4, 0),
-					i % 2 == 0 and accent or WHITE,
-					"GateTower"
-				)
-			end
-		end
-		local beam = decorPart(Vector3.new(ROAD_WIDTH + 10, 6, 2), at * CFrame.new(0, 26, 0), CHECKER_DARK, name)
-		label(beam, Enum.NormalId.Back, text, WHITE)
-		label(beam, Enum.NormalId.Front, text, WHITE)
-		local tiles = 14
-		local tileW = (ROAD_WIDTH + 10) / tiles
-		for i = 0, tiles - 1 do
-			decorPart(
-				Vector3.new(tileW, 2, 2.2),
-				at * CFrame.new(-(ROAD_WIDTH + 10) / 2 + (i + 0.5) * tileW, 22, 0),
-				i % 2 == 0 and CHECKER_DARK or WHITE,
-				"Checker"
-			)
-		end
-	end
-
 	local nodeIndex = 0
 	local function dropNode(cf: CFrame)
 		nodeIndex += 1
@@ -154,39 +94,9 @@ function TrackGen.Build(def: TracksConfig.TrackDef, origin: Vector3): Folder
 		mark.WorldCFrame = cf * CFrame.new(0, RaceLine.HEIGHT, 0)
 	end
 
-	-- start pad + the steam launcher: a boiler behind the grid driving two long
-	-- brass rams, with rails that point the rig down the hill
-	local pad = makePart(Vector3.new(ROAD_WIDTH, ROAD_THICKNESS, 40), START_CF, theme.padColor, "StartPad")
-	pad.Material = Enum.Material.WoodPlanks
-	local BRASS = Color3.fromRGB(222, 170, 72)
-	local INK = Color3.fromRGB(38, 44, 60)
-	local alongZ = CFrame.Angles(0, math.rad(90), 0)
-	local function drum(size: Vector3, cf: CFrame, color: Color3)
-		decorPart(size, cf, color, "Launcher", Enum.Material.Metal).Shape = Enum.PartType.Cylinder
-	end
-	drum(Vector3.new(30, 13, 13), START_CF * CFrame.new(0, 8, 28), Color3.fromRGB(196, 108, 62))
-	for _, x in { -10, 0, 10 } do
-		drum(Vector3.new(1.2, 14, 14), START_CF * CFrame.new(x, 8, 28), INK)
-	end
-	for _, side in { -1, 1 } do
-		drum(Vector3.new(15, 3, 3), START_CF * CFrame.new(side * 11, 20, 28) * CFrame.Angles(0, 0, math.rad(90)), INK) -- chimneys
-		drum(Vector3.new(16, 2.4, 2.4), START_CF * CFrame.new(side * 2.2, 3.4, 13) * alongZ, BRASS) -- rams
-		drum(Vector3.new(7, 1.2, 1.2), START_CF * CFrame.new(side * 2.2, 3.4, 4) * alongZ, WHITE)
-		decorPart(Vector3.new(0.6, 0.5, 30), START_CF * CFrame.new(side * 5, ROAD_THICKNESS / 2 + 0.25, -3), BRASS, "LaunchRail", Enum.Material.Metal)
-		local vent = Instance.new("ParticleEmitter")
-		vent.Name = "Steam"
-		vent.Rate = 5
-		vent.Lifetime = NumberRange.new(2, 3.5)
-		vent.Speed = NumberRange.new(5, 9)
-		vent.Size = NumberSequence.new(3, 9)
-		vent.Transparency = NumberSequence.new(0.55, 1)
-		vent.SpreadAngle = Vector2.new(12, 12)
-		local top = Instance.new("Attachment")
-		top.Parent = pad
-		top.WorldCFrame = START_CF * CFrame.new(side * 11, 28, 28)
-		vent.Parent = top
-	end
-	archway(START_CF * CFrame.new(0, 0, -16), theme.railColor, def.name:upper(), "StartBeam")
+	local deck = Kit.styleOf(theme.propStyle).deck -- the start and finish pads match the boardwalks
+	local pad = makePart(Vector3.new(ROAD_WIDTH, ROAD_THICKNESS, 40), START_CF, deck.color, "StartPad")
+	pad.Material = deck.material
 
 	local kartSpawn = Instance.new("Attachment")
 	kartSpawn.Name = "KartSpawn"
@@ -201,12 +111,12 @@ function TrackGen.Build(def: TracksConfig.TrackDef, origin: Vector3): Folder
 	local cursor = START_CF * CFrame.new(0, 0, -20)
 	local currentPitch = 0
 	local sinceNode = 0
-	local dashToggle = false
-	local stepCount = 0
-	local roadMids: { CFrame } = {} -- every road step, for the pillar clearance pass
-	local pillarSpots: { PillarSpot } = {}
+	local stripe = false
+	local run = 1 -- counts the stretches of road between gaps
+	local laid: { Kit.Step } = {}
+	local pads: { { first: number, wide: boolean } } = {}
 
-	local function placeStep(mid: CFrame, segIdx: number, kicker: boolean?, inLoop: boolean?, curb: boolean?)
+	local function placeStep(mid: CFrame, segIdx: number, segDef: TracksConfig.Segment, length: number, yaw: number, pitch: number)
 		local road = makePart(
 			Vector3.new(ROAD_WIDTH, ROAD_THICKNESS, STEP + STEP_OVERLAP),
 			mid,
@@ -217,80 +127,38 @@ function TrackGen.Build(def: TracksConfig.TrackDef, origin: Vector3): Folder
 		if theme.ice then
 			road:SetAttribute("Ice", true)
 		end
-		if kicker then
+		if segDef.kicker then
 			road:SetAttribute("Kicker", true) -- KartController guarantees launch speed off these
 		end
-		dashToggle = not dashToggle
-		table.insert(roadMids, mid)
+		stripe = not stripe
+		local rails: { Part } = {}
 		for _, side in { -1, 1 } do
-			-- barrier stripes alternate accent/white; inside loops they glow
-			local rail = makePart(
-				-- the coloured pieces are a little fatter: where two overlap on a bend,
-				-- one clearly covers the other instead of both flickering through
-				Vector3.new(1.5, RAIL_HEIGHT, STEP + 3) + (dashToggle and Vector3.new(0.5, 0.4, 0) or Vector3.zero),
-				mid * CFrame.new(side * (ROAD_WIDTH / 2 + 0.75), RAIL_HEIGHT / 2 + ROAD_THICKNESS / 2, 0),
-				dashToggle and theme.railColor or WHITE,
-				"Rail"
-			)
-			if inLoop then
-				rail.Material = Enum.Material.Neon
-				rail.Color = dashToggle and theme.railColor or theme.padColor
-			end
-			if curb then
-				decorPart(
-					Vector3.new(3, 0.3, STEP + STEP_OVERLAP),
-					mid * CFrame.new(side * (ROAD_WIDTH / 2 - 1.5), ROAD_THICKNESS / 2 + 0.15, 0),
-					dashToggle and theme.railColor or WHITE,
-					"Curb"
+			table.insert(
+				rails,
+				makePart(
+					-- the striped pieces are a little fatter: where two overlap on a bend,
+					-- one clearly covers the other instead of both flickering through
+					Vector3.new(1.5, RAIL_HEIGHT, STEP + 3) + (stripe and Vector3.new(0.5, 0.4, 0) or Vector3.zero),
+					mid * CFrame.new(side * (ROAD_WIDTH / 2 + 0.75), RAIL_HEIGHT / 2 + ROAD_THICKNESS / 2, 0),
+					stripe and theme.railColor or WHITE,
+					"Rail"
 				)
-			end
-		end
-		-- dashed centre line (cosmetic): every other step, sits on the road surface
-		if dashToggle then
-			decorPart(
-				Vector3.new(2.6, 0.25, (STEP + STEP_OVERLAP) * 0.55),
-				mid * CFrame.new(0, ROAD_THICKNESS / 2 + 0.15, 0),
-				Color3.fromRGB(245, 240, 220),
-				"Dash"
 			)
 		end
-	end
-
-	-- per-step roadside dressing on normal (non-loop) road
-	local function dressStep(mid: CFrame, segDef: TracksConfig.Segment, yawPerStep: number)
-		stepCount += 1
-		local upright = mid.UpVector.Y > 0.9
-		if not upright then
-			return
-		end
-		local spiralLike = math.abs(segDef.yawDeg) >= 300 -- stacked levels: no pillars/flags through them
-		if not spiralLike and stepCount % PILLAR_EVERY == 0 then
-			table.insert(pillarSpots, { cf = mid, index = #roadMids })
-		end
-		if math.abs(yawPerStep) >= CURB_YAW and stepCount % SIGN_EVERY == 0 then
-			-- yaw > 0 turns left, so the sign stands on the outside (right) edge
-			local outer = yawPerStep > 0 and 1 or -1
-			local signX = outer * (ROAD_WIDTH / 2 + 5)
-			decorPart(Vector3.new(0.8, RAIL_HEIGHT + 5, 0.8), mid * CFrame.new(signX, (RAIL_HEIGHT + 5) / 2, 0), Color3.fromRGB(60, 60, 66), "SignPost", Enum.Material.Metal)
-			local board = decorPart(Vector3.new(9, 5, 0.6), mid * CFrame.new(signX, RAIL_HEIGHT + 6, 0), Color3.fromRGB(255, 205, 40), "TurnSign")
-			label(board, Enum.NormalId.Back, yawPerStep > 0 and "<<<" or ">>>", CHECKER_DARK)
-			-- only the bend you are in: the next one may turn the other way
-			;(board:FindFirstChildOfClass("SurfaceGui") :: SurfaceGui).MaxDistance = 170
-		end
-		if not spiralLike and stepCount % FLAG_EVERY == 0 then
-			local side = (stepCount // FLAG_EVERY) % 2 == 0 and 1 or -1
-			local base = (mid * CFrame.new(side * (ROAD_WIDTH / 2 + 8), 0, 0)).Position
-			local _, heading, _ = mid:ToOrientation()
-			local poleBase = CFrame.new(base) * CFrame.fromOrientation(0, heading, 0)
-			decorPart(Vector3.new(0.8, 24, 0.8), poleBase * CFrame.new(0, 12, 0), Color3.fromRGB(230, 230, 235), "FlagPole", Enum.Material.Metal)
-			decorPart(
-				Vector3.new(0.2, 5, 8),
-				poleBase * CFrame.new(0, 21, 4),
-				(stepCount // FLAG_EVERY) % 3 == 0 and theme.padColor or theme.railColor,
-				"Flag",
-				Enum.Material.Fabric
-			)
-		end
+		table.insert(laid, {
+			mid = mid,
+			length = length,
+			yaw = yaw,
+			pitch = pitch,
+			kind = segDef.loop and "loop" or (segDef.kicker and "ramp" or "road"),
+			run = run,
+			stripe = stripe,
+			kerb = math.abs(yaw) >= CURB_YAW,
+			crest = segDef.pitchDeg > 0 and not segDef.kicker,
+			spiral = math.abs(segDef.yawDeg) >= 300,
+			road = road,
+			rails = rails,
+		})
 	end
 
 	for segIdx, segDef in def.segments do
@@ -312,7 +180,7 @@ function TrackGen.Build(def: TracksConfig.TrackDef, origin: Vector3): Folder
 				cursor = cursor * CFrame.new(sidePerStep, 0, 0) -- uniform sideways drift
 				local stepped = cursor * CFrame.Angles(math.rad(currentPitch), 0, 0)
 				local mid = stepped * CFrame.new(0, 0, -stepLen / 2)
-				placeStep(mid, segIdx, false, true, false)
+				placeStep(mid, segIdx, segDef, stepLen, 0, currentPitch)
 				cursor = stepped * CFrame.new(0, 0, -stepLen) * CFrame.Angles(math.rad(-currentPitch), 0, 0)
 				sinceMark += stepLen
 				if sinceMark >= LINE_EVERY then
@@ -342,6 +210,7 @@ function TrackGen.Build(def: TracksConfig.TrackDef, origin: Vector3): Folder
 			markLine(cursor)
 			cursor = cursor * CFrame.new(0, -GAP_DROP, -segDef.length)
 			currentPitch = LAND_PITCH
+			run += 1
 			markLine(cursor)
 			sinceNode = 0
 			continue
@@ -365,8 +234,9 @@ function TrackGen.Build(def: TracksConfig.TrackDef, origin: Vector3): Folder
 				Color3.fromRGB(255, 150, 30),
 				"BoostPad"
 			)
-			bp.Material = Enum.Material.Neon
+			bp.Transparency = 1 -- RoadArt draws the pad on the road's real slope
 			bp.CanCollide = false -- the hover rays still see it (CanQuery stays on)
+			table.insert(pads, { first = #laid + 1, wide = segDef.kicker == true })
 		end
 
 		for _ = 1, steps do
@@ -376,8 +246,7 @@ function TrackGen.Build(def: TracksConfig.TrackDef, origin: Vector3): Folder
 			local stepped = cursor * CFrame.Angles(math.rad(currentPitch), 0, 0)
 			local mid = stepped * CFrame.new(0, 0, -stepLen / 2)
 			if not segDef.gap then
-				placeStep(mid, segIdx, segDef.kicker, false, math.abs(yawPerStep) >= CURB_YAW)
-				dressStep(mid, segDef, yawPerStep)
+				placeStep(mid, segIdx, segDef, stepLen, yawPerStep, currentPitch)
 			end
 			cursor = stepped * CFrame.new(0, 0, -stepLen) * CFrame.Angles(math.rad(-currentPitch), 0, 0)
 				* CFrame.Angles(0, math.rad(yawPerStep / 2), 0)
@@ -393,51 +262,14 @@ function TrackGen.Build(def: TracksConfig.TrackDef, origin: Vector3): Folder
 		end
 	end
 
-	-- support pillars, skipping any spot where another piece of road runs underneath
-	for _, spot in pillarSpots do
-		local top = (spot.cf * CFrame.new(0, -ROAD_THICKNESS / 2, 0)).Position
-		local blocked = false
-		for j, other in roadMids do
-			if math.abs(j - spot.index) > 12 then
-				local o = other.Position
-				local dx, dz = o.X - top.X, o.Z - top.Z
-				if dx * dx + dz * dz < 44 * 44 and o.Y < top.Y and o.Y > top.Y - PILLAR_LENGTH - 10 then
-					blocked = true
-					break
-				end
-			end
-		end
-		if not blocked then
-			local _, heading, _ = spot.cf:ToOrientation()
-			decorPart(Vector3.new(6, PILLAR_LENGTH, 6), CFrame.new(top - Vector3.new(0, PILLAR_LENGTH / 2, 0)), Color3.fromRGB(150, 148, 142), "Pillar", Enum.Material.Concrete)
-			decorPart(
-				Vector3.new(ROAD_WIDTH * 0.7, 2.5, 7),
-				CFrame.new(top - Vector3.new(0, 1.25, 0)) * CFrame.fromOrientation(0, heading, 0),
-				Color3.fromRGB(130, 128, 122),
-				"PillarCap",
-				Enum.Material.Concrete
-			)
-		end
-	end
-
-	-- FINISH: wide pad, checkered line and a checkered arch
+	-- FINISH: a wide pad
 	local finishCF = cursor * CFrame.new(0, 0, -25)
-	makePart(Vector3.new(ROAD_WIDTH + 20, ROAD_THICKNESS, 50), finishCF, Color3.fromRGB(240, 220, 100), "FinishPad")
-	local lineTiles = 16
-	local lineW = (ROAD_WIDTH + 20) / lineTiles
-	for row = 0, 1 do
-		for i = 0, lineTiles - 1 do
-			decorPart(
-				Vector3.new(lineW, 0.3, 4),
-				finishCF * CFrame.new(-(ROAD_WIDTH + 20) / 2 + (i + 0.5) * lineW, ROAD_THICKNESS / 2 + 0.15, 19 + row * 4),
-				(i + row) % 2 == 0 and CHECKER_DARK or WHITE,
-				"FinishLine"
-			)
-		end
-	end
-	archway(finishCF * CFrame.new(0, 0, 20), theme.railColor, "FINISH", "FinishBanner")
+	local finishPad = makePart(Vector3.new(ROAD_WIDTH + 20, ROAD_THICKNESS, 50), finishCF, deck.color, "FinishPad")
+	finishPad.Material = deck.material
 	dropNode(cursor * CFrame.new(0, 0, -25))
 	markLine(cursor * CFrame.new(0, 0, -25))
+
+	RoadArt.dress({ def = def, folder = trackFolder, steps = laid, pads = pads, start = START_CF, finish = finishCF })
 
 	trackFolder:SetAttribute("Marks", lineIndex) -- lets clients tell when it has all arrived
 	return trackFolder

@@ -4,37 +4,38 @@
 
 local rgb = Color3.fromRGB
 
-export type GroundDef = { water: Color3?, colors: { [Enum.Material]: Color3 } }
+export type Water = { color: Color3, clear: number, shine: number, waves: number, waveSpeed: number }
+export type GroundDef = { water: Water?, colors: { [Enum.Material]: Color3 } }
 
 local byStyle: { [string]: GroundDef } = {
 	vale = {
-		water = rgb(46, 132, 138),
+		water = { color = rgb(42, 128, 132), clear = 0.35, shine = 0.7, waves = 0.1, waveSpeed = 8 },
 		colors = {
-			[Enum.Material.Grass] = rgb(212, 172, 84),
-			[Enum.Material.LeafyGrass] = rgb(158, 158, 74),
-			[Enum.Material.Ground] = rgb(150, 112, 78),
+			[Enum.Material.Grass] = rgb(216, 174, 82), -- the grass blades take this too, so it reads as ripe wheat
+			[Enum.Material.LeafyGrass] = rgb(150, 152, 70),
+			[Enum.Material.Ground] = rgb(146, 106, 72),
 		},
 	},
 	kiln = {
 		colors = {
-			[Enum.Material.Ground] = rgb(168, 86, 60),
-			[Enum.Material.Sandstone] = rgb(206, 128, 92),
-			[Enum.Material.Rock] = rgb(112, 66, 66),
+			[Enum.Material.Ground] = rgb(172, 80, 52),
+			[Enum.Material.Sandstone] = rgb(214, 126, 82),
+			[Enum.Material.Rock] = rgb(100, 54, 60),
 		},
 	},
 	lantern = {
 		colors = {
-			[Enum.Material.Snow] = rgb(176, 196, 232),
-			[Enum.Material.Glacier] = rgb(92, 132, 190),
-			[Enum.Material.Slate] = rgb(62, 70, 104),
+			[Enum.Material.Snow] = rgb(170, 192, 236),
+			[Enum.Material.Glacier] = rgb(84, 128, 196),
+			[Enum.Material.Slate] = rgb(56, 64, 102),
 		},
 	},
 	reef = {
-		water = rgb(70, 60, 150),
+		water = { color = rgb(48, 44, 108), clear = 0.12, shine = 0.45, waves = 0.8, waveSpeed = 24 },
 		colors = {
-			[Enum.Material.Sand] = rgb(196, 150, 176),
-			[Enum.Material.Basalt] = rgb(78, 66, 110),
-			[Enum.Material.Slate] = rgb(140, 112, 164),
+			[Enum.Material.Sand] = rgb(168, 134, 166),
+			[Enum.Material.Basalt] = rgb(70, 60, 104),
+			[Enum.Material.Slate] = rgb(126, 104, 156),
 		},
 	},
 }

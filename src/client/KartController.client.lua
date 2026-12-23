@@ -1,6 +1,8 @@
 --!strict
 -- Driving model v3 (docs/12): throttle, momentum slope rules, 3-stage skid
 -- boosts, glide, boost pads — on hover suspension (docs/11). Owning client.
+-- What it looks like is elsewhere: DriveState carries the numbers to DriveHud (gauges),
+-- DriveFx (smoke, sparks, tyre marks) and CameraRig.
 --
 -- Controls: W/S throttle/brake · A/D steer · Shift hold = skid (release = boost)
 --           Space = launch charge at start, GLIDE while airborne
@@ -13,12 +15,12 @@ local UserInputService = game:GetService("UserInputService")
 
 local Tuning = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Tuning"))
 local Bus = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("ClientBus"))
-local K = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("UIKit"))
 local InputState = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("InputState"))
-local Prompts = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Prompts"))
+local State = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("DriveState"))
 local RaceLine = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("RaceLine"))
 local SplineUtil = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("SplineUtil"))
 local Course = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Course"))
+local Hud = require(script.Parent:WaitForChild("DriveHud"))
 
 local player = Players.LocalPlayer
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
@@ -66,16 +68,54 @@ local blockedFor, wrongWayFor = 0, 0
 local railOut: Vector3? = nil -- the way we may not move: into a rail we are touching
 local railSide = 0 -- 1 when that rail is on the right, -1 on the left
 
--- HUD elements forward-declared here so findKart() (defined below, but lexically
--- ABOVE the HUD construction block) captures these locals instead of nil globals.
--- Lua binds upvalues by lexical position at definition time, not by runtime order.
-local chargeBack: Frame
-local chargeFill: Frame
-local hint: TextLabel
-local dial: Frame
-local skid: Frame
-local wrongWay: TextLabel
-local recoverHint: TextLabel
+-- looks only: the body leans into corners and rocks back under power
+local leanRoll, leanPitch, lurch = 0, 0, 0
+local restCF: CFrame? = nil -- where the rig stood before it squatted on the launcher
+local posedCF: CFrame? = nil -- where we last put it
+local scrapeHold = 0
+
+-- each of these is announced once when it starts and once when it stops
+local function setSkid(on: boolean)
+	if on ~= InputState.skidding then
+		InputState.skidding = on
+		Bus.fire(on and "skidStart" or "skidEnd")
+	end
+end
+local function setScrape(on: boolean)
+	if on ~= State.scraping then
+		State.scraping = on
+		Bus.fire("scrape", on)
+	end
+end
+local function quiet()
+	scrapeHold = 0
+	setSkid(false)
+	setScrape(false)
+end
+
+-- The rig sinks back on its springs as steam builds. Only while the server holds it
+-- anchored, and it is put back exactly before launch: the drive must start from the
+-- server's spot. If something else moved the rig, that place is the new rest.
+local function squat(amount: number)
+	local c = chassis
+	if not (c and c.Anchored) then
+		restCF, posedCF = nil, nil
+		return
+	end
+	if not (restCF and posedCF) or (c.Position - posedCF.Position).Magnitude > 0.05 then
+		restCF = c.CFrame
+	end
+	local tremble = amount > Tuning.LaunchSweetZone[2] and (math.random() - 0.5) * 0.02 or 0
+	posedCF = (restCF :: CFrame) * CFrame.new(0, -0.3 * amount, 0.5 * amount) * CFrame.Angles(math.rad(2.5) * amount, 0, tremble)
+	c.CFrame = posedCF :: CFrame
+end
+local function unsquat()
+	local c = chassis
+	if c and c.Anchored and restCF and posedCF and (c.Position - posedCF.Position).Magnitude < 0.05 then
+		c.CFrame = restCF
+	end
+	restCF, posedCF = nil, nil
+end
 
 -- ============ find my kart ============
 local function syncHeadingFromChassis()
@@ -100,46 +140,12 @@ local function findKart()
 	launched, charging, charge, speed = false, false, 0, 0
 	boostTimer, driftTime, driftStage, lastNodeIdx = 0, 0, 0, 1
 	boostCap, drifting, raceOver, lastNodeY, offTrackTime = 0, false, false, nil, 0
+	restCF, posedCF = nil, nil
 	syncHeadingFromChassis()
+	quiet()
+	State.chassis, State.phase = chassis, "ready"
+	State.charging, State.charge, State.boost, State.wrongWay = false, 0, 0, false
 
-	-- juice: skid sparks + boost trail emitters (W8.2 lean)
-	local att = (chassis :: Part):FindFirstChild("RootAttachment")
-	if att and att:IsA("Attachment") and not att:FindFirstChild("DriftSparks") then
-		local sparks = Instance.new("ParticleEmitter")
-		sparks.Name = "DriftSparks"
-		sparks.Enabled = false
-		sparks.Rate = 60
-		sparks.Lifetime = NumberRange.new(0.2, 0.45)
-		sparks.Speed = NumberRange.new(8, 16)
-		sparks.SpreadAngle = Vector2.new(35, 35)
-		sparks.Size = NumberSequence.new(0.35)
-		sparks.Parent = att
-		local trail = Instance.new("ParticleEmitter")
-		trail.Name = "BoostTrail"
-		trail.Enabled = false
-		trail.Rate = 90
-		trail.Lifetime = NumberRange.new(0.3, 0.6)
-		trail.Speed = NumberRange.new(2, 5)
-		trail.Size = NumberSequence.new(0.8)
-		trail.Color = ColorSequence.new(Color3.fromRGB(255, 170, 50))
-		trail.Parent = att
-		local dust = Instance.new("ParticleEmitter")
-		dust.Name = "LandDust"
-		dust.Enabled = false -- emitted in bursts on landing
-		dust.Rate = 0
-		dust.Lifetime = NumberRange.new(0.3, 0.7)
-		dust.Speed = NumberRange.new(6, 14)
-		dust.SpreadAngle = Vector2.new(60, 60)
-		dust.Size = NumberSequence.new(1.6)
-		dust.Transparency = NumberSequence.new(0.3)
-		dust.Color = ColorSequence.new(Color3.fromRGB(220, 210, 190))
-		dust.Parent = att
-	end
-
-	chargeBack.Visible = true
-	chargeFill.Size = UDim2.new(0, 0, 1, 0)
-	hint.Text = Prompts.get("launch")
-	hint.Visible = true
 	-- a fresh kart always means a fresh start line (also when it was rebuilt mid-race)
 	Bus.fire("reset")
 end
@@ -153,70 +159,12 @@ end)
 workspace.ChildRemoved:Connect(function(child)
 	if child.Name == player.Name .. "_Kart" then
 		chassis, mover, aligner = nil, nil, nil
-		chargeBack.Visible, hint.Visible, dial.Visible, skid.Visible = false, false, false, false
 		launched, charging = false, false
-		wrongWay.Visible, recoverHint.Visible = false, false
-		InputState.skidding = false
+		State.chassis, State.phase = nil, "none"
+		State.drifting, State.wrongWay, State.boost, State.speed = false, false, 0, 0
+		quiet()
 	end
 end)
-
-
--- ============ HUD ============
-local gui = K.screen("DriveHUD", 1)
-
-chargeBack = K.frame(gui, UDim2.fromOffset(440, 30), UDim2.new(0.5, 0, 1, -64), K.INK, 15)
-chargeBack.AnchorPoint = Vector2.new(0.5, 1)
-chargeBack.Visible = false -- shown when a kart spawns (play mode)
-K.fit(chargeBack)
-K.new("UIStroke", { Color = K.BRASS, Thickness = 4 }, chargeBack)
-local sweetZone = K.frame(chargeBack, UDim2.fromScale((Tuning.LaunchSweetZone[2] - Tuning.LaunchSweetZone[1]) / Tuning.LaunchOverSteam, 1), UDim2.fromScale(Tuning.LaunchSweetZone[1] / Tuning.LaunchOverSteam, 0), K.GOOD, 15)
-sweetZone.BackgroundTransparency = 0.15
-chargeFill = K.frame(chargeBack, UDim2.fromScale(0, 1), UDim2.new(), K.CORAL, 15)
-chargeFill.BackgroundTransparency = 0.15
-
--- speedo: a round enamel gauge, bottom right
-dial = K.frame(gui, UDim2.fromOffset(150, 84), UDim2.new(1, -20, 1, -20), K.INK, 14)
-dial.AnchorPoint = Vector2.new(1, 1)
-dial.Visible = false
-K.fit(dial)
-Prompts.watch(function() -- on a phone the right corner belongs to the buttons
-	dial.Position = Prompts.onTouch() and UDim2.new(0.39, 0, 1, -12) or UDim2.new(1, -20, 1, -20)
-end)
-local speedLabel = K.text(dial, "0", 44, { Position = UDim2.fromOffset(0, 4), Size = UDim2.new(1, -52, 0, 52), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Right })
-K.text(dial, "mph", 18, { Position = UDim2.new(1, -46, 0, 22), Size = UDim2.fromOffset(40, 30), TextColor3 = K.SAND })
-local speedTrack = K.frame(dial, UDim2.new(1, -28, 0, 10), UDim2.new(0, 14, 1, -22), K.INK2, 5)
-local speedFill = K.frame(speedTrack, UDim2.fromScale(0, 1), UDim2.new(), K.TEAL, 5)
-
--- skid meter: three segments that fill as the skid charges
-skid = K.frame(gui, UDim2.fromOffset(300, 14), UDim2.new(0.5, 0, 1, -40), nil)
-skid.AnchorPoint = Vector2.new(0.5, 1)
-skid.Visible = false
-K.fit(skid)
-local skidFills: { Frame } = {}
-for i = 1, 3 do
-	local cell = K.frame(skid, UDim2.new(1 / 3, -6, 1, 0), UDim2.new((i - 1) / 3, 3, 0, 0), K.INK, 7)
-	skidFills[i] = K.frame(cell, UDim2.fromScale(0, 1), UDim2.new(), K.BRASS, 7)
-end
-
-hint = K.text(gui, "", 26, { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -108), Size = UDim2.fromOffset(700, 40), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center, TextStrokeTransparency = 0.35, Visible = false })
-K.fit(hint)
-
-wrongWay = K.text(gui, "WRONG WAY!", 54, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromScale(0.5, 0.3), Size = UDim2.fromOffset(600, 70), FontFace = K.DISPLAY, TextColor3 = K.BAD, TextXAlignment = Enum.TextXAlignment.Center, TextStrokeTransparency = 0.2, Visible = false })
-K.fit(wrongWay)
-recoverHint = K.text(gui, "", 16, { AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -184, 1, -20), Size = UDim2.fromOffset(330, 24), TextColor3 = K.CREAM, TextXAlignment = Enum.TextXAlignment.Right, TextStrokeTransparency = 0.5, Visible = false })
-K.fit(recoverHint)
-Prompts.watch(function()
-	recoverHint.Text = Prompts.get("recover")
-	if chargeBack.Visible then
-		hint.Text = Prompts.get("launch")
-	end
-end)
-
-local DRIFT_COLORS = {
-	Color3.fromRGB(246, 188, 72), -- stage 1: brass
-	Color3.fromRGB(255, 110, 70), -- stage 2: coral
-	Color3.fromRGB(120, 240, 214), -- stage 3: storm green
-}
 
 -- ============ respawn/reset ============
 local respawning = false
@@ -246,27 +194,24 @@ local function faceNode(idx: number)
 	prevGrounded = false
 	boostTimer, boostCap = 0, 0
 	drifting, driftTime, driftStage = false, 0, 0
-	skid.Visible = false
+	quiet()
 	if aligner then
 		aligner.CFrame = CFrame.fromOrientation(0, heading, 0)
 	end
 end
 
 local function resetToStart()
+	unsquat()
 	respawnRemote:FireServer(1)
-	InputState.skidding = false
 	launched, charging, charge, speed = false, false, 0, 0
 	drifting, driftTime, driftStage = false, 0, 0
 	boostTimer, boostCap = 0, 0
 	lastNodeIdx = 1
 	raceOver = false
-	chargeFill.Size = UDim2.new(0, 0, 1, 0)
-	chargeBack.Visible = true
-	skid.Visible = false
-	wrongWay.Visible, recoverHint.Visible = false, false
 	railOut, railSide = nil, 0
-	hint.Text = Prompts.get("launch")
-	hint.Visible = true
+	State.phase = chassis and "ready" or "none"
+	State.charging, State.charge, State.boost, State.speed = false, 0, 0, 0
+	State.drifting, State.wrongWay = false, false
 	if mover then
 		mover.MaxForce = 0
 		mover.VelocityConstraintMode = Enum.VelocityConstraintMode.Vector
@@ -318,8 +263,8 @@ local function recoverUp()
 	recoverPress = nil
 end
 Bus.on("finished", function()
-	recoverHint.Visible, wrongWay.Visible = false, false
 	raceOver = true
+	State.phase, State.wrongWay = "over", false
 	boostTimer, boostCap = 0, 0
 end)
 
@@ -353,6 +298,7 @@ end)
 Bus.on("powerBoost", function(cap: number, duration: number)
 	boostCap = cap
 	boostTimer = duration
+	State.boostStage = 0
 	speed = math.max(speed, cap * 0.92)
 end)
 
@@ -361,43 +307,6 @@ Bus.on("playerFrozen", function(duration: number)
 	frozenUntil = os.clock() + duration / ((player:GetAttribute("StatTough") :: number?) or 1)
 	boostTimer = 0
 	boostCap = 0
-end)
-
--- shield VFX: glowing outline on the kart for the duration (docs/15 P10)
-Bus.on("shield", function(duration: number)
-	if not chassis or not chassis.Parent then
-		return
-	end
-	local model = chassis.Parent
-	local hl = model:FindFirstChild("ShieldFX") :: Highlight?
-	if not hl then
-		hl = Instance.new("Highlight")
-		hl.Name = "ShieldFX"
-		hl.FillColor = Color3.fromRGB(90, 180, 255)
-		hl.FillTransparency = 0.6
-		hl.OutlineColor = Color3.fromRGB(150, 220, 255)
-		hl.Parent = model
-	end
-	local bubble = Instance.new("Part")
-	bubble.Shape = Enum.PartType.Ball
-	bubble.Size = Vector3.one * 19
-	bubble.Material = Enum.Material.ForceField
-	bubble.Color = Color3.fromRGB(92, 198, 232)
-	bubble.CanCollide, bubble.CanQuery, bubble.CanTouch, bubble.Massless = false, false, false, true
-	bubble.CFrame = chassis.CFrame
-	local weld = Instance.new("WeldConstraint")
-	weld.Part0, weld.Part1, weld.Parent = chassis, bubble, bubble
-	bubble.Parent = model
-	task.delay(duration, function()
-		bubble:Destroy()
-	end)
-	local token = os.clock()
-	hl:SetAttribute("token", token)
-	task.delay(duration, function()
-		if hl and hl:GetAttribute("token") == token then
-			hl:Destroy()
-		end
-	end)
 end)
 
 -- ============ drift helpers ============
@@ -418,17 +327,11 @@ local function releaseDrift()
 		boostCap = math.max(Tuning.DriftBoostSpeeds[driftStage], kicked, boostTimer > 0 and boostCap or 0)
 		boostTimer = math.max(boostTimer, Tuning.DriftBoostDurations[driftStage])
 		speed = math.max(speed, boostCap * 0.92, kicked) -- surge
-		hint.Text = ("SKID BOOST ×%d"):format(driftStage)
-		hint.Visible = true
+		State.boostStage = driftStage
+		Hud.flash(("SKID BOOST ×%d"):format(driftStage), 1, Tuning.DriftColors[driftStage])
 		Bus.fire("skidBoost", driftStage)
-		task.delay(1, function()
-			if not charging then
-				hint.Visible = false
-			end
-		end)
 	end
 	drifting, driftTime, driftStage = false, 0, 0
-	skid.Visible = false
 end
 
 -- ============ input (keyboard + touch merged; edge-detected per frame) ============
@@ -442,22 +345,21 @@ end)
 local function doLaunch()
 	charging = false
 	launched = true
+	unsquat()
 	local power = charge
 	local mult = 1
+	local perfect = false
 	if power >= Tuning.LaunchSweetZone[1] and power <= Tuning.LaunchSweetZone[2] then
 		mult = Tuning.LaunchPerfectBonus
-		hint.Text = "PERFECT LAUNCH!"
+		perfect = true
+		Hud.flash("PERFECT LAUNCH!", 1.5)
 	elseif power > Tuning.LaunchSweetZone[2] then
 		power, mult = 1, Tuning.LaunchOverSteamPenalty -- boiled over
-		hint.Text = "Too much steam!"
-	else
-		hint.Text = ""
+		Hud.flash("Too much steam!", 1.5)
 	end
 	speed = Tuning.LaunchMaxSpeed * power * mult
-	chargeBack.Visible = false
-	task.delay(1.5, function()
-		hint.Visible = false
-	end)
+	lurch = power * (perfect and 1.3 or 1)
+	State.phase, State.charging, State.boostStage = "rolling", false, 0
 	launchRemote:FireServer()
 	if mover then
 		mover.MaxForce = math.huge
@@ -467,8 +369,10 @@ local function doLaunch()
 	end
 	road, roadHint = RaceLine.fromTrack(Course.of(player)), 1
 	lastPos, covered, blockedFor, wrongWayFor = nil, speed, 0, 0
-	recoverHint.Visible = true
 	Bus.fire("launch")
+	if perfect then
+		Bus.fire("perfectLaunch")
+	end
 end
 
 -- gamepad: stick steers, R2/L2 gas and brake, A launch/glide, R1 skid, Y restart
@@ -587,6 +491,7 @@ local function groundSample(): (boolean, number, Vector3, boolean, boolean, bool
 	local track = Course.of(player)
 	local hits, sumDist, sumNormal = 0, 0, Vector3.zero
 	local onBoostPad, onIce, onKicker, onTrack, onScenery = false, false, false, false, false
+	State.ground = nil
 	for _, off in CORNER_OFFSETS do
 		local origin = (chassis.CFrame * CFrame.new(off.X * Tuning.KartSize.X / 2, 0, off.Z * Tuning.KartSize.Z / 2)).Position
 		local result = workspace:Raycast(origin, down * rayLen, rayParams)
@@ -595,6 +500,7 @@ local function groundSample(): (boolean, number, Vector3, boolean, boolean, bool
 			sumDist += (result.Position - origin).Magnitude
 			sumNormal += result.Normal
 			local inst = result.Instance
+			State.ground = inst
 			if inst.Name == "BoostPad" then
 				onBoostPad = true
 			end
@@ -657,7 +563,7 @@ local function checkRoad(fwd: Vector3, normal: Vector3, dt: number): Vector3
 	railOut, railSide = nil, 0
 	local l = road
 	if not (l and chassis) or raceOver then
-		wrongWay.Visible = false
+		State.wrongWay = false
 		return fwd
 	end
 	local pos = chassis.Position
@@ -676,7 +582,7 @@ local function checkRoad(fwd: Vector3, normal: Vector3, dt: number): Vector3
 	local ahead = l:TangentAt(math.min(d, l.total - 5))
 	local right = ahead:Cross(l:UpAt(d))
 	if (pos - l:PosAt(d)).Magnitude > 60 then
-		wrongWay.Visible = false
+		State.wrongWay = false
 		return fwd -- somewhere the line can't speak for
 	end
 
@@ -703,7 +609,7 @@ local function checkRoad(fwd: Vector3, normal: Vector3, dt: number): Vector3
 	end
 
 	wrongWayFor = fwd:Dot(ahead) < -0.25 and wrongWayFor + dt or 0
-	wrongWay.Visible = wrongWayFor > 0.5
+	State.wrongWay = wrongWayFor > 0.5
 	if wrongWayFor > 1.1 then
 		fwd = turnToward(fwd, ahead, normal, math.rad(170) * dt)
 	end
@@ -717,13 +623,15 @@ RunService.Heartbeat:Connect(function(dt)
 	end
 
 	local throttle, braking, glideHeld = readInputs()
+	State.steer, State.braking = steerInput, braking
 	if raceOver then
 		throttle, braking, steerInput = false, false, 0
 	end
 
 	if charging then
 		charge = math.min(Tuning.LaunchOverSteam, charge + dt / Tuning.LaunchChargeTime)
-		chargeFill.Size = UDim2.fromScale(charge / Tuning.LaunchOverSteam, 1)
+		State.charging, State.charge = true, charge
+		squat(charge)
 		return
 	end
 	if not launched then
@@ -737,15 +645,10 @@ RunService.Heartbeat:Connect(function(dt)
 		grounded = false
 	end
 
-	-- landing juice: dust burst + camera shake on touchdown after a real fall
+	-- touchdown after a real fall
 	if grounded and not prevGrounded then
 		local impact = -chassis.AssemblyLinearVelocity.Y
 		if impact > 18 then
-			local landAtt = chassis:FindFirstChild("RootAttachment")
-			local dust = landAtt and landAtt:FindFirstChild("LandDust")
-			if dust and dust:IsA("ParticleEmitter") then
-				dust:Emit(math.clamp(math.floor(impact / 4), 6, 30))
-			end
 			Bus.fire("landed", impact)
 		end
 	end
@@ -769,6 +672,7 @@ RunService.Heartbeat:Connect(function(dt)
 	-- boost pad pickup
 	if onBoostPad then
 		boostCap = Tuning.BoostPadSpeed
+		State.boostStage = 0
 		boostTimer = math.max(boostTimer, Tuning.BoostPadDuration)
 		speed = math.max(speed, Tuning.BoostPadSpeed)
 		if not prevOnBoostPad then
@@ -796,15 +700,9 @@ RunService.Heartbeat:Connect(function(dt)
 		local chargeRate = turning > 0.25 and 1 + (Tuning.DriftChargeSteerBonus - 1) * turning or 0
 		driftTime += dt * chargeRate * ((player:GetAttribute("StatDrift") :: number?) or 1)
 		local stage = currentDriftStage()
-		if stage ~= driftStage then
+		if stage > driftStage then
 			driftStage = stage
-		end
-		skid.Visible = true
-		local from = 0
-		for i, t in Tuning.DriftStageTimes do
-			skidFills[i].Size = UDim2.fromScale(math.clamp((driftTime - from) / (t - from), 0, 1), 1)
-			skidFills[i].BackgroundColor3 = DRIFT_COLORS[i]
-			from = t
+			Bus.fire("skidStage", stage)
 		end
 	elseif not grounded then
 		steerRate = math.rad(Tuning.AirControlDeg) * statAir
@@ -916,7 +814,20 @@ RunService.Heartbeat:Connect(function(dt)
 		mover.VelocityConstraintMode = Enum.VelocityConstraintMode.Vector
 		mover.VectorVelocity = velDir * speed + normal * hoverVel
 
-		aligner.CFrame = CFrame.lookAt(Vector3.zero, fwdOnSlope, normal)
+		-- Lean and rock for show. Steering and hover read the road, not the body, so this
+		-- costs nothing; it stays off in loops and against rails, where the rig fits tightly.
+		local free = normal.Y > 0.7 and railSide == 0
+		local ease = 1 - math.exp(-7 * dt)
+		local fast = math.min(speed / Tuning.DownhillMaxSpeed, 1)
+		local roll = free and -steerInput * fast * math.rad(drifting and 4 or 2.5) or 0
+		local pitch = 0
+		if free then
+			pitch = (boostTimer > 0 and 2 or 0) - (braking and speed > 10 and 2 or 0) + 5 * lurch
+		end
+		lurch *= math.exp(-3.5 * dt)
+		leanRoll += (roll - leanRoll) * ease
+		leanPitch += (math.rad(pitch) - leanPitch) * ease
+		aligner.CFrame = CFrame.lookAt(Vector3.zero, fwdOnSlope, normal) * CFrame.Angles(leanPitch, 0, leanRoll)
 	else
 		-- airborne
 		if drifting then
@@ -941,27 +852,22 @@ RunService.Heartbeat:Connect(function(dt)
 	end
 
 	updateLastNode()
-	speedLabel.Text = ("%d"):format(speed)
-	speedFill.Size = UDim2.fromScale(math.clamp(speed / 100, 0, 1), 1)
-	speedFill.BackgroundColor3 = boostTimer > 0 and K.CORAL or K.TEAL
-	dial.Visible = not raceOver
 
-	InputState.skidding = grounded and drifting and speed > 12
-	-- juice emitters track state
-	local att = chassis:FindFirstChild("RootAttachment")
-	if att then
-		local sparks = att:FindFirstChild("DriftSparks") :: ParticleEmitter?
-		if sparks then
-			sparks.Enabled = grounded and drifting
-			if driftStage > 0 then
-				sparks.Color = ColorSequence.new(DRIFT_COLORS[driftStage])
-			end
-		end
-		local trail = att:FindFirstChild("BoostTrail") :: ParticleEmitter?
-		if trail then
-			trail.Enabled = boostTimer > 0
-		end
+	setSkid(grounded and drifting and speed > 12)
+	-- the rig bobs on and off a rail many times a second; that is one long scrape
+	if grounded and railSide ~= 0 and speed > 24 then
+		scrapeHold = 0.15
+		State.railSide = railSide
+	else
+		scrapeHold = math.max(scrapeHold - dt, 0)
 	end
+	setScrape(grounded and scrapeHold > 0)
+	State.speed, State.grounded = speed, grounded
+	if grounded then
+		State.normal, State.groundDist = groundNormal, groundDist
+	end
+	State.drifting, State.driftTime, State.stage = drifting, driftTime, driftStage
+	State.boost = math.max(boostTimer, 0)
 
 	-- recovery (docs/15 P12): fell well below the last checkpoint, or stuck resting
 	-- on scenery (terrain/ocean) instead of the track. FallY stays as a backstop.

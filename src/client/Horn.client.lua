@@ -27,7 +27,12 @@ honkRemote.OnClientEvent:Connect(function(who: Player)
 	if not chassis then
 		return
 	end
+	local old = chassis:FindFirstChild("Horn")
+	if old then -- one horn per rig, however fast it is pressed
+		old:Destroy()
+	end
 	local s = Instance.new("Sound")
+	s.Name = "Horn"
 	s.SoundId = "rbxassetid://" .. tostring(Config.horn[1])
 	s.Volume = Config.horn[2]
 	s.RollOffMinDistance, s.RollOffMaxDistance = 30, 260
