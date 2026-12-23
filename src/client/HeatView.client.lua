@@ -186,6 +186,7 @@ local function makeBody(name: string, color: Color3, detail: boolean): Model
 	chassis.CanCollide, chassis.CanQuery, chassis.CanTouch = false, false, false
 	chassis.Parent = model
 	model.PrimaryPart = chassis
+	model:SetAttribute("Carried", true) -- we move the chassis; RigMotion brings the rest
 	local rival = Rivals.byName[name]
 	KartModel.Build(model, chassis, { loadout = rival and rival.rig or {}, paint = color, driver = true, who = name, detail = detail }, false)
 	return model
@@ -369,7 +370,10 @@ local function pose(bot: Rival, i: number, dt: number, now: number, mine: Vector
 	bot.nose += (pitch - bot.nose) * (1 - math.exp(-9 * dt))
 	local cf = road * CFrame.new(bot.across + shake, 1 + hop, math.max(-bot.shown, 0)) * CFrame.Angles(bot.nose, yaw, roll)
 	bot.root.CFrame = cf
-	bot.shownBody:PivotTo(cf)
+	local chassis = bot.shownBody.PrimaryPart
+	if chassis then
+		chassis.CFrame = cf
+	end
 end
 
 local function clearBots()

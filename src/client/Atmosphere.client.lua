@@ -99,6 +99,7 @@ local function applyQuality()
 	local look = current or YARD
 	rays.Enabled = fancy and look.sunRays > 0
 	depth.Enabled = fancy and look == YARD
+	Lighting.GlobalShadows = fancy
 	pcall(function() -- grass blades: some clients may not let scripts switch them
 		terrain.Decoration = fancy
 	end)

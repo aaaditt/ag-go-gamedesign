@@ -7,6 +7,9 @@
 -- the ACTS below and its face, arms, bounce and speech marks follow; clear it (nil) and the
 -- driver goes back to minding the road. Setting `LookAt` (a Vector3) gives it something to
 -- stare at; otherwise it watches the bend, whoever is alongside, or, parked, the camera.
+--
+-- Rivals set the attribute `Carried` on their rig: its owner then moves only the root, and
+-- every other piece is placed here, once a frame, in one BulkMoveTo for all rigs together.
 
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
@@ -77,11 +80,15 @@ type Mover = {
 	shown: number, -- the pose last drawn, so still things cost nothing
 	shown2: number,
 	shown3: number,
+	load: Load?, -- its pieces, on a carried rig
 }
+-- pieces that move as one: where each sits from its hub, and the hub from the rig's root
+type Load = { at: CFrame, parts: { BasePart }, offsets: { CFrame } }
 -- a loose piece of a face, moved about by hand
-type Feature = { part: BasePart, mesh: SpecialMesh, at: CFrame, side: number }
+type Feature = { part: BasePart, mesh: SpecialMesh, at: CFrame, side: number, slot: number? }
 type Face = {
 	head: BasePart,
+	load: Load?,
 	headMesh: SpecialMesh?,
 	whites: { Feature },
 	pupils: { Feature },
@@ -93,6 +100,7 @@ type Puff = { at: Attachment, style: string, emitter: ParticleEmitter? }
 type Rig = {
 	root: BasePart,
 	movers: { Mover },
+	fixed: Load?, -- everything outside the movers, on a carried rig
 	puffs: { Puff },
 	skin: BasePart?, -- the body's hub: whoever fades the rig fades this too
 	numbers: { SurfaceGui }, -- fading a part leaves its writing behind, so hide that here
@@ -147,6 +155,28 @@ local function features(group: Instance, name: string): { Feature }
 	return found
 end
 
+-- Worked out the first time a rig is seen, while its pieces are all in step, and kept.
+local loads: { [Instance]: Load } = setmetatable({}, { __mode = "k" }) :: any
+local function loadOf(holder: Instance, hub: BasePart, root: BasePart): Load
+	local known = loads[holder]
+	if known then
+		return known
+	end
+	local load: Load = { at = root.CFrame:ToObjectSpace(hub.CFrame), parts = {}, offsets = {} }
+	for _, d in holder:GetDescendants() do
+		if not d:IsA("BasePart") or d == root then
+			continue
+		end
+		if hub == root and d:FindFirstAncestor("Mover") then
+			continue -- that mover has it
+		end
+		table.insert(load.parts, d)
+		table.insert(load.offsets, hub.CFrame:ToObjectSpace(d.CFrame))
+	end
+	loads[holder] = load
+	return load
+end
+
 local function rank(m: Mover): number
 	return ORDER[m.kind] or 3
 end
@@ -177,6 +207,7 @@ local function added(inst: Instance)
 		entry = {
 			root = root,
 			movers = {},
+			fixed = nil,
 			puffs = {},
 			skin = nil,
 			numbers = {},
@@ -217,6 +248,11 @@ local function added(inst: Instance)
 		rigs[rig] = entry
 	end
 	local kind = group:GetAttribute("Kind") :: string
+	local load: Load? = nil
+	if rig:GetAttribute("Carried") then
+		load = loadOf(group, hub, root)
+		entry.fixed = loadOf(rig, root, root)
+	end
 	table.insert(entry.movers, {
 		group = group,
 		hub = hub,
@@ -230,6 +266,7 @@ local function added(inst: Instance)
 		shown = 99, -- not a pose, so the first one is always drawn
 		shown2 = 99,
 		shown3 = 99,
+		load = load,
 	})
 	table.sort(entry.movers, function(a, b)
 		return rank(a) < rank(b)
@@ -240,6 +277,7 @@ local function added(inst: Instance)
 		group:WaitForChild("MouthL", 5) -- one sent by the server can arrive in pieces
 		entry.face = {
 			head = hub,
+			load = load,
 			headMesh = meshOf(hub),
 			whites = features(group, "White"),
 			pupils = features(group, "Pupil"),
@@ -247,6 +285,13 @@ local function added(inst: Instance)
 			mouth = features(group, "Mouth"),
 			drawn = table.create(10, 99),
 		}
+		if load and entry.face then
+			for _, set in { entry.face.brows, entry.face.mouth } do
+				for _, f in set do
+					f.slot = table.find(load.parts, f.part)
+				end
+			end
+		end
 	elseif kind == "body" then
 		entry.skin = hub
 		for _, d in group:GetDescendants() do
@@ -433,6 +478,13 @@ local function changed(drawn: { number }, i: number, to: number, by: number): bo
 	drawn[i] = to
 	return true
 end
+local function setFeature(f: Face, q: Feature, at: CFrame)
+	if f.load and q.slot then
+		f.load.offsets[q.slot] = at
+	else
+		q.part.CFrame = f.head.CFrame * at
+	end
+end
 local function drawFace(f: Face, p: { number }, open: number, lookX: number, lookY: number, swirl: number, squash: number)
 	local d = f.drawn
 	local eye, pupil = math.max(p[EYE] * open, 0.1), p[PUPIL]
@@ -455,11 +507,10 @@ local function drawFace(f: Face, p: { number }, open: number, lookX: number, loo
 			end
 		end
 	end
-	local at = f.head.CFrame
 	a, b = changed(d, 6, p[BROW], 0.01), changed(d, 7, p[FROWN], 0.02)
 	if a or b then
 		for _, q in f.brows do
-			q.part.CFrame = at * q.at * CFrame.new(0, p[BROW], 0) * CFrame.Angles(0, 0, q.side * p[FROWN])
+			setFeature(f, q, q.at * CFrame.new(0, p[BROW], 0) * CFrame.Angles(0, 0, q.side * p[FROWN]))
 		end
 	end
 	a, b, c = changed(d, 8, p[WIDE], 0.03), changed(d, 9, p[OPEN], 0.05), changed(d, 10, p[SMILE], 0.02)
@@ -469,7 +520,7 @@ local function drawFace(f: Face, p: { number }, open: number, lookX: number, loo
 		for _, q in f.mouth do
 			q.mesh.Scale = Vector3.new(p[WIDE], p[OPEN], 1)
 			if not alone then
-				q.part.CFrame = at * q.at * CFrame.new(q.side * apart, 0, 0) * CFrame.Angles(0, 0, q.side * p[SMILE])
+				setFeature(f, q, q.at * CFrame.new(q.side * apart, 0, 0) * CFrame.Angles(0, 0, q.side * p[SMILE]))
 			end
 		end
 	end
@@ -551,6 +602,39 @@ local function flap(speed: number, now: number, seed: number): (number, number)
 	return droop, sway
 end
 
+-- every piece of every carried rig, sent to the engine together
+local bulkParts: { BasePart }, bulkPlaces: { CFrame } = {}, {}
+local bulkCount = 0
+local function carry(load: Load, root: CFrame)
+	local hub = root * load.at
+	local offsets = load.offsets
+	local n = bulkCount
+	for i, part in load.parts do
+		n += 1
+		bulkParts[n] = part
+		bulkPlaces[n] = hub * offsets[i]
+	end
+	bulkCount = n
+end
+local function carryAll(rig: Rig, root: CFrame)
+	carry(rig.fixed :: Load, root)
+	for _, m in rig.movers do
+		if m.load then
+			carry(m.load, root)
+		end
+	end
+end
+local function sendBulk()
+	for i = #bulkParts, bulkCount + 1, -1 do -- fewer than last frame
+		bulkParts[i] = nil
+		bulkPlaces[i] = nil
+	end
+	if bulkCount > 0 then
+		workspace:BulkMoveTo(bulkParts, bulkPlaces, Enum.BulkMoveMode.FireCFrameChanged)
+	end
+	bulkCount = 0
+end
+
 RunService.RenderStepped:Connect(function(dt)
 	local cam = workspace.CurrentCamera
 	if not cam or dt <= 0 then
@@ -579,6 +663,12 @@ RunService.RenderStepped:Connect(function(dt)
 			away = (eye - cf.Position).Magnitude
 		end
 		rig.near = away < FACE_RANGE
+		if rig.fixed and away > LEAN_RANGE then -- only its place on the road shows from here
+			if moved.Magnitude > 0.001 or turn ~= 0 then
+				carryAll(rig, cf)
+			end
+			continue
+		end
 		if away > RANGE then
 			continue
 		end
@@ -806,6 +896,10 @@ RunService.RenderStepped:Connect(function(dt)
 				if not still then
 					m.weld.C0 = place -- whatever rides on it follows by itself
 				end
+			elseif m.load then
+				if carried or not still then
+					m.load.at = carrier * place
+				end
 			elseif carried or not still then
 				m.group:PivotTo(cf * carrier * place)
 			end
@@ -828,6 +922,9 @@ RunService.RenderStepped:Connect(function(dt)
 				drawFace(face, p, open, gazeX, gazeY, swirl, rig.bob * 0.7)
 			end
 		end
+		if rig.fixed then
+			carryAll(rig, cf)
+		end
 
 		if fancy and not faded and inWorld and away < LEAN_RANGE and (rig.speed > 6 or doing.shiver) and now > rig.nextPuff then
 			rig.nextPuff = now + 0.34 - 0.24 * math.max(pace, doing.shiver and 0.8 or 0)
@@ -837,4 +934,5 @@ RunService.RenderStepped:Connect(function(dt)
 			end
 		end
 	end
+	sendBulk()
 end)
