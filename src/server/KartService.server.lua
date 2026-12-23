@@ -3,6 +3,7 @@
 -- to their client, and handles respawn requests.
 
 local HttpService = game:GetService("HttpService")
+local PhysicsService = game:GetService("PhysicsService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerStorage = game:GetService("ServerStorage")
@@ -10,6 +11,8 @@ local ServerStorage = game:GetService("ServerStorage")
 local Tuning = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Tuning"))
 local Rivals = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Rivals"))
 local KartModel = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("KartModel"))
+local Course = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Course"))
+local Courses = require(script.Parent:WaitForChild("Courses"))
 local RaceState = require(script.Parent:WaitForChild("RaceState"))
 
 local remotes = Instance.new("Folder")
@@ -24,25 +27,32 @@ local launchRemote = Instance.new("RemoteEvent")
 launchRemote.Name = "RequestLaunch"
 launchRemote.Parent = remotes
 
-local function getSpawnCFrame(): CFrame
-	local track = workspace:WaitForChild("Track")
-	local pad = track:WaitForChild("StartPad")
-	local att = pad:WaitForChild("KartSpawn") :: Attachment
-	return att.WorldCFrame
-end
-
-local function getNodes(): { Attachment }
-	local anchor = workspace:WaitForChild("Track"):WaitForChild("RespawnNodes"):WaitForChild("NodeAnchor")
-	local nodes = {}
-	for _, child in anchor:GetChildren() do
-		if child:IsA("Attachment") then
-			table.insert(nodes, child)
+-- Rigs pass through each other: everyone drives their own on their own machine, so a
+-- bump would look different to each of them. Rays cast in this group skip them too.
+local RACERS = "Racers"
+PhysicsService:RegisterCollisionGroup(RACERS)
+PhysicsService:CollisionGroupSetCollidable(RACERS, RACERS, false)
+local function makeRacer(model: Instance)
+	local function set(part: Instance)
+		if part:IsA("BasePart") then
+			part.CollisionGroup = RACERS
 		end
 	end
-	table.sort(nodes, function(a, b)
-		return a.Name < b.Name
-	end)
-	return nodes
+	for _, d in model:GetDescendants() do
+		set(d)
+	end
+	model.DescendantAdded:Connect(set)
+end
+
+-- the start line; a group race lines up in rows of four
+local function getSpawnCFrame(player: Player): CFrame
+	local heat = RaceState.heatOf(player)
+	local at = Courses.spawnCFrame(heat.courseId)
+	if not heat.isGroup then
+		return at
+	end
+	local place = (heat.members[player] or 1) - 1
+	return at * CFrame.new((place % 4 - 1.5) * 11, 0, place // 4 * 12)
 end
 
 local kartsByPlayer: { [Player]: Model } = {}
@@ -164,8 +174,9 @@ local function spawnKartFor(player: Player, character: Model)
 
 	local kart = buildKart(player)
 	kartsByPlayer[player] = kart
+	makeRacer(kart)
 	kart.Parent = workspace
-	placeKart(player, getSpawnCFrame(), true) -- anchored until launch
+	placeKart(player, getSpawnCFrame(player), true) -- anchored until launch
 
 	task.wait(0.2) -- let physics settle before seating
 	seatRider(player, kart, character)
@@ -174,7 +185,7 @@ end
 
 -- Lobby-first flow (docs/14): karts spawn only when LobbyService says so.
 local function despawnKart(player: Player)
-	RaceState.clear(player)
+	RaceState.leave(player)
 	local kart = kartsByPlayer[player]
 	if kart then
 		kart:Destroy()
@@ -200,8 +211,9 @@ end)
 
 -- dying/resetting while in play mode drops the kart (player respawns in lobby)
 Players.PlayerAdded:Connect(function(player)
-	player.CharacterAdded:Connect(function()
+	player.CharacterAdded:Connect(function(character)
 		despawnKart(player)
+		makeRacer(character)
 	end)
 end)
 
@@ -271,7 +283,10 @@ end)
 
 -- Respawn: client asks with the node index it last passed; server validates range.
 respawnRemote.OnServerEvent:Connect(function(player, nodeIdx)
-	local nodes = getNodes()
+	if not kartsByPlayer[player] then
+		return
+	end
+	local nodes = Courses.ensure(Course.idOf(player)).nodes
 	local wanted = tonumber(nodeIdx) or 1
 	if wanted ~= wanted or #nodes == 0 then -- NaN
 		return
@@ -291,7 +306,7 @@ respawnRemote.OnServerEvent:Connect(function(player, nodeIdx)
 		idx = 1
 		RaceState.clear(player)
 	end
-	placeKart(player, nodes[idx].WorldCFrame, restart) -- node 1 = start pad, re-anchor for launch
+	placeKart(player, restart and getSpawnCFrame(player) or nodes[idx], restart) -- node 1 = start pad, re-anchor for launch
 	local character = player.Character
 	local kart = kartsByPlayer[player]
 	if character and kart then

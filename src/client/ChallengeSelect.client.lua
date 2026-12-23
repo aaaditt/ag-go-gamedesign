@@ -9,6 +9,7 @@ local Challenges = require(Shared:WaitForChild("Challenges"))
 local Tracks = require(Shared:WaitForChild("Tracks"))
 local Bus = require(Shared:WaitForChild("ClientBus"))
 local K = require(Shared:WaitForChild("UIKit"))
+local Course = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Course"))
 
 local player = Players.LocalPlayer
 local setChallengeRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("SetChallenge") :: RemoteEvent
@@ -34,7 +35,7 @@ end
 
 local function draw()
 	K.clear(rows)
-	local trackId = (workspace:GetAttribute("ActiveTrackId") :: string?) or Tracks.DEFAULT
+	local trackId = Course.idOf(player)
 	local rating = (player:GetAttribute("Rating") :: number?) or 0
 	local stars = K.json(player:GetAttribute("StarsJson"))
 	title.Text = Tracks.byId[trackId].name:upper()
@@ -58,7 +59,7 @@ end
 
 -- pick the first event when a course loads (or keep the current one if it fits)
 local function sync()
-	local trackId = (workspace:GetAttribute("ActiveTrackId") :: string?) or Tracks.DEFAULT
+	local trackId = Course.idOf(player)
 	local current = chosen and Challenges.byId[chosen]
 	if current and current.trackId == trackId then
 		pick(current)
@@ -68,7 +69,7 @@ local function sync()
 	draw()
 end
 
-workspace:GetAttributeChangedSignal("ActiveTrackId"):Connect(function()
+player:GetAttributeChangedSignal("CourseId"):Connect(function()
 	task.delay(0.3, sync)
 end)
 for _, attr in { "Rating", "StarsJson", "AdminUnlockAll" } do
@@ -84,7 +85,7 @@ Bus.on("playMode", function(active: boolean)
 	if active and not player:GetAttribute("InGroupRace") then
 		sync()
 	elseif active then
-		Bus.fire("challenge", Challenges.ladderFor((workspace:GetAttribute("ActiveTrackId") :: string?) or Tracks.DEFAULT)[1])
+		Bus.fire("challenge", Challenges.ladderFor(Course.idOf(player))[1])
 	end
 end)
 Bus.on("launch", function()

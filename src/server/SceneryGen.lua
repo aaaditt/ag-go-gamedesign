@@ -1,8 +1,8 @@
 --!strict
 -- docs/15 P13: builds the WORLD around the active track — smooth terrain valleys
 -- and mountains, chasms under jumps, water, props, landmarks and clouds, with a
--- different set for each world. Runs async (yields between batches) and aborts cleanly
--- if another track loads mid-build.
+-- different set for each world. Runs async (yields between batches); Remove takes one
+-- course's surroundings away again without touching the others.
 --
 -- Clearance BY CONSTRUCTION (terrain can never poke through the road):
 --   * the ground under any point sits GROUND_DEPTH below the LOWEST road within
@@ -38,8 +38,6 @@ type Palette = {
 	peak: Enum.Material,
 	cap: Enum.Material,
 	lake: Enum.Material?,
-	water: Color3?,
-	colors: { [Enum.Material]: Color3 },
 	propChance: number,
 	cloud: Color3,
 	landmarkEvery: number, -- one landmark per this many props
@@ -52,47 +50,30 @@ end
 local PALETTES: { [string]: Palette } = {
 	vale = {
 		valley = Enum.Material.Grass, slope = Enum.Material.LeafyGrass, peak = Enum.Material.Ground, cap = Enum.Material.LeafyGrass,
-		lake = Enum.Material.Water, water = rgb(46, 132, 138),
-		colors = {
-			[Enum.Material.Grass] = rgb(212, 172, 84),
-			[Enum.Material.LeafyGrass] = rgb(158, 158, 74),
-			[Enum.Material.Ground] = rgb(150, 112, 78),
-		},
+		lake = Enum.Material.Water,
 		propChance = 0.42, cloud = rgb(255, 240, 220), landmarkEvery = 16,
 	},
 	kiln = {
 		valley = Enum.Material.Ground, slope = Enum.Material.Sandstone, peak = Enum.Material.Rock, cap = Enum.Material.Sandstone,
-		lake = nil, water = nil,
-		colors = {
-			[Enum.Material.Ground] = rgb(168, 86, 60),
-			[Enum.Material.Sandstone] = rgb(206, 128, 92),
-			[Enum.Material.Rock] = rgb(112, 66, 66),
-		},
+		lake = nil,
 		propChance = 0.34, cloud = rgb(246, 206, 176), landmarkEvery = 7,
 	},
 	lantern = {
 		valley = Enum.Material.Snow, slope = Enum.Material.Glacier, peak = Enum.Material.Slate, cap = Enum.Material.Snow,
-		lake = Enum.Material.Glacier, water = nil,
-		colors = {
-			[Enum.Material.Snow] = rgb(176, 196, 232),
-			[Enum.Material.Glacier] = rgb(92, 132, 190),
-			[Enum.Material.Slate] = rgb(62, 70, 104),
-		},
+		lake = Enum.Material.Glacier,
 		propChance = 0.36, cloud = rgb(96, 110, 156), landmarkEvery = 4,
 	},
 	reef = {
 		valley = Enum.Material.Sand, slope = Enum.Material.Basalt, peak = Enum.Material.Basalt, cap = Enum.Material.Slate,
-		lake = Enum.Material.Water, water = rgb(70, 60, 150),
-		colors = {
-			[Enum.Material.Sand] = rgb(196, 150, 176),
-			[Enum.Material.Basalt] = rgb(78, 66, 110),
-			[Enum.Material.Slate] = rgb(140, 112, 164),
-		},
+		lake = Enum.Material.Water,
 		propChance = 0.4, cloud = rgb(238, 178, 206), landmarkEvery = 6,
 	},
 }
 
-local generation = 0 -- bumps on every build; stale builds notice and stop
+type Fill = { at: Vector3, radius: number }
+type Scenery = { folder: Folder, fills: { Fill }, lake: { cf: CFrame, size: Vector3 }?, removed: boolean }
+local built: { [string]: Scenery } = {}
+local clearing: { [string]: boolean } = {}
 
 local function smoothstep(t: number): number
 	t = math.clamp(t, 0, 1)
@@ -354,32 +335,28 @@ end
 
 -- ============ build ============
 function SceneryGen.Build(def: TracksConfig.TrackDef, track: Instance)
-	generation += 1
-	local myGen = generation
 	local palette = PALETTES[def.theme.propStyle] or PALETTES.vale
 	local buildProp = PROP_BUILDERS[def.theme.propStyle] or valeProp
 	local buildLandmark = LANDMARKS[def.theme.propStyle] or windmill
 	local terrain = workspace.Terrain
 
-	local old = workspace:FindFirstChild("Scenery")
-	if old then
-		old:Destroy()
-	end
-	terrain:Clear()
 	local folder = Instance.new("Folder")
-	folder.Name = "Scenery"
+	folder.Name = "Scenery_" .. def.id
 	folder.Parent = workspace
+	local scenery: Scenery = { folder = folder, fills = {}, lake = nil, removed = false }
+	built[def.id] = scenery
+
+	local function ball(center: Vector3, radius: number, material: Enum.Material)
+		terrain:FillBall(center, radius, material)
+		table.insert(scenery.fills, { at = center, radius = radius })
+	end
 
 	task.spawn(function()
+		while clearing[def.id] do -- the last visit's ground is still being taken away
+			task.wait(0.1)
+		end
 		local function alive(): boolean
-			return generation == myGen and track.Parent ~= nil and folder.Parent ~= nil
-		end
-
-		for material, color in palette.colors do
-			terrain:SetMaterialColor(material, color)
-		end
-		if palette.water then
-			terrain.WaterColor = palette.water
+			return not scenery.removed
 		end
 
 		local samples, gaps = collectPath(track)
@@ -404,13 +381,19 @@ function SceneryGen.Build(def: TracksConfig.TrackDef, track: Instance)
 
 		-- lake sheet first; solid ground overwrites it wherever the ground is higher,
 		-- so water only shows in chasms and low basins
+		local middle = Vector3.new((minX + maxX) / 2, 0, (minZ + maxZ) / 2)
 		if palette.lake then
-			terrain:FillBlock(
-				CFrame.new((minX + maxX) / 2, minY - GROUND_DEPTH - 25, (minZ + maxZ) / 2),
-				Vector3.new(maxX - minX, 12, maxZ - minZ),
-				palette.lake
-			)
+			local lake = {
+				cf = CFrame.new(middle + Vector3.new(0, minY - GROUND_DEPTH - 25, 0)),
+				size = Vector3.new(maxX - minX, 12, maxZ - minZ),
+			}
+			terrain:FillBlock(lake.cf, lake.size, palette.lake)
+			scenery.lake = lake
 		end
+		-- the floor of the world, far below; falling rigs are rescued before they land
+		local ocean = decor(folder, Vector3.new(2048, 4, 2048), CFrame.new(middle - Vector3.new(0, 200, 0)), def.theme.groundColor, Enum.Material.SmoothPlastic)
+		ocean.Name = "Ocean"
+		ocean.CanCollide, ocean.CanQuery = true, true
 
 		type Cell = { x: number, z: number, d: number, rise: number }
 		local cells: { Cell } = {}
@@ -441,10 +424,10 @@ function SceneryGen.Build(def: TracksConfig.TrackDef, track: Instance)
 					elseif rise > 60 then palette.slope
 					else palette.valley
 				local center = Vector3.new(x, h - BALL_SINK * BALL_R, z)
-				terrain:FillBall(center, BALL_R, material)
+				ball(center, BALL_R, material)
 				if rise > 60 then
 					-- a wider ball underneath closes gaps between steep neighbours
-					terrain:FillBall(center - Vector3.new(0, 80, 0), BALL_R * 1.3, material)
+					ball(center - Vector3.new(0, 80, 0), BALL_R * 1.3, material)
 					fills += 1
 				end
 				table.insert(cells, { x = x, z = z, d = d, rise = rise })
@@ -495,6 +478,31 @@ function SceneryGen.Build(def: TracksConfig.TrackDef, track: Instance)
 		for _ = 1, CLOUDS do
 			cloud(folder, Vector3.new(rng:NextNumber(minX, maxX), maxY + rng:NextNumber(120, 420), rng:NextNumber(minZ, maxZ)), rng, palette.cloud)
 		end
+	end)
+end
+
+-- take a course's surroundings away again, a little at a time
+function SceneryGen.Remove(id: string)
+	local scenery = built[id]
+	if not scenery then
+		return
+	end
+	built[id] = nil
+	scenery.removed = true -- stops a build still under way
+	scenery.folder:Destroy()
+	clearing[id] = true
+	task.spawn(function()
+		local terrain = workspace.Terrain
+		if scenery.lake then
+			terrain:FillBlock(scenery.lake.cf, scenery.lake.size + Vector3.one * 16, Enum.Material.Air)
+		end
+		for i, fill in scenery.fills do
+			terrain:FillBall(fill.at, fill.radius + 8, Enum.Material.Air)
+			if i % FILLS_PER_FRAME == 0 then
+				task.wait()
+			end
+		end
+		clearing[id] = nil
 	end)
 end
 

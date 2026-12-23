@@ -1,6 +1,6 @@
 --!strict
 -- Gadget charges + execution. Self gadgets bounce back to the owning client (it
--- drives its own rig); field gadgets go to AIService over BotEffectBus, which
+-- drives its own rig); field gadgets go to Bots over BotEffectBus, which
 -- knows where everyone is on the course.
 
 local Players = game:GetService("Players")
@@ -67,7 +67,10 @@ useRemote.OnServerEvent:Connect(function(player)
 	if g.kind == "field" then
 		botEffectBus:Fire(player, g)
 	end
-	fxRemote:FireAllClients({ action = "used", userId = player.UserId, gadgetId = g.id })
+	local heat = RaceState.currentHeat(player)
+	for member in heat and heat.members or {} do
+		fxRemote:FireClient(member, { action = "used", userId = player.UserId, gadgetId = g.id })
+	end
 end)
 
 Players.PlayerRemoving:Connect(function(p)

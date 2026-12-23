@@ -3,6 +3,10 @@
 -- say about a race (launched, finished, how long it took) is only a request; every
 -- service checks it against this.
 --
+-- Everyone in play belongs to a HEAT: their own, or one shared by a group race. Bots,
+-- cogs, crates and gates belong to a heat and only its racers see them, so players on
+-- the same course can't get in each other's way.
+--
 -- What this can't do: rig physics run on the player's machine, so a modified client
 -- can still fake a fast drive. It has to pass the checkpoints in order and can't beat
 -- a physically possible time, which keeps the damage to "a very good run".
@@ -11,8 +15,10 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
-local RaceLine = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("RaceLine"))
-local Challenges = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Challenges"))
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Challenges = require(Shared:WaitForChild("Challenges"))
+local Course = require(Shared:WaitForChild("Course"))
+local Courses = require(script.Parent:WaitForChild("Courses"))
 
 local RaceState = {}
 
@@ -21,60 +27,42 @@ local NODE_REACH = 80 -- studs from a checkpoint that count as reaching it
 local NODE_WINDOW = 14 -- checkpoints a laggy rig may jump between two samples
 local GROUP_START_GRACE = 20 -- countdown plus time to launch
 local GROUP_MAX = 300
-local HOLD_MAX = 180 -- a parked rig can't keep the course to itself for longer than this
 
 export type Run = {
 	racing: boolean,
 	startedAt: number,
 	challengeId: string,
 	maxNode: number,
-	nodes: { Vector3 },
+	nodes: { CFrame },
 	minTime: number,
 	gatesPassed: number,
 	gateCount: number,
 }
+export type Heat = {
+	id: number,
+	courseId: string,
+	isGroup: boolean,
+	ended: boolean, -- a group race that is over; its racers move to heats of their own
+	startedAt: number,
+	members: { [Player]: number }, -- place on the grid
+}
 
 local runs: { [Player]: Run } = {}
+local heats: { [Player]: Heat } = {}
+local groups: { [Heat]: boolean } = {}
+local nextHeatId = 1
+
 local launchListeners: { (Player) -> () } = {}
 local clearListeners: { (Player) -> () } = {}
-
-export type BotConfig = { count: number, cruiseOverride: number?, rivalId: string? }
-local botListeners: { (BotConfig) -> () } = {}
+local closeListeners: { (Heat) -> () } = {}
+local leaveListeners: { (Player) -> () } = {}
+local groupListeners: { (Heat) -> () } = {}
 local preparer: ((Player) -> (boolean, string?))? = nil
-
--- the event whose bots and props are standing on the course right now
-local GROUP_SETUP = "group"
-local setupId: string? = nil
-local reserved = false -- a group race is waiting for the course to empty
-
-local group: { [Player]: boolean } = {}
-local groupStartedAt = -math.huge
-local groupWasActive = false
 
 local function chassisOf(player: Player): BasePart?
 	local kart = workspace:FindFirstChild(player.Name .. "_Kart")
 	local chassis = kart and kart:FindFirstChild("Chassis")
 	return chassis and chassis:IsA("BasePart") and chassis or nil
-end
-
-local function trackNodes(): { Vector3 }
-	local track = workspace:FindFirstChild("Track")
-	local folder = track and track:FindFirstChild("RespawnNodes")
-	local anchor = folder and folder:FindFirstChild("NodeAnchor")
-	local marks: { Attachment } = {}
-	for _, a in anchor and anchor:GetChildren() or {} do
-		if a:IsA("Attachment") then
-			table.insert(marks, a)
-		end
-	end
-	table.sort(marks, function(a, b)
-		return a.Name < b.Name
-	end)
-	local out = {}
-	for i, a in marks do
-		out[i] = a.WorldPosition
-	end
-	return out
 end
 
 function RaceState.get(player: Player): Run?
@@ -89,6 +77,104 @@ end
 function RaceState.elapsed(player: Player): number
 	local run = runs[player]
 	return run and os.clock() - run.startedAt or 0
+end
+
+-- ============ heats ============
+local function newHeat(courseId: string, isGroup: boolean): Heat
+	local heat: Heat = { id = nextHeatId, courseId = courseId, isGroup = isGroup, ended = false, startedAt = os.clock(), members = {} }
+	nextHeatId += 1
+	return heat
+end
+
+local function join(player: Player, heat: Heat, place: number)
+	heats[player] = heat
+	heat.members[player] = place
+	player:SetAttribute("HeatId", heat.id)
+end
+
+-- a heat closes when its last racer leaves
+function RaceState.onHeatClosed(fn: (Heat) -> ())
+	table.insert(closeListeners, fn)
+end
+
+function RaceState.onLeave(fn: (Player) -> ())
+	table.insert(leaveListeners, fn)
+end
+
+function RaceState.leave(player: Player)
+	runs[player] = nil
+	local heat = heats[player]
+	if not heat then
+		return
+	end
+	heats[player] = nil
+	heat.members[player] = nil
+	player:SetAttribute("HeatId", nil)
+	for _, fn in leaveListeners do
+		fn(player)
+	end
+	if next(heat.members) == nil then
+		groups[heat] = nil
+		for _, fn in closeListeners do
+			fn(heat)
+		end
+	end
+end
+
+function RaceState.currentHeat(player: Player): Heat?
+	return heats[player]
+end
+
+-- the player's heat; makes one of their own if they have none that is still going
+function RaceState.heatOf(player: Player): Heat
+	local heat = heats[player]
+	if heat and not heat.ended and heat.courseId == Course.idOf(player) then
+		return heat
+	end
+	RaceState.leave(player)
+	local own = newHeat(Course.idOf(player), false)
+	join(player, own, 1)
+	return own
+end
+
+function RaceState.anyoneRacing(heat: Heat, except: Player?): boolean
+	for p in heat.members do
+		if p ~= except and RaceState.isRacing(p) then
+			return true
+		end
+	end
+	return false
+end
+
+-- ============ group races ============
+function RaceState.onGroup(fn: (Heat) -> ())
+	table.insert(groupListeners, fn)
+end
+
+function RaceState.startGroup(players: { Player }, courseId: string): Heat
+	local heat = newHeat(courseId, true)
+	groups[heat] = true
+	for i, p in players do
+		RaceState.leave(p)
+		p:SetAttribute("CourseId", courseId)
+		p:SetAttribute("InGroupRace", true)
+		join(p, heat, i)
+	end
+	for _, fn in groupListeners do
+		fn(heat)
+	end
+	return heat
+end
+
+-- It ends by itself, so a racer who never launches or wanders off can't hold it open.
+local function groupGoing(heat: Heat): boolean
+	local age = os.clock() - heat.startedAt
+	return age < GROUP_START_GRACE or (age < GROUP_MAX and RaceState.anyoneRacing(heat))
+end
+
+function RaceState.inActiveGroup(player: Player): boolean
+	local heat = heats[player]
+	return heat ~= nil and heat.isGroup and not heat.ended
 end
 
 -- ============ a run ============
@@ -106,8 +192,8 @@ function RaceState.setPreparer(fn: (Player) -> (boolean, string?))
 end
 
 -- KartService calls this once it has checked the rig is waiting at the start line.
--- Refuses unless the player's event belongs to this course and is what's laid out,
--- so an event can't be picked on one course and won on another.
+-- Refuses unless the player's event belongs to the course they are on, so an event
+-- can't be picked on one course and won on another.
 function RaceState.begin(player: Player): (boolean, string?)
 	if not preparer then
 		return false, "The course is still being set up."
@@ -116,18 +202,19 @@ function RaceState.begin(player: Player): (boolean, string?)
 	if not ready then
 		return false, why
 	end
+	local courseId = RaceState.heatOf(player).courseId
 	local def = Challenges.byId[(player:GetAttribute("ChallengeId") :: string?) or ""]
-	if not def or def.trackId ~= workspace:GetAttribute("ActiveTrackId") then
+	if not def or def.trackId ~= courseId then
 		return false, "Pick an event first."
 	end
-	local line = RaceLine.fromTrack(workspace:FindFirstChild("Track"))
+	local course = Courses.ensure(courseId)
 	runs[player] = {
 		racing = true,
 		startedAt = os.clock(),
 		challengeId = def.id,
 		maxNode = 1,
-		nodes = trackNodes(),
-		minTime = line and line.total / MAX_AVERAGE_SPEED or 15,
+		nodes = course.nodes,
+		minTime = course.line and course.line.total / MAX_AVERAGE_SPEED or 15,
 		gatesPassed = 0,
 		gateCount = def.mode == "GateRun" and (def.gates or 0) or 0,
 	}
@@ -145,7 +232,7 @@ function RaceState.finish(player: Player)
 	end
 end
 
--- back at the start line, or no rig at all
+-- back at the start line
 function RaceState.clear(player: Player)
 	runs[player] = nil
 	for _, fn in clearListeners do
@@ -161,7 +248,7 @@ local function sample(player: Player, run: Run)
 	end
 	local best, bestDist = run.maxNode, NODE_REACH
 	for i = run.maxNode, math.min(run.maxNode + NODE_WINDOW, #run.nodes) do
-		local d = (run.nodes[i] - chassis.Position).Magnitude
+		local d = (run.nodes[i].Position - chassis.Position).Magnitude
 		if d < bestDist then
 			best, bestDist = i, d
 		end
@@ -192,103 +279,21 @@ end
 
 function RaceState.atFinish(player: Player): boolean
 	local run = runs[player]
+	local heat = heats[player]
 	local chassis = chassisOf(player)
-	local track = workspace:FindFirstChild("Track")
-	local pad = track and track:FindFirstChild("FinishPad")
-	if not (run and chassis and pad and pad:IsA("BasePart")) then
+	if not (run and heat and chassis) then
 		return false
 	end
 	if run.maxNode < #run.nodes - 4 or os.clock() - run.startedAt < run.minTime then
 		return false
 	end
+	local pad = Courses.ensure(heat.courseId).track:FindFirstChild("FinishPad")
+	if not (pad and pad:IsA("BasePart")) then
+		return false
+	end
 	-- generous: the server sees the rig a moment late
 	local p = pad.CFrame:PointToObjectSpace(chassis.Position)
 	return math.abs(p.X) < pad.Size.X / 2 + 20 and math.abs(p.Y) < 60 and math.abs(p.Z) < pad.Size.Z / 2 + 60
-end
-
--- ============ sharing the course ============
--- There is one course per server, so its layout, bots and props are shared.
-
--- is anyone else mid-run? Past HOLD_MAX they no longer count
-function RaceState.othersRacing(player: Player?): boolean
-	for other, run in runs do
-		if other ~= player and run.racing and os.clock() - run.startedAt < HOLD_MAX then
-			return true
-		end
-	end
-	return false
-end
-
-function RaceState.onBots(fn: (BotConfig) -> ())
-	table.insert(botListeners, fn)
-end
-
-function RaceState.setup(): string?
-	return setupId
-end
-
--- The course is about to change under anyone still on it (only possible past
--- HOLD_MAX, or for the player's own run): their run no longer counts.
-function RaceState.dropSetup()
-	setupId = nil
-	for _, run in runs do
-		run.racing = false
-	end
-end
-
-function RaceState.setUp(id: string, bots: BotConfig)
-	RaceState.dropSetup()
-	for _, fn in botListeners do
-		fn(bots)
-	end
-	setupId = id
-end
-
--- ============ group races ============
--- While a group race runs only its racers may use the course. It ends by itself: a
--- racer who never launches or wanders off can't hold it.
-function RaceState.reserve(on: boolean)
-	reserved = on
-end
-
-function RaceState.startGroup(players: { Player }, bots: BotConfig)
-	RaceState.setUp(GROUP_SETUP, bots)
-	table.clear(group)
-	for _, p in players do
-		group[p] = true
-	end
-	groupStartedAt = os.clock()
-	groupWasActive = true
-	workspace:SetAttribute("GroupRaceActive", true)
-end
-
-function RaceState.groupActive(): boolean
-	local age = os.clock() - groupStartedAt
-	if age > GROUP_MAX then
-		return false
-	end
-	for p in group do
-		if p.Parent and p:GetAttribute("InGroupRace") and (age < GROUP_START_GRACE or RaceState.isRacing(p)) then
-			return true
-		end
-	end
-	return false
-end
-
-function RaceState.inActiveGroup(player: Player): boolean
-	return group[player] == true and player:GetAttribute("InGroupRace") == true and RaceState.groupActive()
-end
-
--- why this player can't use the course right now, or nil if they can
-function RaceState.blockedBy(player: Player): string?
-	if RaceState.inActiveGroup(player) then
-		return nil
-	elseif RaceState.groupActive() then
-		return "A group race is on. You can launch when it ends."
-	elseif reserved then
-		return "A group race is about to start."
-	end
-	return nil
 end
 
 -- ============ watching ============
@@ -302,21 +307,17 @@ RunService.Heartbeat:Connect(function(dt)
 	for player, run in runs do
 		sample(player, run)
 	end
-	if groupWasActive and not RaceState.groupActive() then
-		groupWasActive = false
-		workspace:SetAttribute("GroupRaceActive", nil)
-		-- back to solo rules: the next launch lays out its own event and full grid
-		for p in group do
-			p:SetAttribute("InGroupRace", nil)
+	for heat in groups do
+		if not groupGoing(heat) then
+			groups[heat] = nil
+			heat.ended = true
+			for p in heat.members do
+				p:SetAttribute("InGroupRace", nil)
+			end
 		end
-		table.clear(group)
-		RaceState.dropSetup()
 	end
 end)
 
-Players.PlayerRemoving:Connect(function(p)
-	runs[p] = nil
-	group[p] = nil
-end)
+Players.PlayerRemoving:Connect(RaceState.leave)
 
 return RaceState

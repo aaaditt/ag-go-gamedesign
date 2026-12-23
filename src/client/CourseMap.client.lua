@@ -11,6 +11,7 @@ local Challenges = require(Shared:WaitForChild("Challenges"))
 local Rivals = require(Shared:WaitForChild("Rivals"))
 local Bus = require(Shared:WaitForChild("ClientBus"))
 local K = require(Shared:WaitForChild("UIKit"))
+local Course = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Course"))
 
 local player = Players.LocalPlayer
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
@@ -33,7 +34,7 @@ local function draw()
 	K.clear(columns)
 	local stars = K.json(player:GetAttribute("StarsJson"))
 	local total = (player:GetAttribute("TotalStars") :: number?) or 0
-	local active = workspace:GetAttribute("ActiveTrackId")
+	local active = Course.idOf(player)
 	starText.Text = ("★ %d"):format(total)
 	for w, world in Tracks.WORLDS do
 		local open = player:GetAttribute("AdminUnlockAll") == true or Tracks.worldUnlocked(w, total)

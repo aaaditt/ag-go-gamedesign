@@ -14,6 +14,7 @@ local Bus = require(Shared:WaitForChild("ClientBus"))
 local InputState = require(Shared:WaitForChild("InputState"))
 local SplineUtil = require(Shared:WaitForChild("SplineUtil"))
 local RaceLine = require(Shared:WaitForChild("RaceLine"))
+local Course = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Course"))
 
 local player = Players.LocalPlayer
 local LOOK_AHEAD = 42
@@ -27,7 +28,7 @@ local log = { respawns = {} :: { number }, finished = false, time = 0, place = 0
 
 local function buildLine()
 	hint, lastPos = nil, nil
-	line = RaceLine.fromTrack(workspace:FindFirstChild("Track"))
+	line = RaceLine.fromTrack(Course.of(player))
 end
 
 local function release()

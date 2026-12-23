@@ -14,6 +14,7 @@ local Tuning = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Tu
 local Bus = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("ClientBus"))
 local K = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("UIKit"))
 local InputState = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("InputState"))
+local Course = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Course"))
 
 local player = Players.LocalPlayer
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
@@ -194,7 +195,7 @@ local respawning = false
 -- twisting the chassis to the old heading, so reading it back would preserve
 -- whatever bad angle the rig fell at (and miss the same jump forever).
 local function faceNode(idx: number)
-	local track = workspace:FindFirstChild("Track")
+	local track = Course.of(player)
 	local nodes = track and track:FindFirstChild("RespawnNodes")
 	local anchor = nodes and nodes:FindFirstChild("NodeAnchor")
 	local node = anchor and anchor:FindFirstChild(("Node%03d"):format(idx))
@@ -272,7 +273,7 @@ Bus.on("adminSkip", function(count: number)
 	if not launched or respawning then
 		return
 	end
-	local track = workspace:FindFirstChild("Track")
+	local track = Course.of(player)
 	local nodes = track and track:FindFirstChild("RespawnNodes")
 	local anchor = nodes and nodes:FindFirstChild("NodeAnchor")
 	if not anchor then
@@ -460,8 +461,7 @@ local function readInputs(): (boolean, boolean, boolean, boolean)
 	end
 	prevDriftHeld = driftHeld
 	-- launch charge edges (locked during multiplayer countdowns)
-	local bystander = workspace:GetAttribute("GroupRaceActive") and not player:GetAttribute("InGroupRace")
-	if not launched and not launchLocked and not bystander then
+	if not launched and not launchLocked then
 		if launchHeld and not prevLaunchHeld then
 			charging = true
 			charge = 0
@@ -485,6 +485,7 @@ end)
 -- ============ ground sampling (hover, docs/11) ============
 local rayParams = RaycastParams.new()
 rayParams.FilterType = Enum.RaycastFilterType.Exclude
+rayParams.CollisionGroup = "Racers" -- other rigs aren't ground
 
 local CORNER_OFFSETS = {
 	Vector3.new(0.8, 0, 0.8),
@@ -512,7 +513,7 @@ local function groundSample(): (boolean, number, Vector3, boolean, boolean, bool
 	local halfY = Tuning.KartSize.Y / 2
 	local rayLen = halfY + Tuning.RideHeight + Tuning.GroundRayMargin
 	local down = -chassis.CFrame.UpVector
-	local track = workspace:FindFirstChild("Track")
+	local track = Course.of(player)
 	local hits, sumDist, sumNormal = 0, 0, Vector3.zero
 	local onBoostPad, onIce, onKicker, onTrack, onScenery = false, false, false, false, false
 	for _, off in CORNER_OFFSETS do
@@ -546,7 +547,7 @@ local function groundSample(): (boolean, number, Vector3, boolean, boolean, bool
 end
 
 local function updateLastNode()
-	local track = workspace:FindFirstChild("Track")
+	local track = Course.of(player)
 	local anchor = track and track:FindFirstChild("RespawnNodes")
 	anchor = anchor and anchor:FindFirstChild("NodeAnchor")
 	if not anchor or not chassis then

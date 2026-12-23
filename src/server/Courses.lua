@@ -1,0 +1,117 @@
+--!strict
+-- Loads courses side by side, each at its own spot on a wide grid, so everybody on the
+-- server can race whatever they like at the same time. Built on demand, removed again
+-- once nobody has been there for a while.
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerStorage = game:GetService("ServerStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Tracks = require(Shared:WaitForChild("Tracks"))
+local RaceLine = require(Shared:WaitForChild("RaceLine"))
+local SplineUtil = require(Shared:WaitForChild("SplineUtil"))
+local TrackGen = require(script.Parent:WaitForChild("TrackGen"))
+local SceneryGen = require(script.Parent:WaitForChild("SceneryGen"))
+
+-- Courses reach about 3000 studs from their start and scenery another 650; the fog
+-- ends at 3400, so a neighbour is never visible.
+local SPACING = 6500
+local UNLOAD_AFTER = 60
+
+type Loaded = { track: Instance, line: SplineUtil.Spline?, nodes: { CFrame }, lastUsed: number }
+
+local Courses = {}
+
+local loaded: { [string]: Loaded } = {}
+
+local folder = Instance.new("Folder")
+folder.Name = "Courses"
+folder.Parent = workspace
+
+local customTracks = Instance.new("Folder")
+customTracks.Name = "CustomTracks"
+customTracks.Parent = ServerStorage
+
+-- a hand-edited track saved in the place replaces the generated one for its course
+local existing = workspace:FindFirstChild("Track")
+if existing then
+	local id = (existing:GetAttribute("TrackId") :: string?) or Tracks.DEFAULT
+	existing.Name = id
+	existing.Parent = customTracks
+	print(("[Courses] Using the hand-edited track for %s"):format(id))
+end
+
+local function originOf(def: Tracks.TrackDef): Vector3
+	return Vector3.new((def.world - 1) * SPACING, 0, (def.order - 1) * -SPACING)
+end
+
+local function build(def: Tracks.TrackDef): Instance
+	local custom = customTracks:FindFirstChild(def.id)
+	if not custom then
+		return TrackGen.Build(def, originOf(def))
+	end
+	local track = custom:Clone()
+	for _, part in track:GetDescendants() do
+		if part:IsA("BasePart") then
+			part.CFrame += originOf(def)
+		end
+	end
+	return track
+end
+
+local function nodesOf(track: Instance): { CFrame }
+	local respawn = track:FindFirstChild("RespawnNodes")
+	local anchor = respawn and respawn:FindFirstChild("NodeAnchor")
+	local marks: { Attachment } = {}
+	for _, a in anchor and anchor:GetChildren() or {} do
+		if a:IsA("Attachment") then
+			table.insert(marks, a)
+		end
+	end
+	table.sort(marks, function(a, b)
+		return a.Name < b.Name
+	end)
+	local out = {}
+	for i, a in marks do
+		out[i] = a.WorldCFrame
+	end
+	return out
+end
+
+function Courses.ensure(id: string): Loaded
+	local entry = loaded[id]
+	if not entry then
+		local def = Tracks.byId[id]
+		local track = build(def)
+		track.Name = id
+		track.Parent = folder
+		entry = { track = track, line = RaceLine.fromTrack(track), nodes = nodesOf(track), lastUsed = 0 }
+		loaded[id] = entry
+		SceneryGen.Build(def, track) -- terrain and props around it (async)
+	end
+	entry.lastUsed = os.clock()
+	return entry
+end
+
+function Courses.spawnCFrame(id: string): CFrame
+	local entry = Courses.ensure(id)
+	local pad = entry.track:FindFirstChild("StartPad")
+	local att = pad and pad:FindFirstChild("KartSpawn")
+	return att and att:IsA("Attachment") and att.WorldCFrame or entry.nodes[1]
+end
+
+-- called now and then with the courses that have somebody on them
+function Courses.sweep(inUse: { [string]: boolean })
+	local now = os.clock()
+	for id, entry in loaded do
+		if inUse[id] or id == Tracks.DEFAULT then -- the default is also the view from the lobby
+			entry.lastUsed = now
+		elseif now - entry.lastUsed > UNLOAD_AFTER then
+			loaded[id] = nil
+			entry.track:Destroy()
+			SceneryGen.Remove(id)
+		end
+	end
+end
+
+return Courses

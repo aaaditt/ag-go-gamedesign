@@ -35,10 +35,17 @@ between parts still matters at max level. Stats act on the real driving model
   far they got. Rewards, gadgets, respawns and gates check it, never the client's claim.
   Rig physics still run on the player's machine, so a modified client can fake a fast drive,
   but not skip checkpoints or beat a physically possible time.
-- **One course, shared fairly.** Each launch lays out its event afresh. While someone is
-  racing (up to 3 minutes), others can join the same event but not change the event or
-  course; Cog Rush can't be joined. A group race waits for solo racers, then has the course
-  to itself.
+- **Everyone races what they like.** `Courses` loads courses side by side on a 6,500-stud
+  grid when someone picks them and removes them a minute after the last racer leaves.
+  Players on the same course share the road, not the race.
+- **A heat is one race**: a solo player, or a group. Bots, cogs, crates and gates belong to
+  the heat. The server only keeps positions (`Bots`, `ChallengeService`) and sends them to
+  that heat's racers; `HeatView` draws them. Racers in other heats appear as ghosts, and
+  rigs never collide.
+- **The sky is local.** `Atmosphere` sets light, fog and ground colours per player.
+- Use `Course.of(player)` / `player.CourseId`; there is no `workspace.Track` any more. A
+  hand-edited `Track` saved in the place still replaces the generated one for its course.
+- **A Gate Run needs at least half the gates**, or it doesn't count.
 - Bots warn 1.3 s before they hit a player, so there is time to raise a Glass Dome.
 
 ## Owner to do

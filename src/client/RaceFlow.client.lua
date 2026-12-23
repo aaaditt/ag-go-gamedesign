@@ -15,6 +15,7 @@ local Rivals = require(Shared:WaitForChild("Rivals"))
 local Tracks = require(Shared:WaitForChild("Tracks"))
 local SplineUtil = require(Shared:WaitForChild("SplineUtil"))
 local RaceLine = require(Shared:WaitForChild("RaceLine"))
+local Course = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Course"))
 
 local player = Players.LocalPlayer
 
@@ -99,8 +100,9 @@ local function computeFinishVolume()
 	finishCFrame = nil
 	finishHalfSize = nil
 	task.spawn(function()
-		local track = workspace:WaitForChild("Track", 60)
-		if not track then
+		local id = Course.idOf(player)
+		local track = Course.waitFor(id, 60)
+		if not track or Course.idOf(player) ~= id then
 			return
 		end
 		local pad = track:WaitForChild("FinishPad", 60) :: BasePart?
@@ -114,7 +116,7 @@ local function computeFinishVolume()
 	end)
 end
 computeFinishVolume()
-workspace:GetAttributeChangedSignal("ActiveTrackId"):Connect(computeFinishVolume)
+player:GetAttributeChangedSignal("CourseId"):Connect(computeFinishVolume)
 
 local function inFinishVolume(pos: Vector3): boolean
 	if not finishCFrame or not finishHalfSize then
@@ -129,7 +131,7 @@ end
 local line: SplineUtil.Spline? = nil
 local lineHint = 1
 local function buildLine()
-	line = RaceLine.fromTrack(workspace:FindFirstChild("Track"))
+	line = RaceLine.fromTrack(Course.of(player))
 	lineHint = 1
 end
 
@@ -230,6 +232,9 @@ task.spawn(function()
 		local news = {}
 		if (data.missed or 0) > 0 then
 			table.insert(news, ("Missed gates: %d."):format(data.missed))
+			if not data.success then
+				title.Text = "Too many missed gates"
+			end
 		end
 		if data.paint then
 			table.insert(news, ("%s hands over their paint: %s."):format(Rivals.byId[data.paint].name, Rivals.byId[data.paint].paintName))

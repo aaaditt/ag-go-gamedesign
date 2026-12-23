@@ -12,6 +12,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Tracks = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Tracks"))
 local Bus = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("ClientBus"))
+local Course = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Course"))
 
 local player = Players.LocalPlayer
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
@@ -120,7 +121,7 @@ info.TextColor3 = Color3.fromRGB(210, 210, 220)
 place(info)
 
 local function renderInfo()
-	local active = Tracks.byId[(workspace:GetAttribute("ActiveTrackId") :: string?) or ""]
+	local active = Tracks.byId[Course.idOf(player)]
 	info.Text = ("Track: %s   ·   Coins: %d   ·   Rating: %d"):format(
 		active and active.name or "—",
 		(player:GetAttribute("Coins") :: number?) or 0,
@@ -178,6 +179,6 @@ end
 for _, attr in { "Coins", "Rating" } do
 	player:GetAttributeChangedSignal(attr):Connect(renderInfo)
 end
-workspace:GetAttributeChangedSignal("ActiveTrackId"):Connect(renderInfo)
+player:GetAttributeChangedSignal("CourseId"):Connect(renderInfo)
 renderUnlock()
 renderInfo()

@@ -24,7 +24,7 @@ local NODE_EVERY = 50
 local LINE_EVERY = 17 -- driving-line marks: close enough to trace a loop smoothly
 -- docs/15 P4: start high enough that even the long new tracks (which descend
 -- 500–800 studs) stay above Tuning.FallY (-120) for the whole lap.
-local START_CF = CFrame.new(0, 1100, 0)
+local START_HEIGHT = 1100
 -- track dressing (docs/15 P14)
 local PILLAR_EVERY = 10 -- road steps between support pillars
 local PILLAR_LENGTH = 120
@@ -38,7 +38,8 @@ type PillarSpot = { cf: CFrame, index: number }
 
 local TrackGen = {}
 
-function TrackGen.Build(def: TracksConfig.TrackDef): Folder
+function TrackGen.Build(def: TracksConfig.TrackDef, origin: Vector3): Folder
+	local START_CF = CFrame.new(origin + Vector3.new(0, START_HEIGHT, 0))
 	local theme = def.theme
 	local trackFolder = Instance.new("Folder")
 	trackFolder.Name = "Track"
@@ -54,7 +55,7 @@ function TrackGen.Build(def: TracksConfig.TrackDef): Folder
 	nodeAnchor.Transparency = 1
 	nodeAnchor.CanCollide = false
 	nodeAnchor.Size = Vector3.one
-	nodeAnchor.CFrame = CFrame.new(0, -500, 0)
+	nodeAnchor.CFrame = CFrame.new(origin - Vector3.new(0, 500, 0))
 	nodeAnchor.Parent = nodesFolder
 
 	local function makePart(size: Vector3, cf: CFrame, color: Color3, name: string): Part
@@ -141,7 +142,7 @@ function TrackGen.Build(def: TracksConfig.TrackDef): Folder
 	lineAnchor.Transparency = 1
 	lineAnchor.CanCollide, lineAnchor.CanQuery, lineAnchor.CanTouch = false, false, false
 	lineAnchor.Size = Vector3.one
-	lineAnchor.CFrame = CFrame.new(0, -500, 0)
+	lineAnchor.CFrame = CFrame.new(origin - Vector3.new(0, 500, 0))
 	lineAnchor.Parent = trackFolder
 	local lineIndex, sinceMark = 0, 0
 	local function markLine(cf: CFrame)
@@ -434,6 +435,7 @@ function TrackGen.Build(def: TracksConfig.TrackDef): Folder
 	dropNode(cursor * CFrame.new(0, 0, -25))
 	markLine(cursor * CFrame.new(0, 0, -25))
 
+	trackFolder:SetAttribute("Marks", lineIndex) -- lets clients tell when it has all arrived
 	return trackFolder
 end
 

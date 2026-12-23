@@ -439,6 +439,8 @@ reportFinishRemote.OnServerEvent:Connect(function(player, success)
 		if success or not def.timeLimit or timeTaken < def.timeLimit - 2 then
 			return
 		end
+	elseif def.mode == "GateRun" and run.gatesPassed * 2 < run.gateCount then
+		success = false -- driving past the gates isn't a Gate Run
 	elseif def.timeLimit then
 		success = success and timeTaken <= def.timeLimit + TIME_GRACE
 	end

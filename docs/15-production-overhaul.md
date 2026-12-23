@@ -300,3 +300,9 @@ centre-line dashes, or reduce `BOT_COUNT`.
   first place through a fractional respawn, hopping forward by repeated respawns, winning an
   event on another course, and other players clearing gates or bots mid-run. Tested in Studio
   with a stand-in second racer; not yet with two real players.
+- 2026-12-23 — **P20: many courses, private heats.** Players on one server can race different
+  courses at once (`Courses`, `Course`), each race with its own bots, cogs, crates and gates
+  (`HeatView` draws them, `Bots` replaces `AIService`), and its own sky (`Atmosphere`).
+  Removes the course lock that a third security review showed could be held forever. Gate Run
+  needs half the gates. Group races have crates and a spread-out grid. Tested in Studio with
+  three real clients (`StudioTestService:ExecuteMultiplayerTestAsync`).
