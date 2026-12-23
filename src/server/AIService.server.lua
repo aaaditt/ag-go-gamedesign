@@ -41,7 +41,6 @@ local SLOPE_SPEED_BONUS = 1.4 -- downhill tangent multiplier cap
 
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
 local RaceState = require(script.Parent:WaitForChild("RaceState"))
-local respawnRemote = remotes:WaitForChild("RequestRespawn") :: RemoteEvent
 
 -- ============ racing line ============
 local function buildSpline(): SplineUtil.Spline?
@@ -188,42 +187,38 @@ Players.PlayerRemoving:Connect(function(p)
 end)
 
 -- ============ race control ============
-RaceState.onLaunch(function()
-	if not raceActive then
-		raceActive = true
+local function resetProgress(player: Player)
+	local prog = playerProgress[player]
+	if prog then
+		prog.dist = 0
+		prog.hint = 1
 	end
+end
+
+RaceState.onLaunch(function(player)
+	resetProgress(player) -- nothing carries over from the last run
+	raceActive = true
 end)
 
-respawnRemote.OnServerEvent:Connect(function(player, nodeIdx)
-	if (tonumber(nodeIdx) or 1) <= 1 then
-		if not RaceState.groupActive() then
-			resetBots() -- nobody restarting, racer or bystander, may restart a group race
-		end
-		local prog = playerProgress[player]
-		if prog then
-			prog.dist = 0
-			prog.hint = 1
-		end
-	end
-end)
-
--- ============ per-challenge bot grid config (from ChallengeService) ============
-local ServerStorage = game:GetService("ServerStorage")
-task.spawn(function()
-	local bus = ServerStorage:WaitForChild("BotConfigBus", 30) :: BindableEvent?
-	if not bus then
-		return
-	end
-	bus.Event:Connect(function(config: { count: number?, cruiseOverride: number?, rivalId: string? })
-		activeBotCount = math.clamp(config.count or BOT_COUNT, 0, BOT_COUNT)
-		cruiseOverride = config.cruiseOverride
-		-- a Showdown puts that track's rival, in their own paint, in the first rig
-		local rival = config.rivalId and Rivals.byId[config.rivalId]
-		local lead = bots[1]
-		lead.baseColor = rival and rival.color or BOT_COLORS[1]
-		lead.tag.Text = rival and rival.name or Rivals.list[5 % #Rivals.list + 1].name
+-- back at the start: line the bots up again, unless someone else is racing them
+RaceState.onClear(function(player)
+	resetProgress(player)
+	if not RaceState.groupActive() and not RaceState.othersRacing(player) then
 		resetBots()
-	end)
+	end
+end)
+
+-- ============ per-event bot grid ============
+local ServerStorage = game:GetService("ServerStorage")
+RaceState.onBots(function(config)
+	activeBotCount = math.clamp(config.count, 0, BOT_COUNT)
+	cruiseOverride = config.cruiseOverride
+	-- a Showdown puts that track's rival, in their own paint, in the first rig
+	local rival = config.rivalId and Rivals.byId[config.rivalId]
+	local lead = bots[1]
+	lead.baseColor = rival and rival.color or BOT_COLORS[1]
+	lead.tag.Text = rival and rival.name or Rivals.list[5 % #Rivals.list + 1].name
+	resetBots()
 end)
 
 -- ============ track swaps rebuild the racing line ============

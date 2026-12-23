@@ -295,3 +295,8 @@ centre-line dashes, or reduce `BOT_COUNT`.
   players. Gate Run counts misses towards stars, and gates sit off the centre line.
   Tested by running the exploits in Studio; the bystander side of the group-race guard
   needs a second player and is untested.
+- 2026-12-23 — **P19: one owner for race state.** Second security review: `RaceState` alone
+  decides launch, restart and which event is laid out (`BotConfigBus` removed). Closes keeping
+  first place through a fractional respawn, hopping forward by repeated respawns, winning an
+  event on another course, and other players clearing gates or bots mid-run. Tested in Studio
+  with a stand-in second racer; not yet with two real players.

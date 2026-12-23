@@ -227,13 +227,38 @@ task.spawn(function()
 	end)
 end)
 
+-- The rider's screen already thinks it launched; a fresh rig puts it back at the start.
+local lastRefusal: { [Player]: number } = {}
+local function refuseLaunch(player: Player, why: string?)
+	local now = os.clock()
+	if now - (lastRefusal[player] or 0) < 1 then
+		return
+	end
+	lastRefusal[player] = now
+	local ui = remotes:FindFirstChild("LobbyUi") :: RemoteEvent?
+	if ui and why then
+		ui:FireClient(player, { action = "toast", text = why })
+	end
+	if player.Character then
+		spawnKartFor(player, player.Character)
+	end
+end
+Players.PlayerRemoving:Connect(function(player)
+	lastRefusal[player] = nil
+end)
+
 -- Launch: only the server may unanchor; then physics ownership goes to the rider.
 launchRemote.OnServerEvent:Connect(function(player)
 	local kart = kartsByPlayer[player]
 	local chassis = kart and kart.PrimaryPart
 	-- only a rig still held at the start line can launch: otherwise repeating the
 	-- request mid-race would refill gadgets and restart the clock
-	if not chassis or not chassis.Anchored or RaceState.isRacing(player) or not RaceState.mayUseCourse(player) then
+	if not chassis or not chassis.Anchored or RaceState.isRacing(player) then
+		return
+	end
+	local ok, why = RaceState.begin(player) -- everything else that happens at launch hangs off this
+	if not ok then
+		refuseLaunch(player, why)
 		return
 	end
 	chassis.Anchored = false
@@ -242,7 +267,6 @@ launchRemote.OnServerEvent:Connect(function(player)
 			part:SetNetworkOwner(player)
 		end
 	end
-	RaceState.begin(player) -- everything else that happens at launch hangs off this
 end)
 
 -- Respawn: client asks with the node index it last passed; server validates range.
@@ -253,6 +277,8 @@ respawnRemote.OnServerEvent:Connect(function(player, nodeIdx)
 		return
 	end
 	local idx = math.clamp(math.floor(wanted), 1, #nodes)
+	-- asking for checkpoint 1 is a restart; being held back to it mid-run is not
+	local restart = idx == 1 or RaceState.get(player) == nil
 	if idx > RaceState.allowedNode(player) then
 		if player:GetAttribute("IsAdmin") then
 			RaceState.skipTo(player, idx)
@@ -261,10 +287,11 @@ respawnRemote.OnServerEvent:Connect(function(player, nodeIdx)
 			idx = RaceState.allowedNode(player)
 		end
 	end
-	if idx == 1 then
+	if restart then
+		idx = 1
 		RaceState.clear(player)
 	end
-	placeKart(player, nodes[idx].WorldCFrame, idx == 1) -- node 1 = start pad, re-anchor for launch
+	placeKart(player, nodes[idx].WorldCFrame, restart) -- node 1 = start pad, re-anchor for launch
 	local character = player.Character
 	local kart = kartsByPlayer[player]
 	if character and kart then

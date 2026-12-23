@@ -35,7 +35,10 @@ between parts still matters at max level. Stats act on the real driving model
   far they got. Rewards, gadgets, respawns and gates check it, never the client's claim.
   Rig physics still run on the player's machine, so a modified client can fake a fast drive,
   but not skip checkpoints or beat a physically possible time.
-- **A group race owns the course.** Until it ends, nobody can switch course or reset bots.
+- **One course, shared fairly.** Each launch lays out its event afresh. While someone is
+  racing (up to 3 minutes), others can join the same event but not change the event or
+  course; Cog Rush can't be joined. A group race waits for solo racers, then has the course
+  to itself.
 - Bots warn 1.3 s before they hit a player, so there is time to raise a Glass Dome.
 
 ## Owner to do

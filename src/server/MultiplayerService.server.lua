@@ -23,7 +23,6 @@ joinQueueRemote.Name = "JoinMpQueue"
 joinQueueRemote.Parent = remotes
 
 local spawnKartBus = ServerStorage:WaitForChild("SpawnKartBus", 60) :: BindableEvent
-local botConfigBus = ServerStorage:WaitForChild("BotConfigBus", 60) :: BindableEvent
 
 local QUEUE_WINDOW = 12 -- seconds after first joiner before the race starts
 local queue: { Player } = {}
@@ -36,9 +35,11 @@ local function startGroupRace()
 		return
 	end
 	starting = true
-	while RaceState.groupActive() do -- one at a time: there is only one course
+	RaceState.reserve(true) -- let whoever is racing finish, but nobody new start
+	while RaceState.groupActive() or RaceState.othersRacing() do
 		task.wait(1)
 	end
+	RaceState.reserve(false)
 	starting = false
 	local racers = {}
 	for _, p in queue do
@@ -54,7 +55,6 @@ local function startGroupRace()
 
 	-- everyone races the loaded track's Race challenge; bots fill to 8
 	local trackId = (workspace:GetAttribute("ActiveTrackId") :: string?) or "e1t1"
-	botConfigBus:Fire({ count = math.max(0, 8 - #racers) })
 	for _, p in racers do
 		p:SetAttribute("ChallengeId", trackId .. "_race")
 		RaceState.clear(p)
@@ -62,7 +62,7 @@ local function startGroupRace()
 		spawnKartBus:Fire(p)
 		lobbyUiRemote:FireClient(p, { action = "enteredPlay" })
 	end
-	RaceState.startGroup(racers)
+	RaceState.startGroup(racers, { count = math.max(0, 8 - #racers) })
 	-- synchronized countdown: clients hold the launcher until GO
 	task.wait(0.5)
 	for _, p in racers do

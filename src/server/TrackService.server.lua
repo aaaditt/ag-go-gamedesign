@@ -84,6 +84,7 @@ local function loadTrack(id: string)
 		return
 	end
 
+	RaceState.dropSetup() -- events belong to a course
 	local old = workspace:FindFirstChild("Track")
 	if old then
 		old:Destroy()
@@ -104,6 +105,7 @@ local function loadTrack(id: string)
 	workspace:SetAttribute("ActiveTrackId", id)
 	applyAtmosphere(def)
 	SceneryGen.Build(def, track) -- terrain + props around the course (async)
+	RaceState.dropSetup()
 	trackChangedBus:Fire(id)
 
 	-- respawn every player's kart at the new start pad
@@ -125,10 +127,11 @@ selectTrackRemote.OnServerEvent:Connect(function(player, trackId)
 	if not Tracks.worldUnlocked(def.world, stars) and not player:GetAttribute("AdminUnlockAll") then
 		return
 	end
-	if RaceState.groupActive() then -- would pull the road out from under the racers
+	-- would pull the road out from under whoever is racing
+	if RaceState.groupActive() or RaceState.blockedBy(player) or RaceState.othersRacing(player) then
 		local ui = remotes:FindFirstChild("LobbyUi") :: RemoteEvent?
 		if ui then
-			ui:FireClient(player, { action = "toast", text = "A group race is on. Courses can change when it ends." })
+			ui:FireClient(player, { action = "toast", text = "Someone is racing here. The course can change when they finish." })
 		end
 		return
 	end

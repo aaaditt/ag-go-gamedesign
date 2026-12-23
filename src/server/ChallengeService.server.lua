@@ -22,11 +22,6 @@ local collectRemote = Instance.new("RemoteEvent")
 collectRemote.Name = "CollectProp"
 collectRemote.Parent = remotes
 
--- AIService consumes this to (re)configure the bot grid per challenge
-local botConfigBus = Instance.new("BindableEvent")
-botConfigBus.Name = "BotConfigBus"
-botConfigBus.Parent = ServerStorage
-
 -- ============ racing line (for prop placement) ============
 local function buildSpline(): SplineUtil.Spline?
 	return RaceLine.fromTrack(workspace:WaitForChild("Track", 120))
@@ -176,64 +171,82 @@ local function spawnGates(count: number)
 end
 
 -- ============ challenge selection ============
-local activeChallenge: { [Player]: string } = {}
-
-local pending: { [Player]: string } = {} -- picked during someone else's group race
-
-local function choose(player: Player, challengeId: any)
-	local def = typeof(challengeId) == "string" and Challenges.byId[challengeId]
-	if not def or RaceState.isRacing(player) then -- the event is fixed once you launch
-		return
+local function toast(player: Player, text: string)
+	local ui = remotes:FindFirstChild("LobbyUi") :: RemoteEvent?
+	if ui then
+		ui:FireClient(player, { action = "toast", text = text })
 	end
-	if RaceState.groupActive() then -- bots and props belong to the racers for now
-		if not player:GetAttribute("InGroupRace") then
-			pending[player] = def.id
-			local ui = remotes:FindFirstChild("LobbyUi") :: RemoteEvent?
-			if ui then
-				ui:FireClient(player, { action = "toast", text = "A group race is on. You can launch when it ends." })
-			end
-		end
-		return
+end
+
+-- may this player enter this event, on this course, with this rig?
+local function eligible(player: Player, def: Challenges.ChallengeDef?): (boolean, string?)
+	if not def or def.trackId ~= workspace:GetAttribute("ActiveTrackId") then
+		return false, "Pick an event first."
 	end
-	-- rating gate: the rig must be built up enough
 	local rating = (player:GetAttribute("Rating") :: number?) or 0
 	if rating < def.ratingRequired and not player:GetAttribute("AdminUnlockAll") then -- admin bypass (docs/15 P16)
-		return
+		return false, ("This event needs a rig rated %d."):format(def.ratingRequired)
 	end
-	-- challenge must belong to the loaded track
-	if (workspace:GetAttribute("ActiveTrackId") :: string?) ~= def.trackId then
-		return
-	end
-	activeChallenge[player] = def.id
-	player:SetAttribute("ChallengeId", def.id)
-	player:SetAttribute("CogCount", 0)
+	return true, nil
+end
 
+-- put the event's props and bots on the course
+local function layOut(def: Challenges.ChallengeDef): boolean
 	clearProps()
 	if def.mode == "CogRush" then
 		spawnCogs(def.cogCount or 28)
 	elseif def.mode == "GateRun" then
-		spawnGates(def.gates or 10)
+		spawnGates(def.gates or 0)
+		if #gates ~= def.gates then
+			RaceState.dropSetup()
+			return false
+		end
 	end
 	if def.bots > 0 then
 		spawnCrates()
 	end
-
-	botConfigBus:Fire({
-		count = def.bots,
-		cruiseOverride = def.rivalCruise,
-		rivalId = def.rivalId,
-	})
+	RaceState.setUp(def.id, { count = def.bots, cruiseOverride = def.rivalCruise, rivalId = def.rivalId })
+	return true
 end
-setChallengeRemote.OnServerEvent:Connect(choose)
 
-RaceState.onGroupEnd(function()
-	local waiting = table.clone(pending)
-	table.clear(pending)
-	for player, id in waiting do
-		if player.Parent then
-			choose(player, id)
-		end
+setChallengeRemote.OnServerEvent:Connect(function(player, challengeId)
+	local def = typeof(challengeId) == "string" and Challenges.byId[challengeId] or nil
+	-- the event is fixed once you launch, and a group race has its own
+	if not def or RaceState.isRacing(player) or RaceState.inActiveGroup(player) or not eligible(player, def) then
+		return
 	end
+	player:SetAttribute("ChallengeId", def.id)
+	player:SetAttribute("CogCount", 0)
+	local blocked = RaceState.blockedBy(player)
+	if blocked then
+		toast(player, blocked)
+	elseif not RaceState.othersRacing(player) then -- otherwise it's laid out at launch
+		layOut(def)
+	end
+end)
+
+-- Every launch starts from a fresh layout, unless other racers are using it: then you
+-- can join the same event, but not change it under them.
+RaceState.setPreparer(function(player)
+	if RaceState.inActiveGroup(player) then
+		return true, nil
+	end
+	local blocked = RaceState.blockedBy(player)
+	if blocked then
+		return false, blocked
+	end
+	local def = Challenges.byId[(player:GetAttribute("ChallengeId") :: string?) or ""]
+	local ok, why = eligible(player, def)
+	if not ok then
+		return false, why
+	end
+	if RaceState.othersRacing(player) then
+		if RaceState.setup() == def.id and def.mode ~= "CogRush" then -- cogs can't be shared
+			return true, nil
+		end
+		return false, "Someone is racing a different event. You can launch when they finish."
+	end
+	return layOut(def), "The course is still being set up."
 end)
 
 -- a gate counts when the rig's path crosses its plane between the posts
@@ -268,8 +281,7 @@ RunService.Heartbeat:Connect(function()
 end)
 
 Players.PlayerRemoving:Connect(function(p)
-	activeChallenge[p] = nil
-	pending[p], passed[p], lastSeen[p] = nil, nil, nil
+	passed[p], lastSeen[p] = nil, nil
 end)
 
 -- ============ pickups (client reports, server validates distance) ============
@@ -303,18 +315,8 @@ collectRemote.OnServerEvent:Connect(function(player, propName)
 	end
 end)
 
--- a retry restores the cogs that were already collected
 RaceState.onLaunch(function(player)
-	local run = RaceState.get(player)
-	if run then
-		run.gateCount = #gates
-	end
 	passed[player] = {}
 	lastSeen[player] = nil
-	local def = Challenges.byId[activeChallenge[player] or ""]
-	if def and def.mode == "CogRush" and ((player:GetAttribute("CogCount") :: number?) or 0) > 0 then
-		clearProps()
-		spawnCogs(def.cogCount or 28)
-	end
 	player:SetAttribute("CogCount", 0)
 end)

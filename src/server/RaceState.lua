@@ -12,15 +12,16 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local RaceLine = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("RaceLine"))
+local Challenges = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Challenges"))
 
 local RaceState = {}
 
 local MAX_AVERAGE_SPEED = 120 -- studs/s; above any boost, so no honest run averages it
 local NODE_REACH = 80 -- studs from a checkpoint that count as reaching it
 local NODE_WINDOW = 14 -- checkpoints a laggy rig may jump between two samples
-local NODE_SLACK = 3 -- the client is a little ahead of what the server has seen
 local GROUP_START_GRACE = 20 -- countdown plus time to launch
 local GROUP_MAX = 300
+local HOLD_MAX = 180 -- a parked rig can't keep the course to itself for longer than this
 
 export type Run = {
 	racing: boolean,
@@ -35,7 +36,16 @@ export type Run = {
 
 local runs: { [Player]: Run } = {}
 local launchListeners: { (Player) -> () } = {}
-local groupEndListeners: { () -> () } = {}
+local clearListeners: { (Player) -> () } = {}
+
+export type BotConfig = { count: number, cruiseOverride: number?, rivalId: string? }
+local botListeners: { (BotConfig) -> () } = {}
+local preparer: ((Player) -> (boolean, string?))? = nil
+
+-- the event whose bots and props are standing on the course right now
+local GROUP_SETUP = "group"
+local setupId: string? = nil
+local reserved = false -- a group race is waiting for the course to empty
 
 local group: { [Player]: boolean } = {}
 local groupStartedAt = -math.huge
@@ -86,22 +96,45 @@ function RaceState.onLaunch(fn: (Player) -> ())
 	table.insert(launchListeners, fn)
 end
 
--- KartService calls this once it has checked the rig is waiting at the start line
-function RaceState.begin(player: Player)
+function RaceState.onClear(fn: (Player) -> ())
+	table.insert(clearListeners, fn)
+end
+
+-- ChallengeService: lay out the player's event, or say why it can't be done now
+function RaceState.setPreparer(fn: (Player) -> (boolean, string?))
+	preparer = fn
+end
+
+-- KartService calls this once it has checked the rig is waiting at the start line.
+-- Refuses unless the player's event belongs to this course and is what's laid out,
+-- so an event can't be picked on one course and won on another.
+function RaceState.begin(player: Player): (boolean, string?)
+	if not preparer then
+		return false, "The course is still being set up."
+	end
+	local ready, why = preparer(player)
+	if not ready then
+		return false, why
+	end
+	local def = Challenges.byId[(player:GetAttribute("ChallengeId") :: string?) or ""]
+	if not def or def.trackId ~= workspace:GetAttribute("ActiveTrackId") then
+		return false, "Pick an event first."
+	end
 	local line = RaceLine.fromTrack(workspace:FindFirstChild("Track"))
 	runs[player] = {
 		racing = true,
 		startedAt = os.clock(),
-		challengeId = (player:GetAttribute("ChallengeId") :: string?) or "",
+		challengeId = def.id,
 		maxNode = 1,
 		nodes = trackNodes(),
 		minTime = line and line.total / MAX_AVERAGE_SPEED or 15,
 		gatesPassed = 0,
-		gateCount = 0,
+		gateCount = def.mode == "GateRun" and (def.gates or 0) or 0,
 	}
 	for _, fn in launchListeners do
 		fn(player)
 	end
+	return true, nil
 end
 
 -- finished: the run is over, but its checkpoints still count for a rescue respawn
@@ -115,12 +148,37 @@ end
 -- back at the start line, or no rig at all
 function RaceState.clear(player: Player)
 	runs[player] = nil
+	for _, fn in clearListeners do
+		fn(player)
+	end
 end
 
--- the furthest checkpoint this player may respawn at
+-- move the record on to the nearest checkpoint the rig has reached
+local function sample(player: Player, run: Run)
+	local chassis = run.racing and chassisOf(player)
+	if not chassis then
+		return
+	end
+	local best, bestDist = run.maxNode, NODE_REACH
+	for i = run.maxNode, math.min(run.maxNode + NODE_WINDOW, #run.nodes) do
+		local d = (run.nodes[i] - chassis.Position).Magnitude
+		if d < bestDist then
+			best, bestDist = i, d
+		end
+	end
+	run.maxNode = best
+end
+
+-- The furthest checkpoint this player may respawn at: only ones the server has seen.
+-- Looks again first, so an honest player isn't sent back by a stale sample. Being put
+-- back at that checkpoint never advances the record, so respawns can't be chained.
 function RaceState.allowedNode(player: Player): number
 	local run = runs[player]
-	return run and math.min(run.maxNode + NODE_SLACK, math.max(#run.nodes, 1)) or 1
+	if not run then
+		return 1
+	end
+	sample(player, run)
+	return run.maxNode
 end
 
 -- an admin skipping ahead: moves the record along, so the course can still be finished
@@ -148,11 +206,53 @@ function RaceState.atFinish(player: Player): boolean
 	return math.abs(p.X) < pad.Size.X / 2 + 20 and math.abs(p.Y) < 60 and math.abs(p.Z) < pad.Size.Z / 2 + 60
 end
 
+-- ============ sharing the course ============
+-- There is one course per server, so its layout, bots and props are shared.
+
+-- is anyone else mid-run? Past HOLD_MAX they no longer count
+function RaceState.othersRacing(player: Player?): boolean
+	for other, run in runs do
+		if other ~= player and run.racing and os.clock() - run.startedAt < HOLD_MAX then
+			return true
+		end
+	end
+	return false
+end
+
+function RaceState.onBots(fn: (BotConfig) -> ())
+	table.insert(botListeners, fn)
+end
+
+function RaceState.setup(): string?
+	return setupId
+end
+
+-- The course is about to change under anyone still on it (only possible past
+-- HOLD_MAX, or for the player's own run): their run no longer counts.
+function RaceState.dropSetup()
+	setupId = nil
+	for _, run in runs do
+		run.racing = false
+	end
+end
+
+function RaceState.setUp(id: string, bots: BotConfig)
+	RaceState.dropSetup()
+	for _, fn in botListeners do
+		fn(bots)
+	end
+	setupId = id
+end
+
 -- ============ group races ============
--- The course, bots and props are shared by the whole server, so while a group race
--- runs only its racers may touch them. It ends by itself: a racer who never launches
--- or wanders off can't hold the course.
-function RaceState.startGroup(players: { Player })
+-- While a group race runs only its racers may use the course. It ends by itself: a
+-- racer who never launches or wanders off can't hold it.
+function RaceState.reserve(on: boolean)
+	reserved = on
+end
+
+function RaceState.startGroup(players: { Player }, bots: BotConfig)
+	RaceState.setUp(GROUP_SETUP, bots)
 	table.clear(group)
 	for _, p in players do
 		group[p] = true
@@ -175,13 +275,20 @@ function RaceState.groupActive(): boolean
 	return false
 end
 
-function RaceState.onGroupEnd(fn: () -> ())
-	table.insert(groupEndListeners, fn)
+function RaceState.inActiveGroup(player: Player): boolean
+	return group[player] == true and player:GetAttribute("InGroupRace") == true and RaceState.groupActive()
 end
 
--- may this player launch, or change the shared bots and props, right now?
-function RaceState.mayUseCourse(player: Player): boolean
-	return not RaceState.groupActive() or (group[player] == true and player:GetAttribute("InGroupRace") == true)
+-- why this player can't use the course right now, or nil if they can
+function RaceState.blockedBy(player: Player): string?
+	if RaceState.inActiveGroup(player) then
+		return nil
+	elseif RaceState.groupActive() then
+		return "A group race is on. You can launch when it ends."
+	elseif reserved then
+		return "A group race is about to start."
+	end
+	return nil
 end
 
 -- ============ watching ============
@@ -193,24 +300,17 @@ RunService.Heartbeat:Connect(function(dt)
 	end
 	sinceSample = 0
 	for player, run in runs do
-		local chassis = run.racing and chassisOf(player)
-		if chassis then
-			local best, bestDist = run.maxNode, NODE_REACH
-			for i = run.maxNode, math.min(run.maxNode + NODE_WINDOW, #run.nodes) do
-				local d = (run.nodes[i] - chassis.Position).Magnitude
-				if d < bestDist then
-					best, bestDist = i, d
-				end
-			end
-			run.maxNode = best
-		end
+		sample(player, run)
 	end
 	if groupWasActive and not RaceState.groupActive() then
 		groupWasActive = false
 		workspace:SetAttribute("GroupRaceActive", nil)
-		for _, fn in groupEndListeners do
-			fn()
+		-- back to solo rules: the next launch lays out its own event and full grid
+		for p in group do
+			p:SetAttribute("InGroupRace", nil)
 		end
+		table.clear(group)
+		RaceState.dropSetup()
 	end
 end)
 
