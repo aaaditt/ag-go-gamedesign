@@ -309,3 +309,6 @@ centre-line dashes, or reduce `BOT_COUNT`.
 - 2026-12-23 — **P20.1: finishing order.** The place that pays is fixed when the server
   accepts the finish: everyone already home counts as ahead. Before, a finished rival's
   distance stopped at the end of the course, so arriving later could still tie for 1st.
+- 2026-12-23 — **P20.2: no early finishes.** The server accepts a finish slightly before the
+  line (network delay), so rivals who are ahead but not home yet now count when the place is
+  fixed. Tested with the exploit, a solo win, and three real clients finishing 0.2 s apart.

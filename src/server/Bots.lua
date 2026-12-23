@@ -301,8 +301,9 @@ local function moveBots(heat: RaceState.Heat, grid: Grid, lead: number, now: num
 end
 
 -- Everyone already home is ahead, wherever they stopped; the rest go by distance.
-local function placeOf(heat: RaceState.Heat, grid: Grid, player: Player): number
-	local mine = progressOf(player).dist
+-- `slack`: how much further along a rival must be to count.
+local function placeOf(heat: RaceState.Heat, grid: Grid, player: Player, slack: number): number
+	local mine = progressOf(player).dist + slack
 	local ahead = 0
 	for racer in grid.home do
 		ahead += racer ~= player and 1 or 0
@@ -316,18 +317,18 @@ local function placeOf(heat: RaceState.Heat, grid: Grid, player: Player): number
 	return ahead + 1
 end
 
--- The place that pays is fixed here, the moment the server accepts the finish. Whoever
--- isn't home yet is behind, even if their last known distance says otherwise.
+-- The place that pays is fixed here, the moment the server accepts the finish. It accepts
+-- one a little before the line, to allow for network delay, so rivals who are ahead but
+-- not home yet count too: reporting early can't jump anyone.
+local FINISH_SLACK = 10 -- studs the server may see an honest finisher behind
 RaceState.onFinish(function(player)
 	local heat = RaceState.currentHeat(player)
 	local grid = heat and grids[heat]
-	if not grid then
+	if not (heat and grid) then
 		return
 	end
-	local place = 1
-	for racer in grid.home do
-		place += racer ~= player and 1 or 0
-	end
+	follow(player, grid.line)
+	local place = placeOf(heat, grid, player, FINISH_SLACK)
 	grid.home[player] = true
 	progressOf(player).place = place
 	player:SetAttribute("RacePosition", place)
@@ -339,7 +340,7 @@ local function publishPlaces(heat: RaceState.Heat, grid: Grid)
 		started += progressOf(player).dist > 5 and 1 or 0
 	end
 	for player in heat.members do
-		player:SetAttribute("RacePosition", progressOf(player).place or placeOf(heat, grid, player))
+		player:SetAttribute("RacePosition", progressOf(player).place or placeOf(heat, grid, player, 0))
 		player:SetAttribute("RacersTotal", #grid.bots + math.max(started, 1))
 	end
 end
