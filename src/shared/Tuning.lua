@@ -17,6 +17,7 @@ return {
 	DownhillStatShare = 0.7, -- how much of a rig's top-speed stat lifts that ceiling
 	-- How steep the road is moves that ceiling: gentle stretches settle lower, steep ones run away
 	SlopeCeiling = { 0.95, 1.13 }, -- times it, on gentle road and on steep
+	PlungeLift = 0.55, -- added to that where the road drops straight down
 	SlopeRange = { 0.06, 0.26 }, -- what counts as gentle and steep (how far the nose points down)
 	BoostFade = 16, -- studs/s^2: how a spent boost runs out, instead of hitting a wall
 	RegainRate = 45, -- studs/s^2 back up to speed after a stall

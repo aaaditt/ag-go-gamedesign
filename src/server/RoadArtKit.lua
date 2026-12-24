@@ -36,6 +36,13 @@ export type Step = {
 	kerb: boolean,
 	crest: boolean,
 	spiral: boolean, -- stacked levels: nothing tall, nothing underneath
+	roll: number, -- degrees the road leans over sideways
+	half: number, -- half its width
+	open: { boolean }, -- no rail on the left, on the right: another road joins
+	fork: number?, -- the shortcut it belongs to
+	curl: number, -- 1 / radius of its walls where it is a pipe, else 0
+	arc: number, -- half its width along that curve
+	cannon: {}?, -- fires rigs off its end
 	road: Part,
 	rails: { Part },
 }

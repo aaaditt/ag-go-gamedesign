@@ -42,7 +42,7 @@ local SURFACE = -2.5 -- the line runs 4 studs over the road centre; its top is 1
 
 -- a spot `side` studs right of the line and `up` studs off the road surface
 local function onRoad(line: SplineUtil.Spline, d: number, side: number, up: number): Vector3
-	return (RaceLine.frameAt(line, d) * CFrame.new(side, SURFACE + up, 0)).Position
+	return (RaceLine.across(RaceLine.frameAt(line, d), side, line:CurlAt(d)) * CFrame.new(0, SURFACE + up, 0)).Position
 end
 
 -- the first spot at or after `d` where the road is the right way up
@@ -58,7 +58,7 @@ local function addCogs(layout: Layout, line: SplineUtil.Spline, count: number)
 	local span = line.total - 200
 	for i = 1, count do
 		local d = 100 + span * (i - 1) / math.max(count - 1, 1)
-		layout.props["Cog_" .. i] = onRoad(line, d, math.sin(i * 0.9) * 17, 4)
+		layout.props["Cog_" .. i] = onRoad(line, d, math.sin(i * 0.9) * math.min(17, line:HalfAt(d) - 8), 4)
 	end
 end
 
@@ -68,7 +68,8 @@ local function addCrates(layout: Layout, line: SplineUtil.Spline)
 	local d = 420
 	while d < line.total - 250 do
 		d = upright(line, d)
-		for _, lane in { -15, 0, 15 } do
+		local out = math.min(15, line:HalfAt(d) - 8)
+		for _, lane in { -out, 0, out } do
 			n += 1
 			layout.props["Crate_" .. n] = onRoad(line, d, lane, 4)
 		end
@@ -81,7 +82,7 @@ local function addGates(layout: Layout, line: SplineUtil.Spline, count: number)
 	for i = 1, count do
 		local d = upright(line, 100 + span * (i - 1) / math.max(count - 1, 1))
 		local frame = RaceLine.frameAt(line, d)
-		local lateral = (i % 2 == 0) and 15 or -15 -- alternate sides, clear of the centre line
+		local lateral = (i % 2 == 0 and 1 or -1) * math.min(15, line:HalfAt(d) - 9) -- alternate sides, clear of the centre line
 		local pos = line:PosAt(d) + frame.RightVector * lateral + Vector3.new(0, 1, 0)
 		layout.gates[i] = { pos = pos, right = frame.RightVector, ahead = frame.LookVector }
 	end

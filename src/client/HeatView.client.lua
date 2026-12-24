@@ -174,6 +174,7 @@ type Rival = {
 }
 local bots: { Rival } = {}
 local runs: { RoadRun.Run } = {} -- the stacks on this course
+local forks: { RaceLine.Fork } = {}
 local heatId = 0
 local gridKey = ""
 local line: SplineUtil.Spline? = nil
@@ -332,7 +333,7 @@ local BUMP_EVERY = 0.8
 local BARGE_FOR = 1.1
 local bump: (bot: Rival, road: CFrame, side: number) -> ()
 
-local EDGE = 21 -- studs from the centre line a rival keeps within
+local MARGIN = 7 -- studs from the edge of the road a rival keeps within
 local function pose(bot: Rival, i: number, dt: number, now: number, mine: Vector3?)
 	local l = line
 	if not l then
@@ -342,6 +343,15 @@ local function pose(bot: Rival, i: number, dt: number, now: number, mine: Vector
 	local d = math.clamp(bot.shown, 0, l.total)
 	local road = RaceLine.frameAt(l, d)
 	local ahead = l:TangentAt(math.min(d + 35, l.total - 5))
+	local EDGE = l:HalfAt(d) - MARGIN
+	local fork, fd, which = RaceLine.forkAt(forks, d)
+	local curl = l:CurlAt(d)
+	local turnedOff = fork ~= nil and (i * 3 + which * 2) % 5 < 2 -- two or three of the seven take each shortcut
+	if fork and turnedOff then
+		road = RaceLine.frameAt(fork.line, fd)
+		ahead = fork.line:TangentAt(math.min(fd + 35, fork.line.total - 5))
+		EDGE = fork.line:HalfAt(fd) - MARGIN
+	end
 	local ease = 1 - math.exp(-4 * dt)
 	bot.turn += (road.LookVector:Cross(ahead):Dot(road.UpVector) - bot.turn) * ease
 
@@ -349,11 +359,14 @@ local function pose(bot: Rival, i: number, dt: number, now: number, mine: Vector
 	local underWay = math.clamp(d / 220, 0, 1)
 	local want = bot.lane + math.sin(d / 95 * who.sway + i * 2.3) * who.weave - bot.turn * who.cut
 	want = math.clamp(bot.slot.X + (want - bot.slot.X) * underWay, -EDGE - 1, EDGE + 1)
-	local gap = RoadRun.laneAt(runs, d, 90) -- through the open lane, not three abreast
+	local gap = not turnedOff and RoadRun.laneAt(runs, d, 90) -- through the open lane, not three abreast
 	if gap then
 		want = gap + (i % 3 - 1) * 5
 	end
-	if mine and underWay == 1 then -- give the player room instead of driving through them
+	if curl > 0.02 then -- up the walls of a pipe, each their own way
+		want += math.sin(d / 80 + i * 2.1) * EDGE * 0.7
+	end
+	if mine and underWay == 1 and curl == 0 then -- give the player room instead of driving through them
 		local at = road:PointToObjectSpace(mine)
 		local side = bot.across - at.X
 		local level = math.abs(at.Y) < 12
@@ -404,7 +417,7 @@ local function pose(bot: Rival, i: number, dt: number, now: number, mine: Vector
 		end
 	end
 	bot.nose += (pitch - bot.nose) * (1 - math.exp(-9 * dt))
-	local cf = road * CFrame.new(bot.across + shake, 1 + hop, math.max(-bot.shown, 0)) * CFrame.Angles(bot.nose, yaw, roll)
+	local cf = RaceLine.across(road, bot.across + shake, curl) * CFrame.new(0, 1 + hop, math.max(-bot.shown, 0)) * CFrame.Angles(bot.nose, yaw, roll)
 	bot.root.CFrame = cf
 	local chassis = bot.shownBody.PrimaryPart
 	if chassis then
@@ -451,6 +464,7 @@ gridRemote.OnClientEvent:Connect(function(id: number, courseId: string, looks: {
 		return -- replaced while the course was arriving
 	end
 	line = RaceLine.fromTrack(track)
+	forks = RaceLine.forksOf(track, line)
 	runs = track and line and RoadRun.of(track, line, track.Name) or {}
 	for i, look in looks do
 		bots[i] = makeBot(i, #looks, Grid.slot(first + i), look.name, look.color)

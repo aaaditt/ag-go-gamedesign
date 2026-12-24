@@ -24,6 +24,7 @@ local LOOK_AHEAD = 42
 local line: SplineUtil.Spline? = nil
 local hint: number? = nil
 local runs: { RoadRun.Run } = {}
+local forks: { RaceLine.Fork } = {}
 local lastPos: Vector3? = nil
 local racing = false
 local startedAt = 0
@@ -33,6 +34,7 @@ local function buildLine()
 	hint, lastPos = nil, nil
 	local track = Course.of(player)
 	line = RaceLine.fromTrack(track)
+	forks = RaceLine.forksOf(track, line)
 	runs = track and line and RoadRun.of(track, line, Course.idOf(player)) or {}
 end
 
@@ -113,7 +115,18 @@ RunService.Heartbeat:Connect(function(dt)
 	log.dist, log.total, log.time = math.floor(d), math.floor(l.total), os.clock() - startedAt
 	local facing = chassis.CFrame * CFrame.Angles(0, -State.slide, 0)
 	local to = math.min(d + LOOK_AHEAD, l.total)
-	local aim = facing:PointToObjectSpace((RaceLine.frameAt(l, to) * CFrame.new(RoadRun.laneAt(runs, to, 70) or 0, 0, 0)).Position)
+	local goal = (RaceLine.frameAt(l, to) * CFrame.new(RoadRun.laneAt(runs, to, 70) or 0, 0, 0)).Position
+	if player:GetAttribute("AutopilotFork") then -- takes every shortcut
+		local fork = RaceLine.forkAt(forks, to) or RaceLine.forkAt(forks, d)
+		if fork then
+			local fd = fork.line:NearestDist(pos)
+			goal = fork.line:PosAt(fd + LOOK_AHEAD)
+			if fd + LOOK_AHEAD > fork.line.total then
+				goal = l:PosAt(fork.to + fd + LOOK_AHEAD - fork.line.total)
+			end
+		end
+	end
+	local aim = facing:PointToObjectSpace(goal)
 	InputState.steer = math.clamp(aim.X / 10, -1, 1)
 	InputState.throttle = true
 	publish()

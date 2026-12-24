@@ -35,6 +35,7 @@ export type Run = {
 	challengeId: string,
 	maxNode: number,
 	nodes: { CFrame },
+	alts: { [number]: Vector3 },
 	nodeDists: { number },
 	minTime: number,
 	gatesPassed: number,
@@ -221,6 +222,7 @@ function RaceState.begin(player: Player): (boolean, string?)
 		challengeId = def.id,
 		maxNode = 1,
 		nodes = course.nodes,
+		alts = course.alts,
 		nodeDists = course.nodeDists,
 		minTime = course.line and course.line.total / MAX_AVERAGE_SPEED or 15,
 		gatesPassed = 0,
@@ -264,6 +266,10 @@ local function sample(player: Player, run: Run)
 	local best, bestDist = run.maxNode, NODE_REACH
 	for i = run.maxNode, math.min(run.maxNode + NODE_WINDOW, #run.nodes) do
 		local d = (run.nodes[i].Position - chassis.Position).Magnitude
+		local alt = run.alts[i]
+		if alt then -- they may have taken the shortcut
+			d = math.min(d, (alt - chassis.Position).Magnitude)
+		end
 		if d < bestDist then
 			best, bestDist = i, d
 		end

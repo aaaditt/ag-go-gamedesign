@@ -22,15 +22,16 @@ export type Course = {
 	def: Tracks.TrackDef,
 	folder: Folder,
 	steps: { Step },
-	pads: { { first: number, wide: boolean } }, -- the step each boost pad starts on
+	mainSteps: number, -- the steps after these are shortcuts
+	forks: { { name: string, first: number, last: number } },
+	pads: { { first: number, wide: boolean, width: number } }, -- the step each boost pad starts on
 	start: CFrame,
 	finish: CFrame,
 }
 
-local HALF = 28 -- half the road's width
 local TOP = 1.5 -- the driving surface, above a piece's centre
 local RAIL_TOP = 5.6
-local SKIN_WIDTH = 59 -- runs on under the rails
+local SKIN_OVER = 3 -- how much wider than the road its skin is: it runs on under the rails
 local RAIL_PIECE = 3 -- steps to one stripe of a rail, where it runs straight
 local MAX_PIECE = 20 -- steps one long part may cover
 local CHUNK = 40 -- steps of road whose decoration clients show and hide together
@@ -94,6 +95,14 @@ function RoadArt.dress(course: Course)
 		local up = (steps[a].mid.UpVector + steps[b].mid.UpVector).Unit
 		pen:bar(name, startOf(a, x, y), endOf(b, x, y), width, height, up, look, 0.1)
 	end
+	-- the same along an edge of the road, `out` studs past it, whatever its width does
+	local function edge(name: string, a: number, b: number, side: number, out: number, y: number, width: number, height: number, look: Paint)
+		local up = (steps[a].mid.UpVector + steps[b].mid.UpVector).Unit
+		local before, after = steps[a - 1], steps[b + 1]
+		local h0 = before and joined(a - 1) and (before.half + steps[a].half) / 2 or steps[a].half
+		local h1 = after and joined(b) and (after.half + steps[b].half) / 2 or steps[b].half
+		pen:bar(name, startOf(a, side * (h0 + out), y), endOf(b, side * (h1 + out), y), width, height, up, look, 0.1)
+	end
 
 	-- the last step one part starting at step `first` can cover, and how far it strays
 	local function reachFrom(first: number, most: number, surface: boolean): (number, number)
@@ -101,10 +110,13 @@ function RoadArt.dress(course: Course)
 		local last, strayed, long = first, 0, a.length
 		while joined(last) and last - first + 1 < MAX_PIECE do
 			local b = steps[last + 1]
-			if a.kind ~= b.kind or a.kerb ~= b.kerb or a.crest ~= b.crest or (surface and (a.yaw ~= 0 or b.yaw ~= 0)) then
+			if a.half ~= b.half or a.open[1] ~= b.open[1] or a.open[2] ~= b.open[2] then
 				break
 			end
-			local turned = math.abs(b.yaw) * (last + 1 - first) + math.abs(b.pitch - a.pitch)
+			if a.kind ~= b.kind or a.kerb ~= b.kerb or a.crest ~= b.crest or (surface and (a.yaw ~= 0 or b.yaw ~= 0 or a.roll ~= b.roll)) then
+				break
+			end
+			local turned = math.abs(b.yaw) * (last + 1 - first) + math.abs(b.pitch - a.pitch) + math.abs(b.roll - a.roll) * 6
 			local bow = math.rad(turned) * (long + b.length) / 8
 			if bow > most then
 				break
@@ -140,7 +152,9 @@ function RoadArt.dress(course: Course)
 	while i <= #steps do
 		local step = steps[i]
 		local last, strayed = i, 0
-		if step.kind == "loop" then
+		if step.curl > 0 then
+			skin[i] = step.mid -- a pipe's own pieces are what you see
+		elseif step.kind == "loop" then
 			-- inside a loop every piece tips towards you, so its ends are always buried
 			skin[i] = step.mid
 			if not theme.ice then
@@ -162,7 +176,7 @@ function RoadArt.dress(course: Course)
 			drawAt(i)
 			local tile = pen:block(
 				"RoadSkin",
-				Vector3.new(SKIN_WIDTH, 3, (to - from).Magnitude),
+				Vector3.new(step.half * 2 + SKIN_OVER, 3, (to - from).Magnitude),
 				CFrame.lookAt((from + to) / 2, to, up) * CFrame.new(0, -TOP, 0),
 				look
 			)
@@ -192,8 +206,10 @@ function RoadArt.dress(course: Course)
 		painted = if loop then (i // RAIL_PIECE) % 2 == 0 else not painted
 		drawAt(i)
 		local look = { color = painted and theme.railColor or (loop and Kit.BRASS.color or style.rail.color), material = loop and M.Metal or style.rail.material }
-		for _, side in { -1, 1 } do
-			strip("RailFace", i, last, side * (HALF + 0.85), RAIL_TOP / 2, 1.7, RAIL_TOP + 0.4, look)
+		for n, side in { -1, 1 } do
+			if not steps[i].open[n] then
+				edge("RailFace", i, last, side, 0.85, RAIL_TOP / 2, 1.7, RAIL_TOP + 0.4, look)
+			end
 		end
 		for k = i, last do
 			for _, rail in steps[k].rails do
@@ -225,21 +241,24 @@ function RoadArt.dress(course: Course)
 		drawAt(i)
 		if a.kind == "loop" then
 			-- a big loop's pieces don't quite meet: iron behind them, so no sky shows through
-			strip("LoopBack", i, last, 0, -TOP - 1, HALF * 2, 1, { color = Kit.shade(theme.roadColor, 0.72), material = M.SmoothPlastic })
+			strip("LoopBack", i, last, 0, -TOP - 1, a.half * 2, 1, { color = Kit.shade(theme.roadColor, 0.72), material = M.SmoothPlastic })
 		end
-		for _, side in { -1, 1 } do
+		for n, side in { -1, 1 } do
+			if a.open[n] then
+				continue
+			end
 			if a.kind == "loop" then
 				-- the wheel's rim, and lamps running round it
-				strip("LoopRim", i, last, side * (HALF + 1.6), -2.4, 2, 5.4, kerbStripe and Kit.BRASS or style.frame)
+				edge("LoopRim", i, last, side, 1.6, -2.4, 2, 5.4, kerbStripe and Kit.BRASS or style.frame)
 				if kerbStripe == (side == 1) then
-					pen:ball("LoopLamp", 1.6, steps[(i + last) // 2].mid * CFrame.new(side * (HALF + 0.75), RAIL_TOP + 0.6, 0), style.glow)
+					pen:ball("LoopLamp", 1.6, steps[(i + last) // 2].mid * CFrame.new(side * (a.half + 0.75), RAIL_TOP + 0.6, 0), style.glow)
 				end
 			else
-				strip("RailCap", i, last, side * (HALF + 0.75), RAIL_TOP + 0.25, 3, 0.9, style.cap)
+				edge("RailCap", i, last, side, 0.75, RAIL_TOP + 0.25, 3, 0.9, style.cap)
 				if a.kerb then
-					strip("Curb", i, last, side * (HALF - 1.5), TOP + 0.15, 3, 1.2, { color = kerbStripe and style.kerb or style.kerb2, material = M.Concrete })
+					edge("Curb", i, last, side, -1.5, TOP + 0.15, 3, 1.2, { color = kerbStripe and style.kerb or style.kerb2, material = M.Concrete })
 				else
-					strip("EdgeLine", i, last, side * (HALF - 1.6), TOP - 0.2, 1, 0.8, style.edge)
+					edge("EdgeLine", i, last, side, -1.6, TOP - 0.2, 1, 0.8, style.edge)
 				end
 			end
 		end
@@ -250,7 +269,10 @@ function RoadArt.dress(course: Course)
 	-- ============ per step: posts, centre marks, signs, flags ============
 	local turnSteps, flagSide = 0, 1
 	local function signBoard(n: number, side: number, way: string, chevrons: number)
-		local at = steps[n].mid * CFrame.new(side * (HALF + 3.3), 0, 0)
+		if steps[n].open[side == 1 and 2 or 1] then
+			return
+		end
+		local at = steps[n].mid * CFrame.new(side * (steps[n].half + 3.3), 0, 0)
 		pen:block("SignPost", Vector3.new(1.1, 16, 1.1), at * CFrame.new(0, 5.5, 0), style.frame)
 		local face = at * CFrame.new(side * 2.6, 10.6, 0) * CFrame.Angles(0, math.rad(side * -8), 0)
 		Kit.chevrons(pen:block("TurnSign", Vector3.new(11.5, 6.4, 0.6), face, style.board), chevrons, way, style.ink)
@@ -259,6 +281,20 @@ function RoadArt.dress(course: Course)
 	for n, step in steps do
 		drawAt(n)
 		pause()
+		if step.curl > 0 then
+			-- bands of light round the pipe, and arrows along its floor
+			if n % 9 == 0 then
+				local k, count = step.curl, 12
+				for r = 1, count do
+					local a = (r - 0.5 - count / 2) * step.arc * 2 / count * k
+					local at = step.mid * CFrame.new(math.sin(a) / k, TOP + (1 - math.cos(a)) / k, 0) * CFrame.Angles(0, 0, a)
+					local wide = math.tan(step.arc / count * k) * 2 / k + 0.2
+					pen:block("PipeBand", Vector3.new(wide, 0.5, 1.2), at, neon(n % 18 == 0 and BOOST or style.glow))
+					pen:block("PipeRib", Vector3.new(wide + 2, 2.4, 3), at * CFrame.new(0, -4, 0), style.frame)
+				end
+			end
+			continue
+		end
 		if step.kind == "loop" then
 			-- a run of arrows up the middle and a painted line down each side
 			if n % 4 == 0 then
@@ -276,8 +312,11 @@ function RoadArt.dress(course: Course)
 		end
 
 		if n % POST_EVERY == 0 then
-			for _, side in { -1, 1 } do
-				local at = step.mid * CFrame.new(side * (HALF + 2.3), 0, 0)
+			for k, side in { -1, 1 } do
+				if step.open[k] then
+					continue
+				end
+				local at = step.mid * CFrame.new(side * (step.half + 2.3), 0, 0)
 				pen:block("RailPost", Vector3.new(1.5, 8.4, 1.5), at * CFrame.new(0, 2.8, 0), style.post)
 				if style.lamps and (n // POST_EVERY % 2 == 0) == (side == 1) then
 					pen:ball("RailLamp", 1.8, at * CFrame.new(0, 7.8, 0), style.glow)
@@ -311,10 +350,10 @@ function RoadArt.dress(course: Course)
 			end
 		end
 
-		if n % FLAG_EVERY == 0 and not step.spiral and step.kind == "road" then
+		if n % FLAG_EVERY == 0 and not step.spiral and step.kind == "road" and math.abs(step.roll) < 25 and not (step.open[1] or step.open[2]) then
 			flagSide = -flagSide
 			local _, heading, _ = step.mid:ToOrientation()
-			local base = CFrame.new((step.mid * CFrame.new(flagSide * (HALF + 4), 0, 0)).Position) * CFrame.fromOrientation(0, heading, 0)
+			local base = CFrame.new((step.mid * CFrame.new(flagSide * (step.half + 4), 0, 0)).Position) * CFrame.fromOrientation(0, heading, 0)
 			pen:block("FlagPole", Vector3.new(0.8, 27, 0.8), base * CFrame.new(0, 11.5, 0), style.frame)
 			-- streams back up the course
 			pen:pennant("Flag", 10, 5, base * CFrame.new(0, 21.5, 0.4) * CFrame.Angles(0, math.pi, 0), style.flags[(n // FLAG_EVERY) % #style.flags + 1])
@@ -326,9 +365,9 @@ function RoadArt.dress(course: Course)
 	-- a road that changes slope beneath it.
 	for _, pad in course.pads do
 		drawAt(pad.first)
-		local width = HALF * 2 * (pad.wide and 0.9 or 0.6)
+		local width = pad.width * (pad.wide and 0.98 or 1)
 		local last = math.min(pad.first + PAD_STEPS - 1, #steps)
-		local spread = pad.wide and 12 or 8 -- narrow enough to read as arrows from a low camera
+		local spread = math.min(pad.wide and 12 or 8, width / 2 - 2) -- narrow enough to read as arrows from a low camera
 		for n = pad.first, last do
 			local long = steps[n].length
 			pen:block("PadPlate", Vector3.new(width, 0.4, long + 0.1), surface(n, 0, -0.02, 0), { color = Kit.INK.color, material = M.DiamondPlate })
@@ -347,6 +386,29 @@ function RoadArt.dress(course: Course)
 		pen:block("PadFrame", Vector3.new(width + 1, 0.8, 1), surface(last, 0, 0.1, -steps[last].length / 2), Kit.BRASS)
 	end
 
+	-- ============ shortcuts: a lit frame over the way in, and a post between the two ways ============
+	for _, fork in course.forks do
+		local first: number? = nil
+		for n = fork.first, fork.last do
+			if not steps[n].open[1] and not steps[n].open[2] then
+				first = n
+				break
+			end
+		end
+		if first then
+			drawAt(first)
+			local step = steps[first]
+			local at = CFrame.lookAlong(step.mid.Position, step.mid.LookVector * Vector3.new(1, 0, 1))
+			for _, side in { -1, 1 } do
+				pen:block("ForkPost", Vector3.new(2.4, 24, 2.4), at * CFrame.new(side * (step.half + 3), 10, 0), style.frame)
+				pen:block("ForkGlow", Vector3.new(0.7, 17, 0.7), at * CFrame.new(side * (step.half + 1.6), 11, 1), neon(BOOST))
+			end
+			local board = pen:block("ForkBoard", Vector3.new(step.half * 2 + 9, 6.5, 1.4), at * CFrame.new(0, 24, 0), style.board)
+			Kit.chevrons(board, 5, "up", BOOST)
+			pen:block("ForkGlow", Vector3.new(step.half * 2 + 4, 0.7, 0.7), at * CFrame.new(0, 20, 1), neon(BOOST))
+		end
+	end
+
 	-- ============ ramps: striped lip and landing, boards at the foot ============
 	for n, step in steps do
 		local lip = step.kind == "ramp" and not joined(n)
@@ -356,15 +418,37 @@ function RoadArt.dress(course: Course)
 			drawAt(n)
 			local z = lip and -step.length / 2 - 1 or step.length / 2 + 0.6
 			local at = step.mid * CFrame.new(0, 0.1, z)
-			pen:block("Lip", Vector3.new(SKIN_WIDTH, 3.4, 2.6), at, { color = Kit.CREAM, material = M.SmoothPlastic })
+			local across = step.half * 2 + SKIN_OVER
+			pen:block("Lip", Vector3.new(across, 3.4, 2.6), at, { color = Kit.CREAM, material = M.SmoothPlastic })
 			for k = -1, 1 do
-				pen:block("Lip", Vector3.new(SKIN_WIDTH / 7, 3.5, 2.8), at * CFrame.new(k * SKIN_WIDTH * 2 / 7, 0, 0), { color = theme.railColor, material = M.SmoothPlastic })
+				pen:block("Lip", Vector3.new(across / 7, 3.5, 2.8), at * CFrame.new(k * across * 2 / 7, 0, 0), { color = theme.railColor, material = M.SmoothPlastic })
 			end
 		end
 		if step.kind == "ramp" and (n == 1 or steps[n - 1].kind ~= "ramp") then
 			drawAt(n)
 			signBoard(n, -1, "up", 2)
 			signBoard(n, 1, "up", 2)
+		end
+	end
+
+	-- ============ cannons: a barrel round the ramp ============
+	for n, step in steps do
+		if step.cannon then
+			drawAt(n)
+			for back = 0, 5 do
+				local ring = steps[math.max(n - back, 1)].mid * CFrame.new(0, 12, 0)
+				local r = back == 0 and 37 or 35
+				for k = 0, 15 do
+					local a = math.rad(k * 22.5)
+					local deep = steps[math.max(n - back, 1)].length + 0.4
+					if math.sin(a) > -0.75 then -- open underneath, where the road is
+						pen:block("CannonBarrel", Vector3.new(r * 0.41, back == 0 and 5 or 3, deep), ring * CFrame.Angles(0, 0, a) * CFrame.new(r, 0, 0) * CFrame.Angles(0, 0, math.rad(90)), back == 0 and Kit.BRASS or (back % 2 == 0 and style.frame or { color = Kit.shade(style.frame.color, 0.75), material = M.Metal }))
+					end
+					if back == 0 and k % 2 == 0 then
+						pen:ball("CannonLamp", 2.6, ring * CFrame.Angles(0, 0, a) * CFrame.new(r - 2, 0, -deep / 2 - 0.6), BOOST)
+					end
+				end
+			end
 		end
 	end
 
@@ -384,14 +468,14 @@ function RoadArt.dress(course: Course)
 	end
 
 	local total = 0
-	for _, step in steps do
-		total += step.length
+	for n = 1, course.mainSteps do
+		total += steps[n].length
 	end
 	-- rigs fly after ramps and crests, and need a clear view of what's coming at speed
 	local function clearRoad(n: number, ahead: number): boolean
 		for k = math.max(1, n - 4), n + ahead do
 			local s = steps[k]
-			if not s or s.kind ~= "road" or s.spiral or s.crest or not joined(k) then
+			if not s or s.kind ~= "road" or s.spiral or s.crest or not joined(k) or s.half ~= 28 or math.abs(s.roll) > 16 or s.open[1] or s.open[2] then
 				return false
 			end
 		end
@@ -409,7 +493,7 @@ function RoadArt.dress(course: Course)
 			sinceAir = 0
 		end
 		local due = along - lastArch
-		if due > ARCH_GAP and sinceAir > 260 and total - along > 220 and (step.yaw == 0 or due > ARCH_LATEST) and clearRoad(n, 10) then
+		if n <= course.mainSteps and due > ARCH_GAP and sinceAir > 260 and total - along > 220 and (step.yaw == 0 or due > ARCH_LATEST) and clearRoad(n, 10) then
 			lastArch = along
 			arches += 1
 			local ribs = arches % 3 == 2 and clearRoad(n + 16, 8)
@@ -429,7 +513,7 @@ function RoadArt.dress(course: Course)
 			end
 		end
 
-		if n % PIER_EVERY == 0 and not step.spiral and step.kind ~= "loop" then
+		if n % PIER_EVERY == 0 and not step.spiral and step.kind ~= "loop" and math.abs(step.roll) < 20 then
 			local top = (step.mid * CFrame.new(0, -TOP - 0.1, 0)).Position
 			if not crowded(n, top, 58, Gates.PIER_LENGTH + 10, 0, false) then
 				local _, heading, _ = step.mid:ToOrientation()
@@ -444,7 +528,7 @@ function RoadArt.dress(course: Course)
 			local here, there = step.mid.UpVector.Y, nextStep.mid.UpVector.Y
 			local side = here > 0 and there <= 0 and -1 or (here <= 0 and there > 0 and 1 or 0)
 			if side ~= 0 then
-				local top = (step.mid * CFrame.new(side * (HALF + 10), 0, 0)).Position
+				local top = (step.mid * CFrame.new(side * (step.half + 10), 0, 0)).Position
 				if not crowded(n, top, 36, 400, 0, true) then
 					local right = step.mid.RightVector
 					Gates.buttress(pen, style, CFrame.lookAt(top, top + Vector3.yAxis:Cross(right)))

@@ -6,7 +6,7 @@ local SplineUtil = {}
 SplineUtil.__index = SplineUtil
 
 export type Spline = typeof(setmetatable(
-	{} :: { samples: { Vector3 }, cumDist: { number }, total: number, perSeg: number, ups: { Vector3 }? },
+	{} :: { samples: { Vector3 }, cumDist: { number }, total: number, perSeg: number, ups: { Vector3 }?, halves: { number }?, curls: { number }? },
 	SplineUtil
 ))
 
@@ -17,7 +17,7 @@ local function catmullRom(p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3, t:
 		* ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3)
 end
 
-function SplineUtil.new(points: { Vector3 }, samplesPerSegment: number?, ups: { Vector3 }?): Spline
+function SplineUtil.new(points: { Vector3 }, samplesPerSegment: number?, ups: { Vector3 }?, halves: { number }?, curls: { number }?): Spline
 	assert(#points >= 2, "spline needs at least 2 points")
 	local perSeg = samplesPerSegment or 8
 	local samples: { Vector3 } = {}
@@ -41,7 +41,7 @@ function SplineUtil.new(points: { Vector3 }, samplesPerSegment: number?, ups: { 
 		end
 	end
 
-	return setmetatable({ samples = samples, cumDist = cumDist, total = total, perSeg = perSeg, ups = ups }, SplineUtil)
+	return setmetatable({ samples = samples, cumDist = cumDist, total = total, perSeg = perSeg, ups = ups, halves = halves, curls = curls }, SplineUtil)
 end
 
 -- index of the last sample at or before distance d (binary search)
@@ -79,6 +79,25 @@ function SplineUtil.UpAt(self: Spline, d: number): Vector3
 	local i = math.clamp(math.floor(t) + 1, 1, #ups)
 	local up = ups[i]:Lerp(ups[math.min(i + 1, #ups)], t % 1)
 	return up.Magnitude > 0.05 and up.Unit or ups[i]
+end
+
+local function between(self: Spline, list: { number }?, d: number, other: number): number
+	if not list then
+		return other
+	end
+	local t = (indexAt(self, math.clamp(d, 0, self.total)) - 1) / self.perSeg
+	local i = math.clamp(math.floor(t) + 1, 1, #list)
+	return list[i] + (list[math.min(i + 1, #list)] - list[i]) * (t % 1)
+end
+
+-- half the road's width there, measured along its surface
+function SplineUtil.HalfAt(self: Spline, d: number): number
+	return between(self, self.halves, d, 28)
+end
+
+-- how much the road curls up at its sides there: 1 / radius, 0 where it is flat
+function SplineUtil.CurlAt(self: Spline, d: number): number
+	return between(self, self.curls, d, 0)
 end
 
 function SplineUtil.TangentAt(self: Spline, d: number): Vector3

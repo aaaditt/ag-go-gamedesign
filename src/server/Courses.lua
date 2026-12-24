@@ -19,7 +19,7 @@ local LodChunks = require(script.Parent:WaitForChild("LodChunks"))
 local SPACING = 6500
 local UNLOAD_AFTER = 60
 
-type Loaded = { track: Instance, line: SplineUtil.Spline?, nodes: { CFrame }, nodeDists: { number }, lastUsed: number }
+type Loaded = { track: Instance, line: SplineUtil.Spline?, nodes: { CFrame }, alts: { [number]: Vector3 }, nodeDists: { number }, lastUsed: number }
 
 local Courses = {}
 
@@ -65,7 +65,7 @@ local function nodesOf(track: Instance): { CFrame }
 	local anchor = respawn and respawn:FindFirstChild("NodeAnchor")
 	local marks: { Attachment } = {}
 	for _, a in anchor and anchor:GetChildren() or {} do
-		if a:IsA("Attachment") then
+		if a:IsA("Attachment") and a.Name:sub(1, 4) == "Node" then
 			table.insert(marks, a)
 		end
 	end
@@ -75,6 +75,20 @@ local function nodesOf(track: Instance): { CFrame }
 	local out = {}
 	for i, a in marks do
 		out[i] = a.WorldCFrame
+	end
+	return out
+end
+
+-- the same checkpoints for somebody on a shortcut, by their number
+local function altsOf(track: Instance): { [number]: Vector3 }
+	local respawn = track:FindFirstChild("RespawnNodes")
+	local anchor = respawn and respawn:FindFirstChild("NodeAnchor")
+	local out: { [number]: Vector3 } = {}
+	for _, a in anchor and anchor:GetChildren() or {} do
+		local i = a.Name:match("^Alt(%d+)$")
+		if i and a:IsA("Attachment") then
+			out[tonumber(i) :: number] = a.WorldPosition
+		end
 	end
 	return out
 end
@@ -101,7 +115,7 @@ function Courses.ensure(id: string): Loaded
 		track.Name = id
 		track.Parent = folder
 		local line, nodes = RaceLine.fromTrack(track), nodesOf(track)
-		entry = { track = track, line = line, nodes = nodes, nodeDists = distsOf(nodes, line), lastUsed = 0 }
+		entry = { track = track, line = line, nodes = nodes, alts = altsOf(track), nodeDists = distsOf(nodes, line), lastUsed = 0 }
 		loaded[id] = entry
 		SceneryGen.Build(def, track) -- terrain and props around it (async)
 	end

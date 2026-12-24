@@ -22,5 +22,6 @@ return {
 	boostStage = 0, -- the skid stage that paid for it; 0 = a pad or a gadget
 	scraping = false,
 	railSide = 0, -- which side the rail is on: 1 right, -1 left
+	onFork = false, -- on a shortcut
 	wrongWay = false,
 }

@@ -63,6 +63,10 @@ local raceOver = false -- crossed the line: roll to a stop
 -- where the road goes, to notice walls and wrong turns
 local road: SplineUtil.Spline? = nil
 local roadHint = 1
+local forks: { RaceLine.Fork } = {} -- the shortcuts on it
+local guide = Vector3.zero -- studs/s that a closing pipe pushes the rig back to the floor with
+local cannon: BasePart? = nil -- the ramp we are on, if it fires us
+local flyingUntil = 0 -- fired from a cannon: nobody steers until then
 local lastPos: Vector3? = nil
 local covered = 0 -- studs per second really travelled, smoothed
 local blockedFor, wrongWayFor = 0, 0
@@ -198,6 +202,7 @@ local function faceNode(idx: number)
 	surfFwd = flat.Unit
 	velDir = surfFwd
 	airVy = 0
+	flyingUntil, cannon, guide = 0, nil, Vector3.zero
 	lastOnKicker = false
 	prevGrounded = false
 	boostTimer, boostCap, regain = 0, 0, 0
@@ -290,7 +295,7 @@ Bus.on("adminSkip", function(count: number)
 	end
 	local total = 0
 	for _, node in anchor:GetChildren() do
-		if node:IsA("Attachment") then
+		if node:IsA("Attachment") and node.Name:sub(1, 4) == "Node" then
 			total += 1
 		end
 	end
@@ -410,6 +415,7 @@ local function doLaunch()
 		aligner.MaxTorque = math.huge
 	end
 	road, roadHint = RaceLine.fromTrack(Course.of(player)), 1
+	forks = RaceLine.forksOf(Course.of(player), road)
 	lastPos, covered, blockedFor, wrongWayFor = nil, speed, 0, 0
 	launchedAt = os.clock()
 	Bus.fire("launch")
@@ -553,6 +559,7 @@ local function groundSample(): (boolean, number, Vector3, boolean, boolean, bool
 			end
 			if inst:GetAttribute("Kicker") then
 				onKicker = true
+				cannon = inst:GetAttribute("CannonFlat") and inst or nil
 			end
 			if track and inst:IsDescendantOf(track) then
 				onTrack = true
@@ -602,10 +609,11 @@ end
 -- `speed` is what we ask for; a wall can refuse. Compare it with the ground really
 -- covered: a blocked rig loses that speed and swings round to follow the road. One that
 -- points back up the hill is told so, and turned round if it keeps going.
-local RAIL_REACH = 24.5 -- studs from the centre line where the rig's side meets a rail
+local RAIL_REACH = 3.5 -- studs from a road's edge to the middle of a rig whose side meets the rail
 local function checkRoad(fwd: Vector3, normal: Vector3, dt: number): Vector3
 	local prevRail = railSide
 	railOut, railSide = nil, 0
+	guide = Vector3.zero
 	local l = road
 	if not (l and chassis) or raceOver then
 		State.wrongWay = false
@@ -626,19 +634,52 @@ local function checkRoad(fwd: Vector3, normal: Vector3, dt: number): Vector3
 
 	local d, h = l:NearestDist(pos, roadHint)
 	roadHint = h
-	local ahead = l:TangentAt(math.min(d, l.total - 5))
-	local right = ahead:Cross(l:UpAt(d))
-	if (pos - l:PosAt(d)).Magnitude > 60 then
+	local on, reach = l, l:HalfAt(d) - RAIL_REACH
+	-- beside a shortcut: whichever road we are further inside is the one we are on
+	local main = d
+	local fork = RaceLine.forkAt(forks, main) or RaceLine.forkAt(forks, main + 30) or RaceLine.forkAt(forks, main - 30)
+	State.onFork = false
+	if fork then
+		local fd = fork.line:NearestDist(pos)
+		if fd > 4 and fd < fork.line.total - 4 then
+			local f = RaceLine.frameAt(fork.line, fd):PointToObjectSpace(pos)
+			local m = RaceLine.frameAt(l, main):PointToObjectSpace(pos)
+			local within = fork.line:HalfAt(fd) - RAIL_REACH - math.abs(f.X) - math.max(math.abs(f.Y) - 8, 0)
+			if within > reach - math.abs(m.X) - math.max(math.abs(m.Y) - 8, 0) then
+				on, d, reach = fork.line, fd, fork.line:HalfAt(fd) - RAIL_REACH
+				State.onFork = true
+			end
+		end
+	end
+	local ahead = on:TangentAt(math.min(d, on.total - 5))
+	local curl = on:CurlAt(d)
+	if curl > 0 then
+		-- in a pipe: drive where you like, and as it opens out it brings you down again
+		local across, way = RaceLine.sideOf(RaceLine.frameAt(on, d), curl, pos)
+		if reach * curl < 2.9 and math.abs(across) > reach - 2 then
+			local out = across > 0 and way or -way
+			railOut, railSide = out, across > 0 and 1 or -1
+			guide = -out * math.min((math.abs(across) - reach + 2) * 7, 110)
+			fwd = turnToward(fwd, ahead, normal, math.rad(240) * dt)
+		end
+		blockedFor, covered = 0, speed
+		wrongWayFor = fwd:Dot(ahead) < -0.25 and wrongWayFor + dt or 0
+		State.wrongWay = wrongWayFor > 0.5
+		return wrongWayFor > 1.1 and turnToward(fwd, ahead, normal, math.rad(170) * dt) or fwd
+	end
+	local right = ahead:Cross(on:UpAt(d))
+	local centre = on:PosAt(d)
+	if (pos - centre).Magnitude > 60 then
 		State.wrongWay = false
 		return fwd -- somewhere the line can't speak for
 	end
 
 	-- Slide along a rail, never up it: once a corner is over the rail, the hover takes its
 	-- top for ground and lifts the rig right over the side.
-	local off = (pos - l:PosAt(d)):Dot(right)
+	local off = (pos - centre):Dot(right)
 	local outward = off > 0 and right or -right
 	-- the nearer the rail, the less the nose may point at it
-	local room = math.clamp((RAIL_REACH - 1 - math.abs(off)) / 9, 0, 1)
+	local room = math.clamp((reach - 1 - math.abs(off)) / 9, 0, 1)
 	local over = math.asin(math.clamp(fwd:Dot(outward), -1, 1)) - math.rad(3 + 72 * room)
 	if room < 1 and over > 0 then
 		fwd = turnToward(fwd, ahead, normal, math.min(over, math.rad(420) * dt))
@@ -656,7 +697,7 @@ local function checkRoad(fwd: Vector3, normal: Vector3, dt: number): Vector3
 		crash(speed - covered)
 		speed = math.max(covered, 16, speed - 120 * dt)
 		fwd = turnToward(fwd, ahead, normal, math.rad(200) * dt)
-	elseif math.abs(off) > RAIL_REACH - 1.5 and speed > 36 then
+	elseif math.abs(off) > reach - 1.5 and speed > 36 then
 		speed = math.max(36, speed - 26 * dt) -- scraping along a rail costs speed
 	end
 
@@ -714,7 +755,17 @@ RunService.Heartbeat:Connect(function(dt)
 	-- take-off (docs/15 P12): seed our own vertical velocity from the road we just
 	-- left. Leaving a jump ramp guarantees enough speed to clear its gap.
 	if prevGrounded and not grounded then
-		if lastOnKicker then
+		if lastOnKicker and cannon and not raceOver then
+			-- the numbers on the ramp end exactly on the far side
+			local look = cannon.CFrame.LookVector
+			heading = math.atan2(-look.X, -look.Z)
+			speed = cannon:GetAttribute("CannonFlat") :: number
+			airVy = cannon:GetAttribute("CannonUp") :: number
+			flyingUntil = os.clock() + (cannon:GetAttribute("CannonTime") :: number)
+			boostTimer, boostCap = 0, 0
+			Bus.fire("airborne")
+			Bus.fire("cannon")
+		elseif lastOnKicker then
 			speed = math.max(speed, Tuning.JumpLaunchSpeed)
 			airVy = surfFwd.Y * speed + Tuning.JumpLift
 			Bus.fire("airborne")
@@ -723,6 +774,7 @@ RunService.Heartbeat:Connect(function(dt)
 		end
 	end
 	if grounded then
+		flyingUntil = 0
 		lastOnKicker = onKicker
 		offTrackTime = sceneryOnly and offTrackTime + dt or 0
 	end
@@ -772,7 +824,7 @@ RunService.Heartbeat:Connect(function(dt)
 			steerRate *= Tuning.GlideAirSteerMult
 		end
 	end
-	if not grounded then
+	if not grounded and os.clock() > flyingUntil then
 		heading -= steerInput * steerRate * dt
 	end
 	local headingDir = Vector3.new(-math.sin(heading), 0, -math.cos(heading))
@@ -850,7 +902,10 @@ RunService.Heartbeat:Connect(function(dt)
 		-- shared by every rig would make speed parts pointless
 		local lo, hi = Tuning.SlopeRange[1], Tuning.SlopeRange[2]
 		local steep = math.clamp((-fwdOnSlope.Y - lo) / (hi - lo), 0, 1)
-		slopeLift += (Tuning.SlopeCeiling[1] + (Tuning.SlopeCeiling[2] - Tuning.SlopeCeiling[1]) * steep - slopeLift) * (1 - math.exp(-1.5 * dt))
+		-- straight down is another matter altogether
+		local falling = math.clamp((-fwdOnSlope.Y - 0.5) / 0.4, 0, 1)
+		local lift = Tuning.SlopeCeiling[1] + (Tuning.SlopeCeiling[2] - Tuning.SlopeCeiling[1]) * steep + Tuning.PlungeLift * falling
+		slopeLift += (lift - slopeLift) * (1 - math.exp(-(lift > slopeLift and falling > 0 and 5 or 1.2) * dt))
 		local downhillMax = ceiling() * slopeLift
 		local cap = math.max(boostTimer > 0 and boostCap or 0, downhillMax)
 		if speed > cap then -- a boost that has run out fades; nothing else gets past the cap
@@ -908,7 +963,7 @@ RunService.Heartbeat:Connect(function(dt)
 		if railOut then
 			shove -= railOut * math.max(shove:Dot(railOut), 0)
 		end
-		mover.VectorVelocity = velDir * speed + normal * hoverVel + shove
+		mover.VectorVelocity = velDir * speed + normal * hoverVel + shove + guide
 		shove *= math.exp(-Tuning.BumpFade * dt)
 
 		-- Lean and rock for show. Steering and hover read the road, not the body, so this
@@ -933,7 +988,7 @@ RunService.Heartbeat:Connect(function(dt)
 		if drifting then
 			releaseDrift() -- can't skid in the air; bank whatever you charged
 		end
-		local gliding = glideHeld
+		local gliding = glideHeld and os.clock() > flyingUntil
 		local flat = Vector3.new(headingDir.X, 0, headingDir.Z).Unit * speed
 		velDir = Vector3.new(headingDir.X, 0, headingDir.Z).Unit -- landings re-project from this
 		surfFwd = velDir
@@ -973,6 +1028,7 @@ RunService.Heartbeat:Connect(function(dt)
 	-- recovery (docs/15 P12): fell well below the last checkpoint, or stuck resting
 	-- on scenery (terrain/ocean) instead of the track. FallY stays as a backstop.
 	local fellBelowCheckpoint = not grounded
+		and os.clock() > flyingUntil + 0.6
 		and lastNodeY ~= nil
 		and chassis.Position.Y < (lastNodeY :: number) - Tuning.FallBelowNode
 	if chassis.Position.Y < Tuning.FallY or fellBelowCheckpoint or offTrackTime > Tuning.OffTrackRespawnTime then

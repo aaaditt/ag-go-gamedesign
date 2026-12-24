@@ -5,7 +5,7 @@
 
 local RaceLine = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("RaceLine"))
 
-local EDGE = 35 -- studs from the road's middle; things start 4 further out, past rails, signs and flags
+local EDGE = 35 -- studs from the middle of a road 56 wide; things start 4 further out, past rails, signs and flags
 local MIDDLE = 16 -- a thing's middle, measured outwards from EDGE
 -- marks on the driving line are about 17 studs apart
 local ENDS_CLEAR = 8 -- marks kept free at the start and the finish
@@ -39,9 +39,18 @@ function SceneryTrackside.spots(track: Instance, rng: Random): { CFrame }
 	table.sort(named, function(a, b)
 		return a.Name < b.Name
 	end)
-	local marks: { CFrame } = {}
+	local marks: { CFrame }, wider: { number } = {}, {}
 	for i, a in named do
 		marks[i] = a.WorldCFrame * CFrame.new(0, -RaceLine.HEIGHT, 0)
+		wider[i] = math.max(((a:GetAttribute("Half") :: number?) or RaceLine.HALF) - RaceLine.HALF, 0)
+	end
+	-- shortcuts, the same way: nothing may stand on those
+	local sideRoads: { Vector3 } = {}
+	local forks = track:FindFirstChild("Forks")
+	for _, a in forks and forks:GetDescendants() or {} do
+		if a:IsA("Attachment") then
+			table.insert(sideRoads, a.WorldPosition)
+		end
 	end
 	local gaps: { Vector3 } = {}
 	for _, child in track:GetChildren() do
@@ -78,6 +87,11 @@ function SceneryTrackside.spots(track: Instance, rng: Random): { CFrame }
 				end
 			end
 		end
+		for _, at in sideRoads do
+			if flat(at, middle) < OWN_CLEAR and math.abs(at.Y - middle.Y) < BELOW then
+				return false
+			end
+		end
 		for _, other in middles do
 			if flat(other, middle) < APART and math.abs(other.Y - middle.Y) < BELOW then
 				return false
@@ -99,7 +113,7 @@ function SceneryTrackside.spots(track: Instance, rng: Random): { CFrame }
 			local forward = (mark.LookVector * Vector3.new(1, 0, 1)).Unit
 			for _ = 1, 2 do
 				-- facing back up the road on the left turns +X away from the road there too
-				local at = CFrame.lookAlong(mark.Position, forward * side) * CFrame.new(EDGE, 0, 0)
+				local at = CFrame.lookAlong(mark.Position, forward * side) * CFrame.new(EDGE + wider[i], 0, 0)
 				local middle = (at * CFrame.new(MIDDLE, 0, 0)).Position
 				side = -side
 				if free(i, middle) then

@@ -663,7 +663,7 @@ local function starsFor(def, success: boolean, t: number, place: number?, cogs: 
 end
 
 local function hasLoop(trackId: string): boolean
-	for _, s in Tracks.byId[trackId].segments do
+	for _, s in Tracks.byId[trackId].route.segments do
 		if s.loop then
 			return true
 		end
