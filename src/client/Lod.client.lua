@@ -112,11 +112,25 @@ local function forget(inst: Instance)
 	for _, link in root.links do
 		link:Disconnect()
 	end
+	local held: { Instance } = {}
 	for _, item in root.items do
 		if item.folder and not item.shown then
-			item.folder:Destroy()
+			table.insert(held, item.folder)
 		end
 	end
+	task.spawn(function() -- thousands of parts between them: a few at a time, or the game stalls
+		local gone = 0
+		for _, folder in held do
+			for _, piece in folder:GetChildren() do
+				piece:Destroy()
+				gone += 1
+				if gone % 40 == 0 then
+					task.wait()
+				end
+			end
+			folder:Destroy()
+		end
+	end)
 end
 
 local function addRoot(inst: Instance)

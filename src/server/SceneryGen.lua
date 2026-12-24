@@ -459,7 +459,13 @@ function SceneryGen.Remove(id: string)
 	task.spawn(function()
 		local terrain = workspace.Terrain
 		if scenery.lake then
-			terrain:FillBlock(scenery.lake.cf, scenery.lake.size + Vector3.one * 16, Enum.Material.Air)
+			local size = scenery.lake.size + Vector3.one * 16
+			local strips = math.max(math.ceil(size.X / 160), 1) -- in one go it stalls everybody's game
+			for i = 1, strips do
+				local x = size.X * ((i - 0.5) / strips - 0.5)
+				terrain:FillBlock(scenery.lake.cf * CFrame.new(x, 0, 0), Vector3.new(size.X / strips + 8, size.Y, size.Z), Enum.Material.Air)
+				task.wait()
+			end
 		end
 		for i, fill in scenery.fills do
 			terrain:FillBall(fill.at, fill.radius + 8, Enum.Material.Air)

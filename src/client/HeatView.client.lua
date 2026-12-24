@@ -714,6 +714,7 @@ end
 
 -- ============ near and far ============
 local FULL_IN, FULL_OUT = 110, 160 -- the detailed rig comes in at one and goes at the other
+local FULL_MOST = 4 -- and only for the nearest few: each is a hundred parts to move
 local builtAt = 0
 local function swapBody(bot: Rival, body: Model)
 	if body == bot.shownBody then
@@ -729,7 +730,13 @@ end
 local function lookAfter(bot: Rival, now: number)
 	local away = bot.away
 	local detailed = bot.shownBody ~= bot.light
-	if fancy and away < (detailed and FULL_OUT or FULL_IN) then
+	local nearer = 0
+	for _, other in bots do
+		if other.away < away - (detailed and 12 or 0) then -- whoever has it keeps it in a close pack
+			nearer += 1
+		end
+	end
+	if fancy and nearer < FULL_MOST and away < (detailed and FULL_OUT or FULL_IN) then
 		-- one new rig at a time: each is a hundred parts
 		if not bot.full and now - builtAt > 0.3 then
 			builtAt = now
