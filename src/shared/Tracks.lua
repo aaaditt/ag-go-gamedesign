@@ -114,7 +114,7 @@ local VALE: Theme = {
 	},
 }
 local KILN: Theme = {
-	roadColor = Color3.fromRGB(176, 104, 78),
+	roadColor = Color3.fromRGB(210, 146, 112),
 	roadMaterial = Enum.Material.Brick,
 	railColor = Color3.fromRGB(52, 62, 92),
 	padColor = Color3.fromRGB(240, 196, 120),
@@ -189,7 +189,7 @@ local LANTERN: Theme = {
 	},
 }
 local REEF: Theme = {
-	roadColor = Color3.fromRGB(114, 102, 152),
+	roadColor = Color3.fromRGB(156, 146, 196),
 	roadMaterial = Enum.Material.Slate,
 	railColor = Color3.fromRGB(236, 118, 158),
 	padColor = Color3.fromRGB(120, 240, 214),

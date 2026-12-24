@@ -1,5 +1,5 @@
 --!strict
--- What to aim for next: the cheapest part you don't own yet, and the next event.
+-- What to aim for next: a part to buy, and the next event.
 
 local Challenges = require(script.Parent:WaitForChild("Challenges"))
 local KartParts = require(script.Parent:WaitForChild("KartParts"))
@@ -8,18 +8,31 @@ local K = require(script.Parent:WaitForChild("UIKit"))
 
 local Goals = {}
 
+-- the best part you can pay for right now, or else the nearest one you can't
 function Goals.nextPart(player: Player): any
 	local owned = K.json(player:GetAttribute("OwnedJson"))
+	local coins = (player:GetAttribute("Coins") :: number?) or 0
 	local best = nil
 	for _, slot in KartParts.SLOTS do
 		for _, part in KartParts.bySlot[slot] do
-			if not owned[part.id] and (not best or part.cost < best.cost) then
+			if owned[part.id] then
+				continue
+			end
+			local can, had = part.cost <= coins, best ~= nil and best.cost <= coins
+			if not best or (can and (not had or part.cost > best.cost)) or (not can and not had and part.cost < best.cost) then
 				best = part
 			end
 		end
 	end
 	return best
 end
+
+-- The order NEXT walks a world in: { course, event }. Never the same hill twice running, and
+-- never two events without rivals before the first few races.
+local PLAYLIST = {
+	{ 1, 1 }, { 2, 1 }, { 1, 5 }, { 2, 2 }, { 3, 1 }, { 1, 3 }, { 2, 5 }, { 3, 4 }, { 1, 6 },
+	{ 3, 5 }, { 2, 6 }, { 1, 2 }, { 3, 2 }, { 2, 3 }, { 3, 6 }, { 1, 4 }, { 2, 4 }, { 3, 3 },
+}
 
 -- the first event after `id` that this player may enter and hasn't got three stars in
 function Goals.nextEvent(player: Player, id: string): Challenges.ChallengeDef?
@@ -28,12 +41,17 @@ function Goals.nextEvent(player: Player, id: string): Challenges.ChallengeDef?
 	local total = (player:GetAttribute("TotalStars") :: number?) or 0
 	local stars = K.json(player:GetAttribute("StarsJson"))
 	local list, from = {}, 0
-	for _, t in Tracks.list do
-		if all or Tracks.worldUnlocked(t.world, total) then
-			for _, def in Challenges.ladderFor(t.id) do
-				table.insert(list, def)
-				if def.id == id then
-					from = #list
+	for w in Tracks.WORLDS do
+		if all or Tracks.worldUnlocked(w, total) then
+			for _, stop in PLAYLIST do
+				for _, t in Tracks.list do
+					if t.world == w and t.order == stop[1] then
+						local def = Challenges.ladderFor(t.id)[stop[2]]
+						table.insert(list, def)
+						if def.id == id then
+							from = #list
+						end
+					end
 				end
 			end
 		end

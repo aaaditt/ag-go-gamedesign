@@ -558,6 +558,7 @@ mineDoes("skidBoost", -3.5, 0.6, 0.2)
 mineDoes("powerBoost", -4, 0.7, 0.3)
 mineDoes("overtook", 2.5, 0, 0, "note")
 mineDoes("gatePassed", 1.5, 0, 0)
+mineDoes("skidStart", 3.5, 0, 0.15) -- a hop into the skid
 Bus.on("landed", function(impact: number)
 	if own then
 		kick(own, -math.clamp(impact * 0.05, 1, 4), 0, math.clamp(impact / 90, 0.2, 0.8))

@@ -331,3 +331,14 @@ centre-line dashes, or reduce `BOT_COUNT`.
   a friend is here, one-press racing. The yard moved: it stood under the first course's lake.
   Phones: the event list hid the STEAM button, so nobody on a phone could start a race; the
   start line now has one button in the middle, and the speedometer is clear of the controls.
+- 2026-12-24: **P23: the premium pass.** Characters with faces and moods, crowds that cheer, a
+  podium with the player on it, title and shutters, one message at a time, ranks, medals, a
+  course of the week, ghosts, group-race voting and rematches, richer scenery with distance
+  detail. Same two reviews again: critic 3/5 (was 2), first-time player 4/5 (was 3). Acted on:
+  boosts fade instead of stopping dead, speed comes back after a stall, skids swing the body,
+  gold times measured per course, no attacks before 3 stars, a boost gadget dodges an attack,
+  rivals yelp, the podium is shown before the results card, NEXT changes hill every time, the
+  event list on phones shows one readable event, holding the touch recover button no longer
+  restarts. A bug hunt found seven more, fixed: race mode sticking after a reset in a group
+  race, personal bests lost when one save fails, empty leaderboards, the countdown running on
+  after LEAVE, places matched by name, a crowd leak, a voter told "start" who wasn't racing.

@@ -202,7 +202,20 @@ local function takeBolt(color: Color3): Bolt
 	end
 	return b :: Bolt
 end
+local LENS = 12 -- studs in front of the camera: any closer and a thin bolt fills the screen
 local function putBolt(b: Bolt, from: Vector3, to: Vector3, jitter: number, width: number)
+	local cam = workspace.CurrentCamera.CFrame
+	local a, z = (from - cam.Position):Dot(cam.LookVector), (to - cam.Position):Dot(cam.LookVector)
+	if a < LENS and z < LENS then
+		for _, line in b.beams do
+			line.Enabled = false
+		end
+		return
+	elseif z < LENS then -- one end is behind us: stop short of the lens
+		to = from:Lerp(to, (a - LENS) / (a - z))
+	elseif a < LENS then
+		from = to:Lerp(from, (z - LENS) / (z - a))
+	end
 	for i, m in b.marks do
 		local at = from:Lerp(to, (i - 1) / KINKS)
 		if i > 1 and i <= KINKS then

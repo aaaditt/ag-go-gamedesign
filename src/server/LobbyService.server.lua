@@ -81,6 +81,11 @@ local function enterPlay(player: Player)
 	lobbyUiRemote:FireClient(player, { action = "enteredPlay" })
 end
 
+-- a group race puts its racers in a rig without coming through here
+spawnKartBus.Event:Connect(function(player: Player)
+	inPlayMode[player] = true
+end)
+
 local function exitToLobby(player: Player)
 	inPlayMode[player] = nil
 	player:SetAttribute("InGroupRace", nil)

@@ -66,6 +66,9 @@ return {
 	} :: { [string]: { number } },
 
 	horn = { 9114661198, 0.9 }, -- bus horn, heard around the rig
+	-- rivals when they are hit or passed: cartoon yelps and grumbles (a person playing a
+	-- seahorse, Pro Sound Effects), pitched per rival
+	rivalVoice = { volume = 0.55, takes = { 9118863343, 9118865866, 9118866347, 9118862378, 9118865249, 9118863348 } },
 	friendCoinMultiplier = 1.1, -- while a friend is in the same server
 
 	-- loops that follow the rig: { asset id, loudest volume }

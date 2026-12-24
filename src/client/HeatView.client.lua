@@ -450,6 +450,32 @@ end)
 local SPEAK_WITHIN = 150
 local WORDY = 0.35
 local quietUntil = 0
+-- a yelp from the seat: the same few takes, each rival at their own pitch
+local cries: { [Rival]: Sound } = {}
+local function cry(bot: Rival)
+	local cam = workspace.CurrentCamera
+	if not cam or (cam.CFrame.Position - bot.root.Position).Magnitude > SPEAK_WITHIN then
+		return
+	end
+	local s = cries[bot]
+	if not (s and s.Parent) then
+		s = K.new("Sound", {
+			Volume = Config.rivalVoice.volume,
+			RollOffMinDistance = 25,
+			RollOffMaxDistance = 170,
+			SoundGroup = SoundService:FindFirstChild("Effects"),
+		}, bot.root) :: Sound
+		cries[bot] = s :: Sound
+		bot.root.Destroying:Once(function()
+			cries[bot] = nil
+		end)
+	end
+	local voice = s :: Sound
+	local takes = Config.rivalVoice.takes
+	voice.SoundId = "rbxassetid://" .. tostring(takes[math.random(#takes)])
+	voice.PlaybackSpeed = math.clamp(bot.who.horn, 0.8, 1.25) * (0.96 + math.random() * 0.08)
+	voice:Play()
+end
 local function say(bot: Rival, text: string, honk: boolean)
 	local cam = workspace.CurrentCamera
 	local now = os.clock()
@@ -492,6 +518,7 @@ fxRemote.OnClientEvent:Connect(function(fx: { [string]: any })
 			bot.hitAt = os.clock()
 			bot.spun = SHOVES[fx.gadgetId] == true
 			feel(bot, bot.spun and "dizzy" or "shock", bot.spun and 1.5 or 0.8)
+			cry(bot)
 			say(bot, bot.who.hit, false)
 		end
 	end
@@ -544,6 +571,9 @@ local function watchPasses(l: SplineUtil.Spline, at: Vector3, now: number)
 		else
 			Bus.fire("overtook", bot.name)
 			feel(bot, bot.who.takes, 1.8)
+			if math.random() < 0.5 then
+				cry(bot)
+			end
 			say(bot, bot.who.passed, math.random() < 0.4)
 		end
 	end
@@ -709,7 +739,7 @@ end)
 local function inTheWay(at: Vector3, eye: Vector3, mine: Vector3): boolean
 	local along = mine - eye
 	local t = math.clamp((at - eye):Dot(along) / math.max(along:Dot(along), 1), 0, 0.8)
-	return (at - eye).Magnitude < 15 or (eye + along * t - at).Magnitude < 9
+	return (at - eye).Magnitude < 22 or (eye + along * t - at).Magnitude < 9
 end
 
 -- ============ near and far ============
@@ -774,7 +804,7 @@ local function nearerFirst(a: Rival, b: Rival): boolean
 end
 local function sharePlates(cam: Camera)
 	local view = cam.ViewportSize
-	local most = view.X < 900 and 2 or 3
+	local most = cam.CFrame.UpVector.Y < 0.7 and 0 or 2 -- none in a loop: the road is overhead
 	table.clear(order)
 	for _, bot in bots do
 		local at, onScreen = cam:WorldToViewportPoint(bot.root.Position + Vector3.new(0, 11.5, 0))

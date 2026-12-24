@@ -29,7 +29,7 @@ local WORDS: { [string]: { [Enum.PreferredInput]: string } } = {
 	gadget = {
 		[Enum.PreferredInput.KeyboardAndMouse] = "Press Q to use your gadget. Glowing crates refill it.",
 		[Enum.PreferredInput.Gamepad] = "Press X to use your gadget. Glowing crates refill it.",
-		[Enum.PreferredInput.Touch] = "Tap the round button to use your gadget. Glowing crates refill it.",
+		[Enum.PreferredInput.Touch] = "Tap the big GADGET dial on the right. Glowing crates refill it.",
 	},
 	skip = {
 		[Enum.PreferredInput.KeyboardAndMouse] = "Press any key to skip",

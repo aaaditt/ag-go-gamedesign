@@ -24,22 +24,24 @@ export type ChallengeDef = {
 	par: { number }?, -- seconds to beat for bronze, silver, gold
 }
 
-local WORLD_RATING = { 0, 125, 185, 250 }
+local WORLD_RATING = { 0, 105, 175, 240 }
 local RUNG = { 0, 8, 16, 24, 32, 45 }
 
--- Medal times follow the course's own length and the pace of the rival who guards it, so
--- they stay fair when a course changes. Shares of that rival's cruising speed:
-local MEDAL_PACE = { 0.82, 0.98, 1.12 }
-local MODE_SLACK = { CogRush = 1.1, GateRun = 1.08 } -- cogs and gates pull you off the fast line
+-- Gold, in seconds, for a clean run in the starter rig: measured with Autopilot, which never
+-- skids or uses a gadget. Measure again when a course or the driving changes.
+local GOLD = {
+	e1t1 = 50, e1t2 = 58, e1t3 = 53,
+	e2t1 = 62, e2t2 = 75, e2t3 = 66,
+	e3t1 = 72, e3t2 = 69, e3t3 = 96,
+	e4t1 = 56, e4t2 = 62, e4t3 = 98,
+}
+local MEDAL_SLACK = { 1.3, 1.1, 1 } -- bronze, silver, gold
+local MODE_SLACK = { CogRush = 1.15, GateRun = 1.1 } -- cogs and gates pull you off the fast line
 
 local function parFor(t: Tracks.TrackDef, def: ChallengeDef): { number }
-	local length = 0
-	for _, s in t.segments do
-		length += s.loop and 2 * math.pi * (s.radius or 0) or s.length
-	end
 	local par = {}
-	for i, pace in MEDAL_PACE do
-		local seconds = length / (t.rivalCruise * pace) * (MODE_SLACK[def.mode] or 1)
+	for i, slack in MEDAL_SLACK do
+		local seconds = GOLD[t.id] * slack * (MODE_SLACK[def.mode] or 1)
 		par[i] = math.floor(math.min(seconds, def.timeLimit or math.huge) * 2 + 0.5) / 2
 	end
 	return par

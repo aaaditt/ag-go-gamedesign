@@ -51,6 +51,32 @@ between parts still matters at max level. Stats act on the real driving model
 - **Daily jobs never punish.** Missing a day loses nothing; `Jobs` picks the same three for all.
 - Bots warn 1.3 s before they hit a player, so there is time to raise a Glass Dome.
 
+## How it is presented
+
+- **One message at a time.** Everything a race wants to say goes through `Director`
+  (danger, then countdown, place changes, tips, news). Don't draw your own banner.
+- **`CameraHeld`** (LocalPlayer attribute): whoever flies the camera sets it, `CameraRig` rests,
+  and it must always be cleared again. Used by the yard flight, course intros and the podium.
+- **`Covered`** is "closing" then "shut" while the shutters hide a change of place; the sky and
+  the course are swapped behind them. Ask for a trip with `Bus.fire("travel", ...)`.
+- **`Mood`** on any rig model makes its driver act (the list is in `RigMotion`).
+- **Rivals are moved in one call.** `HeatView` moves a rival's chassis only; `RigMotion` places
+  every other piece with one `BulkMoveTo`. Pivoting each rig cost 9 ms a frame.
+- **Decoration is packed in chunks** (`LodChunks`) that each player's `Lod` hides when far away.
+  Things looked up by name in the yard must be listed in `NAMED` in `LobbyGen`.
+- **Light graphics** (`Quality.fancy()` false, the phone default): no shadows, fewer spectators,
+  simpler rigs. Check new effects in both.
+
+## Coming back
+
+- **Ranks** (`Ranks`) from XP, **medals** per event (`def.par`; the times are estimates), a
+  **course of the week** that pays double (`WeeklyService`; its world still has to be open), and
+  a **ghost** of your best run (`GhostService`).
+- `Goals.topReward` shows what an event can pay: keep it in step with `DataService`.
+- Rivals pace themselves around the leading player (`PACE` in `Bots`); stalling a rival that
+  is winding up an attack cancels it.
+- **Group races** are voted on at the gate and offer a rematch (`MultiplayerService`).
+
 ## Owner to do
 
 Listen to the audio (`GameConfig.sounds`, `loops`, `music`): it was picked by description

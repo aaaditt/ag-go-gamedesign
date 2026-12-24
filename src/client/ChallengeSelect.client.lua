@@ -22,6 +22,9 @@ panel.AnchorPoint = Vector2.new(1, 0.5)
 panel.BackgroundTransparency = 0.06
 panel.Visible = false
 HudKit.fit(panel, 535) -- the launch controls need the middle
+local function small(): boolean -- a phone: one event at a time, in type you can read
+	return workspace.CurrentCamera.ViewportSize.Y < 500
+end
 local title = K.text(panel, "", 28, { Position = UDim2.fromOffset(16, 8), Size = UDim2.new(1, -32, 0, 36), FontFace = K.DISPLAY, TextColor3 = K.BRASS, TextTruncate = Enum.TextTruncate.AtEnd })
 local weekly = K.text(panel, "DOUBLE COINS", 15, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -14, 0, 14), Size = UDim2.fromOffset(112, 24), BackgroundTransparency = 0, BackgroundColor3 = K.CORAL, FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center, Visible = false })
 K.corner(weekly, 6)
@@ -37,8 +40,58 @@ local function pick(def: Challenges.ChallengeDef)
 	Bus.fire("challenge", def)
 end
 
+local draw: () -> ()
+local function drawOne(trackId: string, double: boolean)
+	local ladder = Challenges.ladderFor(trackId)
+	local at = 1
+	for i, def in ladder do
+		if def.id == chosen then
+			at = i
+		end
+	end
+	local def = ladder[at]
+	local got = (K.json(player:GetAttribute("StarsJson"))[def.id] :: number?) or 0
+	local best = K.json(player:GetAttribute("BestTimesJson"))[def.id]
+	local medal = Challenges.medalFor(def, type(best) == "number" and best or nil)
+	local par = def.par and def.par[medal + 1]
+	local reward = Goals.topReward(def) + (got == 0 and Goals.FIRST_CLEAR or 0)
+
+	local b = K.frame(rows, UDim2.new(1, 0, 0, 340), UDim2.new(), K.INK2, 12)
+	K.new("UIStroke", { Color = K.BRASS, Thickness = 3, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, b)
+	K.text(b, def.name, 34, { Position = UDim2.fromOffset(16, 8), Size = UDim2.new(1, -32, 0, 44), FontFace = K.DISPLAY, TextScaled = true })
+	K.text(b, K.stars(got, 3), 40, { Position = UDim2.fromOffset(16, 54), Size = UDim2.fromOffset(140, 44), TextColor3 = K.BRASS })
+	K.icon(b, "coin", 30, UDim2.new(1, -120, 0, 62))
+	K.text(b, K.comma(double and reward * 2 or reward), 32, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -16, 0, 56), Size = UDim2.fromOffset(70, 42), FontFace = K.DISPLAY, TextColor3 = K.BRASS, TextXAlignment = Enum.TextXAlignment.Right })
+	K.text(b, def.blurb, 27, { Position = UDim2.fromOffset(16, 106), Size = UDim2.new(1, -32, 0, 100), TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top })
+	K.text(b, type(best) == "number" and ("Best %.2f s"):format(best) or "No time yet", 27, { Position = UDim2.fromOffset(16, 214), Size = UDim2.new(1, -32, 0, 36), FontFace = K.BODY_BOLD, TextColor3 = HudKit.MEDALS[medal] or K.SAND })
+	K.text(b, par and ("%s: under %.1f s"):format(Challenges.MEDAL_NAMES[medal + 1], par) or "Gold medal won", 27, { Position = UDim2.fromOffset(16, 254), Size = UDim2.new(1, -32, 0, 36), FontFace = K.BODY_BOLD, TextColor3 = HudKit.MEDALS[math.min(medal + 1, 3)] })
+	K.text(b, ("Event %d of %d"):format(at, #ladder), 23, { Position = UDim2.fromOffset(16, 298), Size = UDim2.new(1, -32, 0, 32), TextColor3 = K.SAND })
+
+	-- the arrows step over events this rig can't enter yet
+	local rating = (player:GetAttribute("Rating") :: number?) or 0
+	local all = player:GetAttribute("AdminUnlockAll")
+	local function step(by: number)
+		local i = at
+		repeat
+			i = (i + by - 1) % #ladder + 1
+		until i == at or all or rating >= ladder[i].ratingRequired
+		if i ~= at then
+			pick(ladder[i])
+		end
+		draw()
+	end
+	local bar = K.frame(rows, UDim2.new(1, 0, 0, 84), UDim2.new())
+	bar.LayoutOrder = 2
+	K.button(bar, "<", UDim2.new(0.5, -5, 1, 0), UDim2.new(), K.INK3, function()
+		step(-1)
+	end).TextSize = 44
+	K.button(bar, ">", UDim2.new(0.5, -5, 1, 0), UDim2.new(0.5, 5, 0, 0), K.INK3, function()
+		step(1)
+	end).TextSize = 44
+end
+
 -- closed cards are 58 high, the chosen one 112: 5 * 58 + 112 + gaps = 432
-local function draw()
+function draw()
 	K.clear(rows)
 	local trackId = Course.idOf(player)
 	local rating = (player:GetAttribute("Rating") :: number?) or 0
@@ -48,6 +101,10 @@ local function draw()
 	title.Text = Tracks.byId[trackId].name:upper()
 	title.Size = UDim2.new(1, double and -146 or -32, 0, 36)
 	weekly.Visible = double
+	if small() then
+		drawOne(trackId, double)
+		return
+	end
 	for i, def in Challenges.ladderFor(trackId) do
 		local locked = rating < def.ratingRequired and not player:GetAttribute("AdminUnlockAll")
 		local on = def.id == chosen

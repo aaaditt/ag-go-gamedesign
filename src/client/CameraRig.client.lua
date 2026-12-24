@@ -113,7 +113,8 @@ RunService.RenderStepped:Connect(function(dt)
 	local speedFrac = math.clamp(vel.Magnitude / Tuning.DownhillMaxSpeed, 0, 1.2)
 
 	-- follow point: behind the kart's facing, pulled back a touch more at speed
-	local look = chassis.CFrame.LookVector
+	-- where the rig is going, not where a skid has swung its body
+	local look = (chassis.CFrame * CFrame.Angles(0, -State.slide, 0)).LookVector
 	local flatLook = Vector3.new(look.X, 0, look.Z)
 	flatLook = flatLook.Magnitude > 0.01 and flatLook.Unit or Vector3.zAxis
 	-- On ordinary road the camera stays level with the world. As the road tips over

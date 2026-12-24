@@ -284,6 +284,13 @@ Bus.on("toast", showToast)
 
 -- ============ group race countdown ============
 -- times it and locks the launch; the race HUD draws the numbers
+local countRun = 0
+Bus.on("playMode", function(on: boolean)
+	if not on then
+		countRun += 1
+		Bus.fire("launchLock", false)
+	end
+end)
 task.spawn(function()
 	local groupRace = remotes:WaitForChild("GroupRace", 60) :: RemoteEvent?
 	if not groupRace then
@@ -293,10 +300,15 @@ task.spawn(function()
 		if data.action ~= "countdown" then
 			return
 		end
+		countRun += 1
+		local mine = countRun
 		Bus.fire("launchLock", true)
 		for _ = data.seconds or 3, 1, -1 do
 			Bus.fire("countTick")
 			task.wait(1)
+			if countRun ~= mine then
+				return -- left, or lined up again; whoever moved the count on unlocks
+			end
 		end
 		Bus.fire("countGo")
 		Bus.fire("launchLock", false)

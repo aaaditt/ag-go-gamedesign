@@ -15,6 +15,7 @@ return {
 	groundDist = 3.5, -- chassis centre to the road
 	ground = nil :: BasePart?, -- the piece of road under us
 	drifting = false,
+	slide = 0, -- radians the body is swung away from where it is going
 	driftTime = 0,
 	stage = 0, -- skid charge, 0 to 3
 	boost = 0, -- seconds of boost left

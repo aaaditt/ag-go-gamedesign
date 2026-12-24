@@ -442,7 +442,7 @@ local function load(player: Player)
 		publish(player)
 		task.delay(6, function()
 			if player.Parent then
-				rewardFxRemote:FireClient(player, { coins = bonus, stars = 0, daily = profile.dailyStreak })
+				rewardFxRemote:FireClient(player, { coins = bonus, stars = 0, daily = profile.dailyStreak, tomorrow = 100 + 25 * math.min(profile.dailyStreak + 1, 7) })
 			end
 		end)
 	end
@@ -648,9 +648,7 @@ local function starsFor(def, success: boolean, t: number, place: number?, cogs: 
 		end
 		return place == 3 and 1 or 0
 	elseif mode == "BeatClock" or mode == "GateRun" then
-		local limit = def.timeLimit or 60
-		local margin = (limit - t) / limit
-		return margin >= 0.3 and 3 or margin >= 0.15 and 2 or 1
+		return math.max(Challenges.medalFor(def, t), 1) -- one goal to read, not two
 	elseif mode == "CogRush" then
 		local spare = cogs - (def.cogTarget or 0)
 		return spare >= 6 and 3 or spare >= 3 and 2 or 1
@@ -851,6 +849,7 @@ reportFinishRemote.OnServerEvent:Connect(function(player, success)
 		paint = wonPaint,
 		jobs = jobNews,
 		order = races and Bots.standings(player) or nil,
+		place = races and player:GetAttribute("RacePosition") or nil, -- names are not unique
 		friend = player:GetAttribute("FriendHere") == true,
 		weekly = featured,
 		xp = xp,
@@ -868,12 +867,18 @@ reportFinishRemote.OnServerEvent:Connect(function(player, success)
 			return -- the board already has a better one
 		end
 		task.spawn(function()
-			pcall(function()
-				local ms = math.floor(timeTaken * 1000)
-				DataStoreService:GetOrderedDataStore("TT1_" .. def.id):UpdateAsync(tostring(player.UserId), function(old: number?)
-					return (not old or ms < old) and ms or nil
+			local ms = math.floor(timeTaken * 1000)
+			for try = 1, 4 do -- only a personal best is ever sent, so a lost one stays lost
+				local ok = pcall(function()
+					DataStoreService:GetOrderedDataStore("TT1_" .. def.id):UpdateAsync(tostring(player.UserId), function(old: number?)
+						return (not old or ms < old) and ms or nil
+					end)
 				end)
-			end)
+				if ok then
+					break
+				end
+				task.wait(4 ^ try)
+			end
 		end)
 	end
 end)
@@ -899,6 +904,7 @@ end)
 
 -- top ten for the results screen, asked for again at most once a minute per event
 local boardCache: { [string]: { at: number, rows: { any } } } = {}
+local reading: { [string]: boolean } = {}
 local lastBoardRead: { [Player]: number } = {}
 Players.PlayerRemoving:Connect(function(player)
 	lastBoardRead[player] = nil
@@ -911,13 +917,21 @@ leaderboardFn.OnServerInvoke = function(player, challengeId)
 	if kept and os.clock() - kept.at < 60 then
 		return kept.rows
 	end
+	if reading[challengeId] then -- somebody else is already asking
+		local till = os.clock() + 8
+		while reading[challengeId] and os.clock() < till do
+			task.wait(0.1)
+		end
+		local now = boardCache[challengeId]
+		return now and now.rows or {}
+	end
 	if os.clock() - (lastBoardRead[player] or -9) < 2 then -- one player can't use up the server's reads
 		return kept and kept.rows or {}
 	end
 	lastBoardRead[player] = os.clock()
 	local out = {}
-	boardCache[challengeId] = { at = os.clock(), rows = out } -- fills in below
-	pcall(function()
+	reading[challengeId] = true
+	local ok = pcall(function()
 		local board = DataStoreService:GetOrderedDataStore("TT1_" .. challengeId)
 		local page = board:GetSortedAsync(true, 10):GetCurrentPage()
 		for rank, entry in page do
@@ -928,5 +942,10 @@ leaderboardFn.OnServerInvoke = function(player, challengeId)
 			table.insert(out, { rank = rank, name = name, ms = entry.value })
 		end
 	end)
+	reading[challengeId] = nil
+	if not ok then
+		return kept and kept.rows or {}
+	end
+	boardCache[challengeId] = { at = os.clock(), rows = out }
 	return out
 end

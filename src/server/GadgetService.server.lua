@@ -34,6 +34,7 @@ chargeBus.Name = "GadgetChargeBus"
 chargeBus.Parent = ServerStorage
 
 local COOLDOWN = 0.6
+local DODGE = 1.6 -- covers a rival's warning, whenever in it the boost goes off
 local charges: { [Player]: number } = {}
 local readyAt: { [Player]: number } = {}
 
@@ -72,6 +73,7 @@ useRemote.OnServerEvent:Connect(function(player)
 		fxRemote:FireClient(player, { action = "shield", duration = g.shieldDuration })
 	end
 	if g.boostCap then
+		player:SetAttribute("DodgeUntil", now + DODGE) -- quick enough to slip out from under an attack
 		fxRemote:FireClient(player, { action = "boost", cap = g.boostCap, duration = g.boostDuration })
 	end
 	fxRemote:FireClient(player, { action = "used", gadgetId = g.id })

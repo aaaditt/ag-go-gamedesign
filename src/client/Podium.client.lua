@@ -82,7 +82,61 @@ local colors: { [string]: Color3 } = {};
 	end
 end)
 
-local function rigOf(name: string, detail: boolean): Model
+-- The player themselves, stood beside their rig. `cheerFor` starts them once they are in the
+-- world, which an animation needs.
+local HERO = 1.25
+local CHEER = { [Enum.HumanoidRigType.R15] = "rbxassetid://507770677", [Enum.HumanoidRigType.R6] = "rbxassetid://129423030" }
+local function addHero(model: Model, who: Player)
+	local character = who.Character
+	if not character then
+		return
+	end
+	character.Archivable = true
+	local hero = character:Clone()
+	local root = hero:FindFirstChild("HumanoidRootPart")
+	local human = hero:FindFirstChildOfClass("Humanoid")
+	if not (root and root:IsA("BasePart") and human) then
+		hero:Destroy()
+		return
+	end
+	hero.Name = "Hero"
+	for _, d in hero:GetDescendants() do
+		if d:IsA("LuaSourceContainer") or d:IsA("Sound") or d:IsA("Tool") or d:IsA("ForceField") then
+			d:Destroy()
+		elseif d:IsA("BasePart") then
+			d.CanCollide, d.CanQuery, d.CanTouch = false, false, false
+			d.Anchored = d == root
+			if d ~= root then
+				d.LocalTransparencyModifier = 0
+			end
+		end
+	end
+	human.Sit = false
+	human.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+	hero:ScaleTo(HERO)
+	local feet = human.RigType == Enum.HumanoidRigType.R6 and 3 * HERO or human.HipHeight + root.Size.Y / 2
+	hero:PivotTo(CFrame.new(4.4, feet - 3.5, -3.4))
+	hero.Parent = model
+end
+local function cheerFor(rig: Model)
+	local hero = rig:FindFirstChild("Hero")
+	local human = hero and hero:FindFirstChildOfClass("Humanoid")
+	local animator = human and human:FindFirstChildOfClass("Animator")
+	if not (human and animator) then
+		return
+	end
+	for _, track in animator:GetPlayingAnimationTracks() do
+		track:Stop(0)
+	end
+	local anim = Instance.new("Animation")
+	anim.AnimationId = CHEER[human.RigType]
+	local track = animator:LoadAnimation(anim)
+	track.Looped = true
+	track.Priority = Enum.AnimationPriority.Action
+	track:Play()
+end
+
+local function rigOf(name: string, detail: boolean, mine: boolean): Model
 	local model = Instance.new("Model")
 	model.Name = "PodiumRig"
 	local chassis = Instance.new("Part")
@@ -94,7 +148,7 @@ local function rigOf(name: string, detail: boolean): Model
 	model.PrimaryPart = chassis
 
 	local rival = Rivals.byName[name]
-	local who: Player? = name == player.DisplayName and player or nil
+	local who: Player? = mine and player or nil
 	if not who and not rival and not colors[name] then
 		for _, p in Players:GetPlayers() do
 			if p.DisplayName == name then
@@ -108,9 +162,10 @@ local function rigOf(name: string, detail: boolean): Model
 			loadout = card.loadout or {},
 			paint = Rivals.paintColor(card.paint),
 			levels = K.json(who:GetAttribute("OwnedJson")) :: any,
-			driver = true,
+			driver = who.Character == nil,
 			detail = detail,
 		}, false)
+		addHero(model, who)
 	else
 		local paint = colors[name] or (rival and rival.color) or K.CORAL
 		KartModel.Build(model, chassis, { loadout = rival and rival.rig or {}, paint = paint, driver = true, who = name, detail = detail }, false)
@@ -196,7 +251,7 @@ end
 
 -- `stage` is the middle of the deck's top, looking away from the finish: the camera and the
 -- winners' faces are on its +Z side
-local function build(stage: CFrame, def: Tracks.TrackDef, order: { string }, mine: number): Scene?
+local function build(stage: CFrame, def: Tracks.TrackDef, order: { string }, place: number, mine: number): Scene?
 	local fancy = Quality.fancy()
 	local theme = def.theme
 	local folder = Instance.new("Folder")
@@ -238,7 +293,7 @@ local function build(stage: CFrame, def: Tracks.TrackDef, order: { string }, min
 	-- light: one lamp on all three, and beams you can see
 	local lamp = piece(folder, Vector3.one, CFrame.lookAt(stage * Vector3.new(0, 30, 34), stage * Vector3.new(0, 8, 0)), CREAM, M.SmoothPlastic)
 	lamp.Transparency = 1
-	K.new("SpotLight", { Face = Enum.NormalId.Front, Range = 60, Angle = 62, Brightness = 3, Color = Color3.fromRGB(255, 236, 200), Shadows = false }, lamp)
+	K.new("SpotLight", { Face = Enum.NormalId.Front, Range = 60, Angle = 62, Brightness = 1.7, Color = Color3.fromRGB(255, 236, 200), Shadows = false }, lamp)
 	local lights: { Attachment } = {}
 	for i, x in { 0, -30, 30 } do
 		local from = K.new("Attachment", { Name = "BeamTop" }, deck) :: Attachment
@@ -254,7 +309,7 @@ local function build(stage: CFrame, def: Tracks.TrackDef, order: { string }, min
 			LightEmission = 1,
 			LightInfluence = 0,
 			Color = ColorSequence.new(Color3.fromRGB(255, 232, 180)),
-			Transparency = NumberSequence.new(i == 1 and 0.72 or 0.8, i == 1 and 0.9 or 1),
+			Transparency = NumberSequence.new(i == 1 and 0.86 or 0.8, i == 1 and 0.96 or 1),
 		}, deck)
 		if i > 1 then
 			table.insert(lights, to)
@@ -271,8 +326,8 @@ local function build(stage: CFrame, def: Tracks.TrackDef, order: { string }, min
 			folder:Destroy()
 			return nil
 		end
-		local rig = rigOf(order[i], fancy)
-		rig:SetAttribute("Mood", order[i] == player.DisplayName and "cheer" or BLOCKS[i].mood)
+		local rig = rigOf(order[i], fancy, i == place)
+		rig:SetAttribute("Mood", i == place and "cheer" or BLOCKS[i].mood)
 		rigs[i] = rig
 	end
 	folder.Parent = workspace
@@ -329,6 +384,7 @@ local function show(s: Scene)
 			rig:PivotTo(stage * CFrame.new(spot.x, spot.height + 3.5 + up, 0) * CFrame.Angles(0, math.pi + spot.turn, 0))
 			if not rig.Parent then
 				rig.Parent = s.folder
+				cheerFor(rig)
 				task.delay(DROP_TIME * 0.36, function() -- the first touch of the bounce
 					if scene == s then
 						Bus.fire("podiumDrop", i)
@@ -385,7 +441,7 @@ local function stageFor(track: Instance): CFrame?
 	return stage
 end
 
-local function begin(order: { string })
+local function begin(order: { string }, place: number)
 	stop()
 	local mine = token
 	local track = Course.of(player)
@@ -394,7 +450,7 @@ local function begin(order: { string })
 	if not (stage and def) then
 		return
 	end
-	local made = build(stage, def, order, mine)
+	local made = build(stage, def, order, place, mine)
 	if not made then
 		return
 	end
@@ -418,7 +474,7 @@ end);
 	if not playing or finishedAt == 0 or os.clock() - finishedAt > 8 then
 		return
 	end
-	local ok, why = pcall(begin, data.order)
+	local ok, why = pcall(begin, data.order, tonumber(data.place) or 0)
 	if not ok then
 		warn("[Podium] " .. tostring(why))
 		stop()

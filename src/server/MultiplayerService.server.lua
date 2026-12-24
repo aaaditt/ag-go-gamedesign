@@ -312,8 +312,10 @@ local function start(gate: Gate)
 		local humanoid = p.Character and p.Character:FindFirstChildOfClass("Humanoid")
 		if humanoid and humanoid.Health > 0 and mayRace(p, id) then
 			table.insert(racers, p)
+			close(p, "start") -- the client locks its launcher until the countdown is over
+		else
+			close(p, "missed")
 		end
-		close(p, "start") -- the client locks its launcher until the countdown is over
 	end
 	if #racers == 0 then
 		return

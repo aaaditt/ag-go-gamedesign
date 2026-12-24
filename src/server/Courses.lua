@@ -14,8 +14,8 @@ local TrackGen = require(script.Parent:WaitForChild("TrackGen"))
 local SceneryGen = require(script.Parent:WaitForChild("SceneryGen"))
 local LodChunks = require(script.Parent:WaitForChild("LodChunks"))
 
--- Courses reach about 3000 studs from their start and scenery another 650; the fog
--- ends at 3400, so a neighbour is never visible.
+-- Courses reach about 3000 studs from their start and scenery another 650; haze and each
+-- player's `Lod` keep a neighbour out of sight.
 local SPACING = 6500
 local UNLOAD_AFTER = 60
 

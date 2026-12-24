@@ -510,6 +510,7 @@ end)
 -- jump with the best view of the landing.
 local perches: Folder? = nil
 local perchesOf = ""
+local perchRun = 0 -- A, B and back to A leaves two builds of A under way
 
 local function part(size: Vector3, cf: CFrame, color: Color3, material: Enum.Material, parent: Instance, shape: any?): BasePart
 	local p = Instance.new("Part")
@@ -584,6 +585,7 @@ local function buildBalloon(line: SplineUtil.Spline, d: number, side: number, de
 end
 
 local function clearPerches()
+	perchRun += 1
 	perchesOf = ""
 	if perches then
 		perches:Destroy()
@@ -603,8 +605,9 @@ local function buildPerches()
 	end
 	clearPerches()
 	perchesOf = id
+	local mine = perchRun
 	local track = Course.waitFor(id, 40)
-	if not track or perchesOf ~= id then
+	if not track or perchRun ~= mine then
 		return
 	end
 	local def = Tracks.byId[id]
@@ -661,7 +664,7 @@ local function buildPerches()
 			end
 		end
 	end
-	if perchesOf ~= id then
+	if perchRun ~= mine then
 		into:Destroy() -- they moved on while we were building
 		return
 	end

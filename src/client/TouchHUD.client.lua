@@ -131,17 +131,11 @@ local function liftUp()
 	InputState.glideHeld = false
 end
 control("glide", "GLIDE", 0.91, false, 1, K.CORAL, liftDown, liftUp)
--- tap: back on the road; hold: restart
-local backHeld = false
+-- back on the road. No restart here: a resting thumb must not throw a race away
 control("back", nil, 0.07, true, 0.66, K.SAND, function()
-	backHeld = true
 	Bus.fire("recoverDown")
-end, function()
-	if backHeld then
-		backHeld = false
-		Bus.fire("recoverUp")
-	end
-end)
+	Bus.fire("recoverUp")
+end, function() end)
 control("horn", nil, 0.17, true, 0.66, K.SAND, function()
 	Bus.fire("horn")
 end, function() end)
@@ -189,10 +183,6 @@ local function letGo()
 	liftUp()
 	for _, c in controls do
 		setLook(c, false)
-	end
-	if backHeld then
-		backHeld = false
-		task.defer(Bus.fire, "recoverUp") -- after the rig has heard about the finish or reset
 	end
 end
 

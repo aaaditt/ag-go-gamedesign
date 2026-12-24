@@ -48,6 +48,7 @@ local driftStage = 0
 local boostTimer = 0 -- time left at raised cap
 local boostCap = 0 -- cap while boosting (pad or drift release)
 local frozenUntil = 0 -- stalled by a rival gadget
+local regain = 0 -- the speed to climb back to after a stall
 local prevOnBoostPad = false -- rising-edge detector for the boost-pad SFX
 local prevGrounded = false -- rising-edge detector for landing dust/shake
 -- flight + recovery state (docs/15 P12)
@@ -69,7 +70,7 @@ local railOut: Vector3? = nil -- the way we may not move: into a rail we are tou
 local railSide = 0 -- 1 when that rail is on the right, -1 on the left
 
 -- looks only: the body leans into corners and rocks back under power
-local leanRoll, leanPitch, lurch = 0, 0, 0
+local leanRoll, leanPitch, lurch, slide = 0, 0, 0, 0
 local restCF: CFrame? = nil -- where the rig stood before it squatted on the launcher
 local posedCF: CFrame? = nil -- where we last put it
 local scrapeHold = 0
@@ -140,6 +141,7 @@ local function findKart()
 	launched, charging, charge, speed = false, false, 0, 0
 	boostTimer, driftTime, driftStage, lastNodeIdx = 0, 0, 0, 1
 	boostCap, drifting, raceOver, lastNodeY, offTrackTime = 0, false, false, nil, 0
+	regain, slide = 0, 0
 	restCF, posedCF = nil, nil
 	syncHeadingFromChassis()
 	quiet()
@@ -162,6 +164,7 @@ workspace.ChildRemoved:Connect(function(child)
 		launched, charging = false, false
 		State.chassis, State.phase = nil, "none"
 		State.drifting, State.wrongWay, State.boost, State.speed = false, false, 0, 0
+		State.slide = 0
 		quiet()
 	end
 end)
@@ -192,7 +195,7 @@ local function faceNode(idx: number)
 	airVy = 0
 	lastOnKicker = false
 	prevGrounded = false
-	boostTimer, boostCap = 0, 0
+	boostTimer, boostCap, regain = 0, 0, 0
 	drifting, driftTime, driftStage = false, 0, 0
 	quiet()
 	if aligner then
@@ -205,7 +208,7 @@ local function resetToStart()
 	respawnRemote:FireServer(1)
 	launched, charging, charge, speed = false, false, 0, 0
 	drifting, driftTime, driftStage = false, 0, 0
-	boostTimer, boostCap = 0, 0
+	boostTimer, boostCap, regain = 0, 0, 0
 	lastNodeIdx = 1
 	raceOver = false
 	railOut, railSide = nil, 0
@@ -265,7 +268,7 @@ end
 Bus.on("finished", function()
 	raceOver = true
 	State.phase, State.wrongWay = "over", false
-	boostTimer, boostCap = 0, 0
+	boostTimer, boostCap, regain = 0, 0, 0
 end)
 
 -- admin panel (docs/15 P16): jump ahead a few checkpoints to preview a track
@@ -304,6 +307,7 @@ end)
 
 -- hit by a rival; tougher rigs shake it off sooner
 Bus.on("playerFrozen", function(duration: number)
+	regain = math.max(regain, speed * 0.8)
 	frozenUntil = os.clock() + duration / ((player:GetAttribute("StatTough") :: number?) or 1)
 	boostTimer = 0
 	boostCap = 0
@@ -766,6 +770,7 @@ RunService.Heartbeat:Connect(function(dt)
 				accel -= Tuning.CoastDecel
 			end
 		end
+		local before = speed
 		speed += accel * dt
 		if raceOver then -- the road ends soon after the line, so stop well before it
 			speed = math.max(0, speed - Tuning.FinishDecel * dt)
@@ -774,6 +779,12 @@ RunService.Heartbeat:Connect(function(dt)
 		-- stalled by a rival: crawl until it wears off
 		if os.clock() < frozenUntil then
 			speed = math.max(math.min(speed, 26), speed - 90 * dt)
+		elseif regain > 0 then -- and then the lost speed comes back quickly
+			if braking or speed >= regain then
+				regain = 0
+			else
+				speed = math.min(speed + Tuning.RegainRate * dt, regain)
+			end
 		end
 
 		-- caps: engine / downhill / boost overrides; above cap = gentle bleed
@@ -781,8 +792,8 @@ RunService.Heartbeat:Connect(function(dt)
 		-- shared by every rig would make speed parts pointless
 		local downhillMax = Tuning.DownhillMaxSpeed * (1 + (statTop - 1) * Tuning.DownhillStatShare)
 		local cap = math.max(boostTimer > 0 and boostCap or 0, downhillMax)
-		if speed > cap then
-			speed = cap
+		if speed > cap then -- a boost that has run out fades; nothing else gets past the cap
+			speed = math.max(cap, math.min(speed, before) - Tuning.BoostFade * dt)
 		end
 		-- a boost may only ever raise the limit: a small one mid-descent must not brake
 		local softCap = math.max(boostTimer > 0 and boostCap or 0, slopeAccel > 0.5 and downhillMax or engineTop)
@@ -825,11 +836,14 @@ RunService.Heartbeat:Connect(function(dt)
 			pitch = (boostTimer > 0 and 2 or 0) - (braking and speed > 10 and 2 or 0) + 5 * lurch
 		end
 		lurch *= math.exp(-3.5 * dt)
+		local swing = free and drifting and speed > 12 and -steerInput * math.rad(Tuning.DriftBodyYawDeg) or 0
+		slide += (swing - slide) * ease
 		leanRoll += (roll - leanRoll) * ease
 		leanPitch += (math.rad(pitch) - leanPitch) * ease
-		aligner.CFrame = CFrame.lookAt(Vector3.zero, fwdOnSlope, normal) * CFrame.Angles(leanPitch, 0, leanRoll)
+		aligner.CFrame = CFrame.lookAt(Vector3.zero, fwdOnSlope, normal) * CFrame.Angles(leanPitch, slide, leanRoll)
 	else
 		-- airborne
+		slide *= math.exp(-7 * dt)
 		if drifting then
 			releaseDrift() -- can't skid in the air; bank whatever you charged
 		end
@@ -866,6 +880,7 @@ RunService.Heartbeat:Connect(function(dt)
 	if grounded then
 		State.normal, State.groundDist = groundNormal, groundDist
 	end
+	State.slide = slide
 	State.drifting, State.driftTime, State.stage = drifting, driftTime, driftStage
 	State.boost = math.max(boostTimer, 0)
 

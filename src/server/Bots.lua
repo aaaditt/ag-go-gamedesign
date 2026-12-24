@@ -141,7 +141,7 @@ function Bots.setUp(heat: RaceState.Heat, config: Config)
 	local grid: BotGrid = {
 		line = line,
 		first = first,
-		pace = WORLD_PACE[Tracks.byId[heat.courseId].world] or 1,
+		pace = (WORLD_PACE[Tracks.byId[heat.courseId].world] or 1) * (1 + 0.02 * (Tracks.byId[heat.courseId].order - 1)),
 		bots = {},
 		moving = false,
 		home = {},
@@ -242,10 +242,11 @@ local function hitRacer(heat: RaceState.Heat, player: Player, wanted: number, fr
 	if not remote then
 		return false
 	end
-	local blocked = os.clock() < ((player:GetAttribute("ShieldUntil") :: number?) or 0)
+	local dodged = os.clock() < ((player:GetAttribute("DodgeUntil") :: number?) or 0)
+	local blocked = dodged or os.clock() < ((player:GetAttribute("ShieldUntil") :: number?) or 0)
 	local seconds = math.clamp(wanted, 0.6, 2.2)
 	if blocked then
-		remote:FireClient(player, { action = "shieldBlocked" })
+		remote:FireClient(player, { action = "shieldBlocked", dodged = dodged })
 	else
 		remote:FireClient(player, { action = "stalled", duration = seconds, from = from, gadgetId = gadgetId })
 	end
@@ -256,6 +257,7 @@ end
 local WARNING = 1.3 -- seconds of notice: long enough to raise a Glass Dome
 local PLAYER_WARNING = 0.9 -- and of an attack by another player
 local STALL = 0.9
+local PEACE = 3 -- stars; rivals leave anyone with fewer alone, so the first race is only driving
 
 -- what a bot reaches for, by how far the player is in front of it
 local function weaponFor(gap: number): string?
@@ -277,7 +279,8 @@ local function maybeAttack(heat: RaceState.Heat, grid: BotGrid, index: number, n
 	end
 	for player in heat.members do
 		local dist = progressOf(player).dist
-		local weapon = RaceState.isRacing(player) and dist > 300 and weaponFor(dist - bot.dist)
+		local stars = (player:GetAttribute("TotalStars") :: number?) or 0
+		local weapon = stars >= PEACE and RaceState.isRacing(player) and dist > 300 and weaponFor(dist - bot.dist)
 		if not weapon then
 			continue
 		end

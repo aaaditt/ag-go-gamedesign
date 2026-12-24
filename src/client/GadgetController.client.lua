@@ -76,9 +76,11 @@ end
 
 local keyHint = K.text(btn, "Q", 18, { Size = UDim2.fromOffset(32, 32), Position = UDim2.new(1, -28, 0, -4), BackgroundTransparency = 0, BackgroundColor3 = K.INK, TextXAlignment = CENTER, FontFace = K.DISPLAY })
 K.corner(keyHint, 16)
+local touchName = K.text(btn, "GADGET", 22, { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 0, -4), Size = UDim2.fromOffset(110, 28), FontFace = K.DISPLAY, TextXAlignment = CENTER, TextStrokeTransparency = 0.3, TextStrokeColor3 = K.INK, Visible = false })
 K.new("UIStroke", { Color = K.BRASS, Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, keyHint)
 Prompts.watch(function()
 	keyHint.Visible = not Prompts.onTouch()
+	touchName.Visible = Prompts.onTouch()
 	keyHint.Text = UserInputService.PreferredInput == Enum.PreferredInput.Gamepad and "X" or "Q"
 end)
 
@@ -324,11 +326,12 @@ end
 local alarm = 0
 local function warnOf(gadgetId: string?, seconds: number)
 	alarm += 1
-	if not (equipped().shieldDuration and chargesLeft() > 0) then
+	local mineIs = equipped()
+	if not ((mineIs.shieldDuration or mineIs.boostCap and mineIs.kind == "self") and chargesLeft() > 0) then
 		attackPlate("INCOMING", K.CORAL, seconds, gadgetId)
 		return
 	end
-	attackPlate("DOME!", K.CORAL, seconds, "dome", keyHint.Visible and keyHint.Text or nil)
+	attackPlate(mineIs.shieldDuration and "DOME!" or "BOOST CLEAR!", K.CORAL, seconds, mineIs.id, keyHint.Visible and keyHint.Text or nil)
 	local mine, till = alarm, os.clock() + seconds
 	task.spawn(function() -- the button to press asks to be pressed
 		while racing and alarm == mine and os.clock() < till and chargesLeft() > 0 do
@@ -394,7 +397,7 @@ fxRemote.OnClientEvent:Connect(function(fx: { [string]: any })
 		end
 	elseif action == "shieldBlocked" then
 		alarm += 1
-		attackPlate("BLOCKED!", K.TEAL, 1, "dome")
+		attackPlate(fx.dodged and "DODGED!" or "BLOCKED!", K.TEAL, 1, fx.dodged and "kickvalve" or "dome")
 		Bus.fire("shieldBlocked")
 	end
 end)

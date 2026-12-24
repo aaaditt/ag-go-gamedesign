@@ -311,6 +311,8 @@ voteRemote.OnClientEvent:Connect(function(data: any)
 		drawAgain(data)
 	elseif data.why == "start" then
 		lock()
+	elseif data.why == "missed" then
+		Bus.fire("toast", "The group race left without you. Step up for the next one!")
 	elseif data.why == "left" then
 		Bus.fire("toast", "You left the group race.")
 	end

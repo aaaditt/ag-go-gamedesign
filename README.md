@@ -16,7 +16,9 @@ Everything in it is original: name, characters, courses, look. The game design i
 - **10 gadgets**, unlocked with stars; crates on the course refill them.
 - **6 events per course**: Grand Race, Beat the Clock, Cog Rush, Gate Run, Duel, Showdown.
 - **12 rivals**, each with a paint you win by beating them.
-- **Three daily jobs**, best times, and a yard where everyone's rig is on show.
+- **Ranks, medals, daily jobs, a course of the week and a ghost of your best run.**
+- **Group races**: vote for a course at the gate, race, rematch.
+- **A yard** where everyone's rig is on show, crowds along the courses, a podium at the end.
 
 ## Controls
 

@@ -27,8 +27,11 @@ local player = Players.LocalPlayer
 
 local challenge: { [string]: any }? = nil
 local token = 0 -- changes whenever the card closes or a new result opens
+local PODIUM_STARTS, PODIUM_HOLD, PODIUM_LONGEST = 2.6, 1.8, 9 -- seconds: when it is under way by, how long the winner gets, and enough
 local open = false -- a result is on screen
 local finishedAt = 0
+local cardOut = false -- the podium has had its moment and the card is up
+local winnerAt = 0
 local bestBefore: number? = nil -- as things stood when this race began
 local rankBefore = 0
 
@@ -122,14 +125,14 @@ local function fitBoard()
 end
 
 -- Fetched while the result is still being told; the board itself comes out afterwards.
-local function fillBoard(order: { string }?, id: string, best: number?)
+local function fillBoard(order: { string }?, id: string, best: number?, place: number?)
 	local mine = token
 	K.clear(boardRows)
 	if order and #order > 1 then
 		boardRow(0, "FINISH ORDER", "", K.BRASS, true)
 		for i, name in order do
 			local color = i <= 3 and HudKit.MEDALS[4 - i] or K.CREAM
-			boardRow(i, ("%d  %s"):format(i, name), name == player.DisplayName and "you" or "", name == player.DisplayName and K.GOOD or color)
+			boardRow(i, ("%d  %s"):format(i, name), i == place and "you" or "", i == place and K.GOOD or color)
 		end
 	end
 	boardRow(20, "BEST TIMES", "", K.BRASS, true)
@@ -331,12 +334,26 @@ Bus.on("finished", function(t: number, place: number?, good: boolean, success: b
 	drawRank()
 	rankFill.Size = UDim2.fromScale(rankBefore, 1)
 	drawNext()
-	open, hurry = true, false
-	cardGlide.show(true)
-	K.select(nextButton.Visible and nextButton or again)
+	open, hurry, cardOut, winnerAt = true, false, false, 0
 	if good then
 		confetti()
 	end
+	-- a podium comes first, clear of any card. A tap brings the card at once.
+	local turn = token
+	while success and token == turn and not hurry and os.clock() - finishedAt < PODIUM_LONGEST do
+		if winnerAt > 0 and os.clock() - winnerAt > PODIUM_HOLD then
+			break
+		elseif winnerAt == 0 and os.clock() - finishedAt > PODIUM_STARTS and not player:GetAttribute("CameraHeld") then
+			break -- there isn't one here
+		end
+		task.wait()
+	end
+	if token ~= turn then
+		return
+	end
+	cardOut = true
+	cardGlide.show(true)
+	K.select(nextButton.Visible and nextButton or again)
 	-- the place comes down once the card is there to take it
 	local mine = token
 	title.TextTransparency = 1
@@ -344,6 +361,10 @@ Bus.on("finished", function(t: number, place: number?, good: boolean, success: b
 		title.TextTransparency = 0
 		slam(mine, titleScale, good and band.Position + UDim2.new(0.5, 0, 0, 35) or nil)
 	end
+end)
+
+Bus.on("podiumWinner", function()
+	winnerAt = os.clock()
 end)
 
 local function newsOf(data: any): { string }
@@ -358,7 +379,15 @@ local function newsOf(data: any): { string }
 		table.insert(news, ("New gadget: %s."):format(Gadgets.byId[data.gadget].name))
 	end
 	if data.world and Tracks.WORLDS[data.world] then
-		table.insert(news, ("%s is open!"):format(Tracks.WORLDS[data.world].name))
+		local name = Tracks.WORLDS[data.world].name
+		local need = math.huge
+		for _, t in Tracks.list do
+			if t.world == data.world then
+				need = math.min(need, Challenges.ladderFor(t.id)[1].ratingRequired)
+			end
+		end
+		local short = need > ((player:GetAttribute("Rating") :: number?) or 0)
+		table.insert(news, short and ("%s is open! Bring a %d-rated rig."):format(name, need) or ("%s is open!"):format(name))
 	end
 	for _, text in data.jobs or {} do
 		table.insert(news, text)
@@ -402,7 +431,7 @@ local function tell(data: any)
 	local mine = token
 	-- the server's word: it may have placed or judged the run differently
 	local order = data.order :: { string }?
-	local place = order and table.find(order, player.DisplayName) or nil
+	local place = order and data.place or nil
 	if data.success then
 		title.Text = headline(true, place or player:GetAttribute("RacePosition") :: number?)
 	elseif (data.missed or 0) > 0 then
@@ -417,10 +446,13 @@ local function tell(data: any)
 	end
 	timeLabel.Text = ("Time  %.2f s"):format(data.time)
 	drawNext()
-	task.spawn(fillBoard, order, data.id, data.best)
+	task.spawn(fillBoard, order, data.id, data.best, place)
 
-	-- let the place land first
-	if not still(mine, math.max(0.95 - (os.clock() - finishedAt), 0)) then
+	-- let the card arrive and the place land first
+	while token == mine and not cardOut do
+		task.wait()
+	end
+	if not still(mine, 0.6) then
 		return
 	end
 	for i = 1, math.min(data.stars or 0, 3) do
@@ -475,7 +507,6 @@ local function tell(data: any)
 				return
 			end
 			drawRank()
-			rankLabel.Text = "RANK UP!  " .. rankLabel.Text
 			rankLabel.TextColor3 = K.BRASS
 			HudKit.punch(rankScale, 1.3)
 			Bus.fire("star")
@@ -518,7 +549,7 @@ rewardRemote.OnClientEvent:Connect(function(data)
 			tell(data)
 		end
 	else
-		local text = data.daily and ("Day %d: +%d coins"):format(data.daily, data.coins) or ("+%d coins"):format(data.coins or 0)
+		local text = data.daily and ("Day %d: +%d coins.  Tomorrow: +%d"):format(data.daily, data.coins, data.tomorrow or data.coins) or ("+%d coins"):format(data.coins or 0)
 		if not Director.toast(text) then
 			Bus.fire("toast", text)
 		end

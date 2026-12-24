@@ -15,6 +15,8 @@ return {
 	FinishDecel = 150, -- after the finish line: stops a 72-speed rig in ~17 studs
 	DownhillMaxSpeed = 72, -- absolute ceiling from gravity alone
 	DownhillStatShare = 0.7, -- how much of a rig's top-speed stat lifts that ceiling
+	BoostFade = 16, -- studs/s^2: how a spent boost runs out, instead of hitting a wall
+	RegainRate = 45, -- studs/s^2 back up to speed after a stall
 	ExcessDecay = 5, -- studs/s^2 bleed when above your current cap (kept momentum)
 	SlopeAccelFactor = 1.3, -- multiplier on g·sin(slope): gentler downhill pull
 	UphillDecelFactor = 0.8, -- climbing genuinely costs speed
@@ -34,6 +36,7 @@ return {
 
 	-- Skid/drift (Mario-Kart mini-turbo, 3 stages)
 	DriftSteerMult = 1.6,
+	DriftBodyYawDeg = 16, -- how far the body swings into a skid; looks only
 	DriftGrip = 3.2,
 	DriftStageTimes = { 1.0, 2.2, 3.5 }, -- s held to reach stage 1/2/3
 	DriftBoostSpeeds = { 60, 66, 72 }, -- cap during release boost per stage
