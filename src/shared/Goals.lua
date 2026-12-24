@@ -28,9 +28,10 @@ function Goals.nextPart(player: Player): any
 end
 
 -- The order NEXT walks a world in: { course, event }. Never the same hill twice running, and
--- never two events without rivals before the first few races.
+-- never two events without rivals before the first few races. The third course of a world
+-- comes second: in the Vale it has the first loop.
 local PLAYLIST = {
-	{ 1, 1 }, { 2, 1 }, { 1, 5 }, { 2, 2 }, { 3, 1 }, { 1, 3 }, { 2, 5 }, { 3, 4 }, { 1, 6 },
+	{ 1, 1 }, { 3, 1 }, { 2, 1 }, { 1, 5 }, { 2, 2 }, { 3, 4 }, { 1, 3 }, { 2, 5 }, { 1, 6 },
 	{ 3, 5 }, { 2, 6 }, { 1, 2 }, { 3, 2 }, { 2, 3 }, { 3, 6 }, { 1, 4 }, { 2, 4 }, { 3, 3 },
 }
 

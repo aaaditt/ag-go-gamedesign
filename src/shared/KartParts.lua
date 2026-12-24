@@ -43,7 +43,7 @@ end
 
 local list: { Part } = {
 	-- FRAME: the body shape
-	{ id = "crate", slot = "frame", name = "Packing Crate", blurb = "Four planks and a dream.", cost = 0, rating = 16, color = rgb(170, 126, 78), mods = {} },
+	{ id = "crate", slot = "frame", name = "Packing Crate", blurb = "Four planks and a dream. Upgrades add skid charge.", cost = 0, rating = 16, color = rgb(170, 126, 78), mods = {} },
 	{ id = "bathtub", slot = "frame", name = "Cast-Iron Tub", blurb = "Hard to stop. Hard to start.", cost = 500, rating = 24, color = rgb(226, 230, 232), mods = { tough = 0.22, topSpeed = 0.05, accel = -0.08 } },
 	{ id = "canoe", slot = "frame", name = "Split Canoe", blurb = "Long, light and floaty.", cost = 750, rating = 27, color = rgb(150, 92, 52), mods = { air = 0.2, topSpeed = 0.05, tough = -0.1 } },
 	{ id = "needle", slot = "frame", name = "Needle Shell", blurb = "Slips through the wind. Hates corners.", cost = 1400, rating = 34, color = rgb(214, 64, 58), mods = { topSpeed = 0.15, handling = -0.07, tough = -0.08 } },
@@ -52,31 +52,31 @@ local list: { Part } = {
 	{ id = "bed", slot = "frame", name = "Four-Poster", blurb = "The canopy catches the wind. You catch some sleep.", cost = 1900, rating = 37, color = rgb(120, 74, 48), mods = { air = 0.18, tough = 0.12, handling = -0.05 } },
 	{ id = "piano", slot = "frame", name = "Grand Piano", blurb = "Heavy, loud and going downhill in C major.", cost = 2200, rating = 39, color = rgb(92, 58, 40), mods = { topSpeed = 0.14, tough = 0.16, accel = -0.1 } },
 	-- ENGINE: pull vs top end
-	{ id = "windup", slot = "engine", name = "Wind-Up Spring", blurb = "Give the key a few turns.", cost = 0, rating = 16, color = rgb(186, 160, 96), mods = {} },
+	{ id = "windup", slot = "engine", name = "Wind-Up Spring", blurb = "Give the key a few turns. Upgrades add pull.", cost = 0, rating = 16, color = rgb(186, 160, 96), mods = {} },
 	{ id = "kettle", slot = "engine", name = "Kettle Boiler", blurb = "Whistles when it's happy. Great pull.", cost = 450, rating = 24, color = rgb(196, 108, 62), mods = { accel = 0.18, topSpeed = -0.03 } },
 	{ id = "twin", slot = "engine", name = "Twin Piston", blurb = "An honest all-rounder.", cost = 900, rating = 29, color = rgb(120, 126, 138), mods = { accel = 0.08, topSpeed = 0.07, air = -0.05 } },
 	{ id = "turbine", slot = "engine", name = "Jar Turbine", blurb = "Slow to spool, then it never stops.", cost = 1500, rating = 36, color = rgb(92, 180, 206), mods = { topSpeed = 0.18, accel = -0.1 } },
 	{ id = "coil", slot = "engine", name = "Storm Coil", blurb = "Instant snap. Rattles the bolts loose.", cost = 1800, rating = 37, color = rgb(150, 110, 236), mods = { accel = 0.24, drift = 0.08, tough = -0.14 } },
 	-- WHEELS: grip vs skid
-	{ id = "spools", slot = "wheels", name = "Cable Spools", blurb = "They were round enough.", cost = 0, rating = 16, color = rgb(158, 116, 70), mods = {} },
+	{ id = "spools", slot = "wheels", name = "Cable Spools", blurb = "They were round enough. Upgrades add steering.", cost = 0, rating = 16, color = rgb(158, 116, 70), mods = {} },
 	{ id = "slicks", slot = "wheels", name = "Soft Slicks", blurb = "Sticky rubber for tidy lines.", cost = 400, rating = 24, color = rgb(232, 88, 70), mods = { handling = 0.14, drift = -0.06 } },
 	{ id = "casters", slot = "wheels", name = "Trolley Casters", blurb = "They'd rather go sideways.", cost = 700, rating = 27, color = rgb(196, 200, 208), mods = { drift = 0.24, handling = -0.05 } },
 	{ id = "tractor", slot = "wheels", name = "Tractor Lugs", blurb = "Rolls over trouble.", cost = 1000, rating = 31, color = rgb(238, 176, 48), mods = { tough = 0.2, accel = 0.06, topSpeed = -0.05 } },
 	{ id = "wire", slot = "wheels", name = "Wire Racers", blurb = "Thin, fast and fragile.", cost = 1500, rating = 34, color = rgb(80, 196, 190), mods = { topSpeed = 0.1, handling = 0.06, tough = -0.12 } },
 	-- NOSE: front aero
-	{ id = "bare", slot = "nose", name = "Bare Board", blurb = "Flat. Honest. Draughty.", cost = 0, rating = 16, color = rgb(150, 116, 76), mods = {} },
+	{ id = "bare", slot = "nose", name = "Bare Board", blurb = "Flat. Honest. Draughty. Upgrades add top speed.", cost = 0, rating = 16, color = rgb(150, 116, 76), mods = {} },
 	{ id = "cone", slot = "nose", name = "Paper Cone", blurb = "Cheap way to cheat the wind.", cost = 350, rating = 23, color = rgb(246, 226, 180), mods = { topSpeed = 0.06, tough = -0.04 } },
 	{ id = "plough", slot = "nose", name = "Snow Plough", blurb = "Shrugs off stalls and shoves.", cost = 600, rating = 26, color = rgb(238, 168, 44), mods = { tough = 0.18, topSpeed = -0.03 } },
 	{ id = "splitter", slot = "nose", name = "Low Splitter", blurb = "Pins the front wheels down.", cost = 950, rating = 30, color = rgb(56, 62, 76), mods = { handling = 0.12, air = -0.08 } },
 	{ id = "lamp", slot = "nose", name = "Lighthouse Lens", blurb = "Smooth glass, smoother air.", cost = 1300, rating = 33, color = rgb(255, 226, 130), mods = { topSpeed = 0.07, drift = 0.07, accel = -0.04 } },
 	-- WING: rear aero
-	{ id = "hoop", slot = "wing", name = "Roll Hoop", blurb = "It's there if you need it.", cost = 0, rating = 16, color = rgb(160, 164, 172), mods = {} },
+	{ id = "hoop", slot = "wing", name = "Roll Hoop", blurb = "It's there if you need it. Upgrades add air time.", cost = 0, rating = 16, color = rgb(160, 164, 172), mods = {} },
 	{ id = "plank", slot = "wing", name = "Plank Spoiler", blurb = "Presses the back end into the road.", cost = 400, rating = 24, color = rgb(172, 118, 66), mods = { handling = 0.09, topSpeed = -0.02 } },
 	{ id = "kite", slot = "wing", name = "Box Kite", blurb = "Hang in the air like you mean it.", cost = 700, rating = 27, color = rgb(238, 96, 84), mods = { air = 0.28, handling = -0.04 } },
 	{ id = "fins", slot = "wing", name = "Twin Fins", blurb = "Holds a slide steady while it charges.", cost = 1000, rating = 30, color = rgb(70, 110, 190), mods = { drift = 0.18, topSpeed = 0.03, air = -0.05 } },
 	{ id = "biplane", slot = "wing", name = "Biplane Stack", blurb = "Two wings. Twice the opinion.", cost = 1500, rating = 34, color = rgb(206, 60, 72), mods = { air = 0.16, handling = 0.1, topSpeed = -0.05 } },
 	-- BLOCK: what you bolt on for weight
-	{ id = "sandbag", slot = "block", name = "Sandbag", blurb = "Sits there. Does its job.", cost = 0, rating = 16, color = rgb(206, 186, 140), mods = {} },
+	{ id = "sandbag", slot = "block", name = "Sandbag", blurb = "Sits there. Does its job. Upgrades add toughness.", cost = 0, rating = 16, color = rgb(206, 186, 140), mods = {} },
 	{ id = "anvil", slot = "block", name = "Anvil", blurb = "Gravity's best friend.", cost = 500, rating = 25, color = rgb(74, 78, 90), mods = { topSpeed = 0.1, tough = 0.08, accel = -0.08, air = -0.08 } },
 	{ id = "cork", slot = "block", name = "Cork Crate", blurb = "Weighs nothing. Bounces off things.", cost = 600, rating = 26, color = rgb(210, 160, 104), mods = { accel = 0.12, air = 0.1, tough = -0.08 } },
 	{ id = "gyro", slot = "block", name = "Gyro Drum", blurb = "Keeps you pointing the right way.", cost = 1100, rating = 31, color = rgb(230, 180, 70), mods = { handling = 0.1, air = 0.08, accel = -0.05 } },
@@ -98,6 +98,10 @@ local DEFAULT_LOADOUT: { [string]: string } =
 local MAX_LEVEL = 5
 local LEVEL_MOD_BONUS = 0.2 -- each level past 1 adds this share to a part's strengths
 local LEVEL_FLAT = 0.006 -- and this much of every stat, so starter parts improve too
+-- a starter part has no strengths to grow, so each level gives it one
+local STARTER_GROWTH = 0.045
+local STARTER_STAT: { [string]: string } =
+	{ crate = "drift", windup = "accel", spools = "handling", bare = "topSpeed", hoop = "air", sandbag = "tough" }
 local LEVEL_RATING = 0.35
 
 local function upgradeCost(part: Part, level: number): number
@@ -126,6 +130,9 @@ local function computeStats(loadout: { [string]: string }, levels: { [string]: n
 			local m = part.mods[s] or 0
 			if m > 0 then
 				m *= 1 + (level - 1) * LEVEL_MOD_BONUS
+			end
+			if STARTER_STAT[part.id] == s then
+				m += (level - 1) * STARTER_GROWTH
 			end
 			out[s] += m + (level - 1) * LEVEL_FLAT
 		end

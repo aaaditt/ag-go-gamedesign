@@ -927,7 +927,7 @@ RunService.RenderStepped:Connect(function(dt)
 		end
 		local veil = hide and 1 or 0
 		if bot.veil ~= veil then -- a few quick steps, so nobody pops
-			bot.veil = math.clamp(veil, bot.veil - 0.25, bot.veil + 0.25)
+			bot.veil = math.clamp(veil, bot.veil - 0.5, bot.veil + 0.5)
 			fade(bot.shownBody, bot.veil)
 		end
 		if bot.plate and math.abs(bot.lift - bot.lifted) > 0.004 then

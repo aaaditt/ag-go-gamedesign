@@ -118,7 +118,7 @@ if fitScale then
 end
 
 -- ============ boiler gauge ============
-local launch = K.frame(gui, UDim2.fromOffset(700, 180), UDim2.new(0.5, 0, 1, -64), nil)
+local launch = K.frame(gui, UDim2.fromOffset(700, 180), UDim2.new(0.5, 0, 1, -8), nil)
 launch.AnchorPoint = Vector2.new(0.5, 1)
 K.fit(launch)
 local launchGlide = HudKit.glide(launch, UDim2.fromOffset(0, 320))

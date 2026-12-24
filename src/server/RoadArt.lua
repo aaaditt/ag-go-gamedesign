@@ -31,13 +31,14 @@ local HALF = 28 -- half the road's width
 local TOP = 1.5 -- the driving surface, above a piece's centre
 local RAIL_TOP = 5.6
 local SKIN_WIDTH = 59 -- runs on under the rails
+local RAIL_PIECE = 3 -- steps to one stripe of a rail, where it runs straight
 local MAX_PIECE = 20 -- steps one long part may cover
 local CHUNK = 40 -- steps of road whose decoration clients show and hide together
 local FINE, BROAD = 2.6, 7 -- what counts as detail and as big (LodChunks.split)
 local SLICE = 0.004 -- seconds of a frame that decorating may take
 -- a long part cuts the corner on a curve; how far it may stray from the true line
-local TILE_BOW, STRIP_BOW, KERB_BOW, LOOP_BOW = 0.08, 0.2, 0.55, 1
-local POST_EVERY, DASH_EVERY, SIGN_EVERY, FLAG_EVERY, PIER_EVERY = 10, 9, 10, 36, 15
+local TILE_BOW, STRIP_BOW, KERB_BOW, LOOP_BOW = 0.08, 0.2, 0.15, 1
+local POST_EVERY, DASH_EVERY, SIGN_EVERY, FLAG_EVERY, PIER_EVERY = 10, 9, 10, 11, 15
 local PAD_STEPS = 3
 local ARCH_GAP, ARCH_LATEST = 500, 700
 local BOOST = Color3.fromRGB(255, 164, 52) -- the same in every world: orange chevrons mean speed
@@ -155,7 +156,9 @@ function RoadArt.dress(course: Course)
 			if step.crest or step.kind == "ramp" then
 				look = style.deck
 			end
-			look = { color = Kit.shade(look.color, rng:NextNumber(0.96, 1.04)), material = look.material }
+			if not theme.ice then -- on a smooth pale sheet every tile would show
+				look = { color = Kit.shade(look.color, rng:NextNumber(0.96, 1.04)), material = look.material }
+			end
 			drawAt(i)
 			local tile = pen:block(
 				"RoadSkin",
@@ -178,12 +181,26 @@ function RoadArt.dress(course: Course)
 		return skin[n] * CFrame.new(x, TOP + y, along)
 	end
 
-	for _, step in steps do
-		local loop = step.kind == "loop"
-		for _, rail in step.rails do
-			rail.Color = step.stripe and theme.railColor or (loop and Kit.BRASS.color or style.rail.color)
-			rail.Material = loop and M.Metal or style.rail.material
+	-- The rails rigs lean on are straight boxes that stick out past each other on a bend, so
+	-- they are invisible too, and what you see runs from joint to joint.
+	i = 1
+	local painted = false
+	while i <= #steps do
+		local loop = steps[i].kind == "loop"
+		local last = math.min(reachFrom(i, loop and LOOP_BOW or STRIP_BOW, false), i + RAIL_PIECE - 1)
+		painted = not painted
+		drawAt(i)
+		local look = { color = painted and theme.railColor or (loop and Kit.BRASS.color or style.rail.color), material = loop and M.Metal or style.rail.material }
+		for _, side in { -1, 1 } do
+			strip("RailFace", i, last, side * (HALF + 0.85), RAIL_TOP / 2, 1.7, RAIL_TOP + 0.4, look)
 		end
+		for k = i, last do
+			for _, rail in steps[k].rails do
+				rail.Transparency = 1
+				rail.CastShadow = false
+			end
+		end
+		i = last + 1
 	end
 
 	-- The surface and the start go out with the shape itself: they are the first things
@@ -219,7 +236,7 @@ function RoadArt.dress(course: Course)
 			else
 				strip("RailCap", i, last, side * (HALF + 0.75), RAIL_TOP + 0.25, 3, 0.9, style.cap)
 				if a.kerb then
-					strip("Curb", i, last, side * (HALF - 1.5), TOP - 0.15, 3, 1, { color = kerbStripe and style.kerb or style.kerb2, material = M.Concrete })
+					strip("Curb", i, last, side * (HALF - 1.5), TOP + 0.15, 3, 1.2, { color = kerbStripe and style.kerb or style.kerb2, material = M.Concrete })
 				else
 					strip("EdgeLine", i, last, side * (HALF - 1.6), TOP - 0.2, 1, 0.8, style.edge)
 				end
@@ -265,6 +282,13 @@ function RoadArt.dress(course: Course)
 				pen:block("Dash", Vector3.new(2.6, 0.3, 2.6), surface(n, 0, -0.08, 0) * CFrame.Angles(0, math.rad(45), 0), style.dash)
 			else
 				pen:block("Dash", Vector3.new(1.8, 0.3, 6), surface(n, 0, -0.08, 0), style.dash)
+			end
+		end
+
+		if theme.ice and step.kind == "road" and n % 2 == 0 and not onPad[n] then -- marks of other people's runners
+			local x = rng:NextNumber(-22, 22)
+			for k = 0, 1 do
+				pen:block("Skate", Vector3.new(0.35, 0.3, rng:NextNumber(9, 16)), surface(n, x + k * 1.7, -0.1, 0) * CFrame.Angles(0, math.rad(rng:NextNumber(-5, 5)), 0), { color = Kit.shade(theme.roadColor, 1.16), material = M.SmoothPlastic })
 			end
 		end
 

@@ -197,11 +197,11 @@ local function makeAurora(count: number)
 	part.Transparency = 1
 	part.Parent = holder
 	auroraPart, auroraYaw = part, nil
-	local width = AURORA_RADIUS * AURORA_SPAN / count * 1.6 -- they overlap, which makes the folds
+	local width = AURORA_RADIUS * AURORA_SPAN / count * 3.4 -- several deep everywhere, so no one ray shows an edge
 	for i = 1, count do
 		local across = (i - 0.5) / count - 0.5
 		local ends = 1 - (math.abs(across) * 2) ^ 3 -- thinner towards both ends of the curtain
-		local clear = 1 - (0.26 + 0.34 * math.abs(math.sin(i * 1.7))) * ends
+		local clear = 1 - (0.12 + 0.17 * math.abs(math.sin(i * 0.9))) * ends
 		local at: { Attachment } = {}
 		for n = 1, 3 do
 			at[n] = Instance.new("Attachment")
@@ -216,7 +216,7 @@ local function makeAurora(count: number)
 			beam.Width1 = width * (n == 1 and 1 or 1.3)
 			beam.LightEmission = 0.6
 			beam.LightInfluence = 0
-			beam.Brightness = 3
+			beam.Brightness = 2.4
 			beam.Color = n == 1 and ColorSequence.new(AURORA_GREEN) or ColorSequence.new(AURORA_TEAL, AURORA_VIOLET)
 			beam.Transparency = n == 1 and NumberSequence.new(1, clear) or NumberSequence.new(clear, 1)
 			beam.Parent = part

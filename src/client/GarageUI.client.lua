@@ -286,6 +286,7 @@ local function makeCard(tray: Tray, id: string, name: string, w: number, h: numb
 	local holder = K.frame(b, UDim2.new(1, -8, 0, h - 58), UDim2.fromOffset(4, 4))
 	local label = K.text(b, name, 22, { Position = UDim2.new(0, 6, 1, -56), Size = UDim2.new(1, -12, 0, 26), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center, TextTruncate = Enum.TextTruncate.AtEnd })
 	local foot = K.frame(b, UDim2.new(1, 0, 0, 26), UDim2.new(0, 0, 1, -29))
+	foot.ZIndex = 3 -- over the lip that `dress` adds
 	K.dress(b, 8)
 	local rim = K.edge(b, 4)
 	rim.Enabled = false
@@ -555,7 +556,7 @@ local function refreshParts(tray: Tray, card: any, levels: { [string]: number },
 		else
 			setFoot(c, afford and "yes" or "no", function(foot)
 				K.icon(foot, "coin", 22, UDim2.new(0.5, -40, 0, 2))
-				K.text(foot, K.comma(part.cost), 22, { Position = UDim2.new(0.5, -13, 0, 0), Size = UDim2.fromOffset(80, 26), FontFace = K.DISPLAY, TextColor3 = afford and K.BAD_INK or K.SAND })
+				K.text(foot, K.comma(part.cost), 22, { Position = UDim2.new(0.5, -13, 0, 0), Size = UDim2.fromOffset(80, 26), FontFace = K.DISPLAY, TextColor3 = afford and K.INK or K.SAND })
 			end)
 		end
 	end

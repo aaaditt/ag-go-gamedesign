@@ -593,7 +593,7 @@ local function clearPerches()
 	end
 end
 
-local LEDGE_GAP = 190 -- studs between one lot of people and the next
+local LEDGE_GAP = 105 -- studs between one lot of people and the next
 type Site = { d: number, side: number, at: Vector3 }
 local function buildPerches()
 	if not playing then
@@ -644,7 +644,7 @@ local function buildPerches()
 		end
 		local here = line:TangentAt(d)
 		for _, step in { -40, -20, 20, 40 } do
-			if line:TangentAt(d + step):Dot(here) < 0.99 or line:UpAt(d + step).Y < 0.93 then
+			if line:TangentAt(d + step):Dot(here) < 0.975 or line:UpAt(d + step).Y < 0.93 then
 				return false
 			end
 		end

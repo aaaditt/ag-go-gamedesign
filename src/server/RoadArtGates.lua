@@ -318,6 +318,15 @@ function Gates.finish(pen: Pen, style: Style, theme: Tracks.Theme, pad: CFrame)
 	local line = pen:block("FinishLine", Vector3.new(76, 0.3, 8), at * CFrame.new(0, 0.05, 21), { color = CREAM, material = M.SmoothPlastic })
 	Kit.chequers(line, Enum.NormalId.Top, 2, 19, INK.color)
 	gate(pen, style, at * CFrame.new(0, 0, 20), "FINISH", "FinishBanner")
+	-- and people on both sides of the last few yards, right behind the winner's shoulder
+	for _, side in { -1, 1 } do
+		local bank = at * CFrame.new(side * 41, 1, 48)
+		for row = 0, 2 do
+			pen:block("Stand", Vector3.new(5, 3 + row * 2.8, 40), bank * CFrame.new(side * (row * 5 - 5), 0.4 + row * 1.4, 0), row % 2 == 0 and style.deck or style.rail)
+			seats(pen, theme.propStyle, bank * CFrame.new(side * (row * 5 - 5), 1.9 + row * 2.8, 0) * deg(0, side * 90, 0), 11, 38, "finish")
+		end
+		Gates.pier(pen, style, theme, bank * CFrame.new(0, -3, 0), 0)
+	end
 
 	for i, side in { -1, 1 } do
 		-- tall flags, bunting between them and across to the gate

@@ -102,8 +102,9 @@ local STARTER_PAINTS = {
 -- behind the rig, in two colours, which everyone in the race can see.
 export type PrizePaint = { id: string, name: string, color: Color3, days: number?, medals: number?, ribbon: { Color3 } }
 local PRIZE_PAINTS: { PrizePaint } = {
-	{ id = "sherbet", name = "Sherbet", days = 3, color = rgb(255, 150, 176), ribbon = { rgb(255, 214, 120), rgb(255, 110, 160) } },
-	{ id = "comet", name = "Comet", days = 7, color = rgb(74, 92, 214), ribbon = { rgb(150, 250, 255), rgb(120, 90, 255) } },
+	{ id = "sherbet", name = "Sherbet", days = 2, color = rgb(255, 150, 176), ribbon = { rgb(255, 214, 120), rgb(255, 110, 160) } },
+	{ id = "comet", name = "Comet", days = 5, color = rgb(74, 92, 214), ribbon = { rgb(150, 250, 255), rgb(120, 90, 255) } },
+	{ id = "ember", name = "Ember", days = 10, color = rgb(150, 34, 40), ribbon = { rgb(255, 210, 90), rgb(255, 60, 30) } },
 	{ id = "bronzeleaf", name = "Bronze Leaf", medals = 15, color = rgb(176, 112, 64), ribbon = { rgb(255, 190, 120), rgb(190, 96, 50) } },
 	{ id = "goldleaf", name = "Gold Leaf", medals = 60, color = rgb(244, 196, 70), ribbon = { rgb(255, 244, 180), rgb(255, 176, 40) } },
 }

@@ -90,7 +90,7 @@ local STYLES: { [string]: Style } = {
 		flags = { rgb(52, 62, 92), rgb(214, 98, 58), rgb(240, 196, 120) },
 	},
 	lantern = {
-		deck = paint(92, 132, 184, M.Glacier),
+		deck = paint(172, 180, 206, M.WoodPlanks),
 		rail = paint(50, 62, 102, M.Metal),
 		cap = paint(214, 226, 242, M.Snow),
 		post = paint(40, 48, 78, M.Metal),

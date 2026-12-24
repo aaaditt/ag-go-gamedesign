@@ -227,9 +227,10 @@ end
 function HudKit.scaler(target: GuiObject): UIScale
 	return K.new("UIScale", {}, target)
 end
-function HudKit.punch(scale: UIScale, from: number, seconds: number?)
-	scale.Scale = from
-	TweenService:Create(scale, TweenInfo.new(seconds or T.enter, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
+-- `rest` is the size it settles at: TextSize stops at 100, so bigger words need it
+function HudKit.punch(scale: UIScale, from: number, seconds: number?, rest: number?)
+	scale.Scale = from * (rest or 1)
+	TweenService:Create(scale, TweenInfo.new(seconds or T.enter, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = rest or 1 }):Play()
 end
 
 -- ============ size ============

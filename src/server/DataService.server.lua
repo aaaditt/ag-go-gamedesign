@@ -835,6 +835,12 @@ reportFinishRemote.OnServerEvent:Connect(function(player, success)
 			newGadget = g.id
 		end
 	end
+	-- a newcomer hasn't found the Gadgets menu yet: put the first few straight on the rig
+	local fitted = newGadget ~= nil and starsNow < 12
+	if fitted then
+		p.gadgetId = newGadget :: string
+		publish(player)
+	end
 	local newWorld: number? = nil
 	for i, w in Tracks.WORLDS do
 		if w.stars > starsBefore and w.stars <= starsNow then
@@ -851,6 +857,7 @@ reportFinishRemote.OnServerEvent:Connect(function(player, success)
 		coins = coins,
 		stars = stars,
 		gadget = newGadget,
+		gadgetFitted = fitted,
 		world = newWorld,
 		paint = wonPaint,
 		jobs = jobNews,

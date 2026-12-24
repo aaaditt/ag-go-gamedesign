@@ -339,18 +339,23 @@ local ring = K.frame(countHolder, UDim2.fromOffset(120, 120), UDim2.fromScale(0.
 ring.AnchorPoint = Vector2.new(0.5, 0.5)
 K.new("UICorner", { CornerRadius = UDim.new(0.5, 0) }, ring)
 local ringStroke = K.new("UIStroke", { Thickness = 10, Transparency = 1, Color = K.BRASS }, ring) :: UIStroke
-local countLabel = K.text(countHolder, "", 150, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(1, 1), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center, TextTransparency = 1 })
+local countLabel = K.text(countHolder, "", 100, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(1, 1), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center, TextTransparency = 1 })
 local countStroke = K.new("UIStroke", { Color = K.INK, Thickness = 6, Transparency = 1 }, countLabel) :: UIStroke
 local countScale = HudKit.scaler(countLabel)
 local countToken = 0
-local function slam(text: string, color: Color3, hold: number)
+local function slam(text: string, color: Color3, hold: number, finish: boolean?)
+	if finish then -- in the open sky left of the gate, and half as big again
+		countHolder.Position = UDim2.fromScale(0.25, 0.3)
+	else
+		placeCount()
+	end
 	Director.hold(hold + HudKit.T.leave)
 	countToken += 1
 	local mine = countToken
 	countLabel.Text = text
 	countLabel.TextColor3 = color
 	countLabel.TextTransparency, countStroke.Transparency = 0, 0
-	HudKit.punch(countScale, 2.1, 0.24)
+	HudKit.punch(countScale, 2.1, 0.24, finish and 1.9 or 1.3)
 	ringStroke.Color, ringStroke.Transparency = color, 0.1
 	ring.Size = UDim2.fromOffset(120, 120)
 	TweenService:Create(ring, TweenInfo.new(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = UDim2.fromOffset(300, 300) }):Play()
@@ -407,7 +412,15 @@ Bus.on("launch", function()
 	end
 end)
 Bus.on("reset", hideHud)
-Bus.on("finished", hideHud)
+Bus.on("finished", function(seconds: number, place: number?, good: boolean?, success: boolean?)
+	hideHud()
+	-- the place, as big as it gets, while the rig is still rolling
+	if success then
+		local won = place == 1
+		local text = isRace() and place and HudKit.place(place):upper() .. (place <= 3 and "!" or "") or ("%.2f s"):format(seconds or 0)
+		slam(text, (won or not isRace()) and K.BRASS or good and K.GOOD or K.CREAM, 1.35, true)
+	end
+end)
 
 local lastWhole = 0
 Bus.on("raceClock", function(seconds: number, countingDown: boolean)

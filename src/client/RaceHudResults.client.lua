@@ -389,7 +389,7 @@ local function newsOf(data: any): { string }
 		table.insert(news, ("%s hands over their paint: %s."):format(Rivals.byId[data.paint].name, Rivals.byId[data.paint].paintName))
 	end
 	if data.gadget and Gadgets.byId[data.gadget] then
-		table.insert(news, ("New gadget: %s."):format(Gadgets.byId[data.gadget].name))
+		table.insert(news, (data.gadgetFitted and "New gadget: %s! It's on your rig." or "New gadget: %s. It's in Gadgets."):format(Gadgets.byId[data.gadget].name))
 	end
 	if data.world and Tracks.WORLDS[data.world] then
 		local name = Tracks.WORLDS[data.world].name
