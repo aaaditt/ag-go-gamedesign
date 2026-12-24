@@ -342,3 +342,23 @@ centre-line dashes, or reduce `BOT_COUNT`.
   restarts. A bug hunt found seven more, fixed: race mode sticking after a reset in a group
   race, personal bests lost when one save fails, empty leaderboards, the countdown running on
   after LEAVE, places matched by name, a crowd leak, a voter told "start" who wasn't racing.
+- 2026-12-24: **P24: more to do on the road.** Four more review rounds.
+  Driving: `RoadRun` blocks two of three lanes with stacks that burst (hay, pots, snowmen,
+  barrels) and lays a boost strip behind the open one; a boosting rig smashes through for
+  free. The top speed follows the slope. Rivals can be bumped. Pads, loops and their exits
+  are stronger. From six stars the course's own rival swaps places with the leader and
+  drives flat out over the last fifth (`Bots.CHASE_*`). Crates hold a surprise gadget, better
+  the further back you are. Skids charge sooner and pay more. The stacks move every day
+  (`RoadDay`). Beat the Clock and Cog Rush have three rivals for company.
+  Looks: rails and kerbs follow bends, crowds and stands at the finish, a big place headline,
+  arrows and lines in loops, faceted mountains, softer aurora, start grid seen from higher up.
+  Reasons to stay: prize paints with ribbons of light on days 2 to 7, 10, 14 and 30 and for
+  medals; a rival's paint brings their hat for your avatar; starter parts grow a stat when
+  upgraded; the first loop is the second race; a newly opened world comes next; the first
+  gadgets fit themselves; the week's course is open to everyone.
+  Fixed: hitting a rail never jolted the camera sideways; one pile cost speed twice.
+  Gold times are 4% quicker than the autopilot; skidding takes about 7% off First Spill.
+  Tested: autopilot on 11 of the 12 courses with the stacks, before the last skid, crate and
+  daily-road changes; after them First Spill (race, clock) and Tidepool Tumble alone, and
+  three clients voting, racing e4t3 and starting a rematch.
+  Last blind reviews (before surprise crates): critic 3.5, young player 3.5 out of 5.

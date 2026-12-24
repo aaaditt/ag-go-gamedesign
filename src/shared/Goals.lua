@@ -31,7 +31,7 @@ end
 -- never two events without rivals before the first few races. The third course of a world
 -- comes second: in the Vale it has the first loop.
 local PLAYLIST = {
-	{ 1, 1 }, { 3, 1 }, { 2, 1 }, { 1, 5 }, { 2, 2 }, { 3, 4 }, { 1, 3 }, { 2, 5 }, { 1, 6 },
+	{ 1, 1 }, { 3, 1 }, { 2, 1 }, { 1, 5 }, { 1, 6 }, { 2, 2 }, { 3, 4 }, { 1, 3 }, { 2, 5 },
 	{ 3, 5 }, { 2, 6 }, { 1, 2 }, { 3, 2 }, { 2, 3 }, { 3, 6 }, { 1, 4 }, { 2, 4 }, { 3, 3 },
 }
 
@@ -56,6 +56,11 @@ function Goals.nextEvent(player: Player, id: string): Challenges.ChallengeDef?
 				end
 			end
 		end
+	end
+	-- one win into a Showdown: the second brings the rival's paint and hat
+	local here = Challenges.byId[id]
+	if here and here.mode == "Showdown" and stars[id] == 1 then
+		return here
 	end
 	-- a world that has just opened comes before the rest of the old one
 	for w = #Tracks.WORLDS, 2, -1 do

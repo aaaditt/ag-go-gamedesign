@@ -41,9 +41,9 @@ return {
 	DriftSteerMult = 1.6,
 	DriftBodyYawDeg = 16, -- how far the body swings into a skid; looks only
 	DriftGrip = 3.2,
-	DriftStageTimes = { 1.0, 2.2, 3.5 }, -- s held to reach stage 1/2/3
-	DriftBoostSpeeds = { 60, 66, 72 }, -- cap during release boost per stage
-	DriftBoostKick = { 5, 9, 14 }, -- studs/s added to whatever speed you carry
+	DriftStageTimes = { 0.6, 1.4, 2.5 }, -- s held to reach stage 1/2/3
+	DriftBoostSpeeds = { 66, 74, 82 }, -- cap during release boost per stage
+	DriftBoostKick = { 9, 14, 20 }, -- studs/s added to whatever speed you carry
 	DriftBoostCeiling = 92,
 	DriftBoostDurations = { 1.0, 1.5, 2.2 }, -- s of boost per stage
 	DriftChargeSteerBonus = 1.6, -- charge rate multiplier at full steering input

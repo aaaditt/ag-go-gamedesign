@@ -37,6 +37,7 @@ type Layout = { props: { [string]: Vector3 }, taken: { [string]: boolean }, gate
 local layouts: { [RaceState.Heat]: Layout } = {}
 
 -- ============ laying out ============
+workspace:SetAttribute("RoadDay", math.floor(os.time() / 86400)) -- RoadRun lays the stacks by it
 local SURFACE = -2.5 -- the line runs 4 studs over the road centre; its top is 1.5 up
 
 -- a spot `side` studs right of the line and `up` studs off the road surface
@@ -98,14 +99,14 @@ local function layOut(heat: RaceState.Heat, def: Challenges.ChallengeDef, botCou
 	elseif def.mode == "GateRun" then
 		addGates(layout, line, def.gates or 0)
 	end
-	if def.bots > 0 then
+	if def.mode == "GrandRace" or def.mode == "Duel" or def.mode == "Showdown" then
 		addCrates(layout, line)
 	end
 	layouts[heat] = layout
 	for member in heat.members do
 		layoutRemote:FireClient(member, layout.props, layout.gates)
 	end
-	Bots.setUp(heat, { count = botCount, cruiseOverride = def.rivalCruise, rivalId = def.rivalId })
+	Bots.setUp(heat, { count = botCount, cruiseOverride = def.rivalCruise, rivalId = def.rivalId, peaceful = def.mode == "BeatClock" or def.mode == "CogRush" })
 	return true
 end
 

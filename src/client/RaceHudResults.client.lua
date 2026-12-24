@@ -192,7 +192,9 @@ nextButton.TextTruncate = Enum.TextTruncate.AtEnd
 local function drawNext()
 	nextDef = challenge and Goals.nextEvent(player, challenge.id)
 	nextButton.Visible = nextDef ~= nil
-	if nextDef then
+	if nextDef and challenge and nextDef.id == challenge.id then
+		nextButton.Text = "REMATCH: ONE MORE WIN FOR THE PAINT"
+	elseif nextDef then
 		local elsewhere = challenge and nextDef.trackId ~= challenge.trackId
 		nextButton.Text = "NEXT: " .. (nextDef.name .. (elsewhere and ", " .. Tracks.byId[nextDef.trackId].name or "")):upper()
 	end

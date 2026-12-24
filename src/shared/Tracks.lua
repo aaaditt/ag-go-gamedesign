@@ -190,8 +190,8 @@ local LANTERN: Theme = {
 	},
 }
 local REEF: Theme = {
-	roadColor = Color3.fromRGB(214, 206, 232),
-	roadMaterial = Enum.Material.Slate,
+	roadColor = Color3.fromRGB(182, 172, 206),
+	roadMaterial = Enum.Material.Concrete,
 	railColor = Color3.fromRGB(236, 118, 158),
 	padColor = Color3.fromRGB(120, 240, 214),
 	propStyle = "reef",

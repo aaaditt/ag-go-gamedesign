@@ -1,7 +1,8 @@
 --!strict
 -- Things to steer for. Every so often two of the road's three lanes are blocked by a stack
 -- of something that bursts, and behind the open one lies a strip that throws you forward.
--- Worked out from the course alone, so every racer, rival and the autopilot agree on it.
+-- Worked out from the course and the day alone, so every racer, rival and the autopilot
+-- agree on it, and tomorrow's road is a new one.
 
 local Tracks = require(script.Parent:WaitForChild("Tracks"))
 local SplineUtil = require(script.Parent:WaitForChild("SplineUtil"))
@@ -15,13 +16,13 @@ local RoadRun = {}
 RoadRun.LANE = 15 -- studs from one lane's middle to the next
 RoadRun.STRIP = 48 -- the strip lies this far past the stacks
 
-local FIRST, LAST = 300, 330 -- clear road at the start and before the finish
+local FIRST, LAST = 290, 330 -- clear road at the start and before the finish
 local APART = 250
 local CRATES, CRATES_APART = 420, 560 -- ChallengeService's rows of gadget crates
 
 function RoadRun.of(track: Instance, line: SplineUtil.Spline, courseId: string): { Run }
 	local def = Tracks.byId[courseId]
-	local rng = Random.new(def and def.world * 31 + def.order * 7 or 1)
+	local rng = Random.new((def and def.world * 31 + def.order * 7 or 1) + ((workspace:GetAttribute("RoadDay") :: number?) or 0) * 101)
 	local jumps: { number }, pads: { number } = {}, {}
 	for _, p in track:GetChildren() do
 		if p:IsA("BasePart") then
@@ -58,7 +59,7 @@ function RoadRun.of(track: Instance, line: SplineUtil.Spline, courseId: string):
 
 	local runs: { Run } = {}
 	local before = 0
-	local d = FIRST
+	local d = FIRST + rng:NextInteger(0, 60)
 	while d < line.total - LAST do
 		if clear(d) then
 			local open = rng:NextInteger(-1, 1)
@@ -67,7 +68,7 @@ function RoadRun.of(track: Instance, line: SplineUtil.Spline, courseId: string):
 			end
 			before = open
 			table.insert(runs, { d = d, open = open })
-			d += APART
+			d += APART + rng:NextInteger(-20, 50)
 		else
 			d += 15
 		end

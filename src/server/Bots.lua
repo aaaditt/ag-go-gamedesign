@@ -55,7 +55,7 @@ local stateRemote = Instance.new("UnreliableRemoteEvent") -- where they are, man
 stateRemote.Name = "BotState"
 stateRemote.Parent = remotes
 
-export type Config = { count: number, cruiseOverride: number?, rivalId: string? }
+export type Config = { count: number, cruiseOverride: number?, rivalId: string?, peaceful: boolean? }
 type Bot = {
 	name: string,
 	dist: number, -- where it is: places and finishing go by this
@@ -76,6 +76,7 @@ type BotGrid = {
 	line: SplineUtil.Spline,
 	first: number, -- grid places taken by players
 	pace: number,
+	peaceful: boolean, -- company in an event against the clock: nobody attacks
 	bots: { Bot },
 	moving: boolean,
 	home: { [any]: number }, -- when each bot or player crossed the line
@@ -150,6 +151,7 @@ function Bots.setUp(heat: RaceState.Heat, config: Config)
 		line = line,
 		first = first,
 		pace = (WORLD_PACE[Tracks.byId[heat.courseId].world] or 1) * (1 + 0.02 * (Tracks.byId[heat.courseId].order - 1)),
+		peaceful = config.peaceful == true,
 		bots = {},
 		moving = false,
 		home = {},
@@ -293,7 +295,7 @@ end
 -- a bot near a player takes a shot, with warning. Stall the bot in time and it can't.
 local function maybeAttack(heat: RaceState.Heat, grid: BotGrid, index: number, now: number)
 	local bot = grid.bots[index]
-	if now < bot.attackAt or now < grid.nextAttack then
+	if grid.peaceful or now < bot.attackAt or now < grid.nextAttack then
 		return
 	end
 	for player in heat.members do

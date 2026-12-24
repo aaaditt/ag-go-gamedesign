@@ -27,15 +27,15 @@ export type ChallengeDef = {
 local WORLD_RATING = { 0, 105, 175, 240 }
 local RUNG = { 0, 8, 16, 24, 32, 45 }
 
--- Gold, in seconds, for a clean run in the starter rig: measured with Autopilot, which never
--- skids or uses a gadget. Measure again when a course or the driving changes.
+-- Gold, in seconds: 4% quicker than Autopilot in the starter rig, which never skids or uses a
+-- gadget, so gold takes some of each. Measure again when a course or the driving changes.
 local GOLD = {
-	e1t1 = 42.5, e1t2 = 51.5, e1t3 = 42.5,
-	e2t1 = 50.5, e2t2 = 63, e2t3 = 54,
-	e3t1 = 60.5, e3t2 = 56, e3t3 = 74.5,
-	e4t1 = 46.5, e4t2 = 48.5, e4t3 = 77.5,
+	e1t1 = 40, e1t2 = 49, e1t3 = 40,
+	e2t1 = 47.5, e2t2 = 57.5, e2t3 = 50.5,
+	e3t1 = 57.5, e3t2 = 53, e3t3 = 70.5,
+	e4t1 = 44, e4t2 = 46, e4t3 = 74,
 }
-local MEDAL_SLACK = { 1.3, 1.1, 1 } -- bronze, silver, gold
+local MEDAL_SLACK = { 1.35, 1.12, 1 } -- bronze, silver, gold
 local MODE_SLACK = { CogRush = 1.15, GateRun = 1.1 } -- cogs and gates pull you off the fast line
 
 local function parFor(t: Tracks.TrackDef, def: ChallengeDef): { number }
@@ -59,8 +59,8 @@ for _, t in Tracks.list do
 	local target = 16 + t.world * 2
 	local ladder: { ChallengeDef } = {
 		{ id = t.id .. "_race", trackId = t.id, name = "Grand Race", blurb = "Eight rigs, one hill. First to the bottom.", mode = "GrandRace", bots = 7, ratingRequired = base + RUNG[1] },
-		{ id = t.id .. "_clock", trackId = t.id, name = "Beat the Clock", blurb = "Finish before the whistle blows.", mode = "BeatClock", bots = 0, ratingRequired = base + RUNG[2], timeLimit = t.timeLimit },
-		{ id = t.id .. "_cogs", trackId = t.id, name = "Cog Rush", blurb = ("Collect %d brass cogs on the way down."):format(target), mode = "CogRush", bots = 0, ratingRequired = base + RUNG[3], cogTarget = target, cogCount = target + 10 },
+		{ id = t.id .. "_clock", trackId = t.id, name = "Beat the Clock", blurb = "Finish before the whistle blows.", mode = "BeatClock", bots = 3, ratingRequired = base + RUNG[2], timeLimit = t.timeLimit },
+		{ id = t.id .. "_cogs", trackId = t.id, name = "Cog Rush", blurb = ("Collect %d brass cogs on the way down."):format(target), mode = "CogRush", bots = 3, ratingRequired = base + RUNG[3], cogTarget = target, cogCount = target + 10 },
 		{ id = t.id .. "_gates", trackId = t.id, name = "Gate Run", blurb = "Thread at least half the gates. A miss costs 4 seconds.", mode = "GateRun", bots = 0, ratingRequired = base + RUNG[4], timeLimit = t.timeLimit + 12, gates = 10 + t.world * 2, gatePenalty = 4 },
 		{ id = t.id .. "_duel", trackId = t.id, name = "Duel", blurb = "One on one. No crowd to hide in.", mode = "Duel", bots = 1, ratingRequired = base + RUNG[5], rivalCruise = t.rivalCruise - 4 },
 		{ id = t.id .. "_showdown", trackId = t.id, name = "Showdown: " .. rival.name, blurb = (rival.look.hat == "none" and "Win twice to earn %s paint." or "Win twice to earn %s paint and their hat."):format(rival.paintName), mode = "Showdown", bots = 1, ratingRequired = base + RUNG[6], rivalCruise = t.rivalCruise, rivalId = t.rivalId, winsNeeded = 2 },

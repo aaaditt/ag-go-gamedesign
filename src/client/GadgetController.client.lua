@@ -32,6 +32,10 @@ local racing = false
 local function equipped(): Gadgets.GadgetDef
 	return Gadgets.byId[(player:GetAttribute("GadgetId") :: string?) or ""] or Gadgets.byId[Gadgets.DEFAULT]
 end
+-- what the button would do now: a find from a crate comes before their own
+local function inHand(): Gadgets.GadgetDef
+	return Gadgets.byId[(player:GetAttribute("CrateGadget") :: string?) or ""] or equipped()
+end
 local function chargesLeft(): number
 	return (player:GetAttribute("GadgetCharges") :: number?) or 0
 end
@@ -113,7 +117,7 @@ end
 local icon: Frame? = nil
 local iconId = ""
 local function refreshButton()
-	local g, n = equipped(), chargesLeft()
+	local g, n = inHand(), chargesLeft()
 	local face = n > 0 and enamel(g) or K.INK2
 	local ink = n > 0 and K.CREAM or K.SAND:Lerp(K.INK2, 0.5)
 	btnGlide.show(racing)
@@ -170,13 +174,14 @@ local lastCharges = 0
 player:GetAttributeChangedSignal("GadgetCharges"):Connect(function()
 	local n = chargesLeft()
 	refreshButton()
-	if racing and n > lastCharges then
+	if racing and n > lastCharges and not player:GetAttribute("CrateGadget") then -- a find has its own fanfare
 		Bus.fire("chargeGained")
 		refilled(n)
 	end
 	lastCharges = n
 end)
 player:GetAttributeChangedSignal("GadgetId"):Connect(refreshButton)
+player:GetAttributeChangedSignal("CrateGadget"):Connect(refreshButton)
 
 local function use()
 	if not racing then
@@ -185,7 +190,7 @@ local function use()
 	if chargesLeft() > 0 then
 		useRemote:FireServer()
 	else
-		Director.say({ kind = "callout", key = "gadget", text = "Empty. Crates refill it" })
+		Director.say({ kind = "callout", key = "gadget", text = "Empty. Grab a crate!" })
 	end
 end
 btn.Activated:Connect(use)
@@ -263,7 +268,7 @@ local function drawDetail()
 end
 
 local function drawShelf()
-	starCount.Text = ("Carry one per race. Crates on the road refill it. You have %d ★"):format((player:GetAttribute("TotalStars") :: number?) or 0)
+	starCount.Text = ("Carry one per race. Crates on the road hold a surprise one. You have %d ★"):format((player:GetAttribute("TotalStars") :: number?) or 0)
 	local mine = equipped().id
 	for id, tile in tiles do
 		local g = Gadgets.byId[id]
@@ -326,7 +331,7 @@ end
 local alarm = 0
 local function warnOf(gadgetId: string?, seconds: number)
 	alarm += 1
-	local mineIs = equipped()
+	local mineIs = inHand()
 	if not ((mineIs.shieldDuration or mineIs.boostCap and mineIs.kind == "self") and chargesLeft() > 0) then
 		attackPlate("INCOMING", K.CORAL, seconds, gadgetId)
 		return
@@ -368,6 +373,14 @@ fxRemote.OnClientEvent:Connect(function(fx: { [string]: any })
 		Bus.fire("powerBoost", fx.cap, fx.duration)
 	elseif action == "shield" then
 		Bus.fire("shield", fx.duration)
+	elseif action == "found" then
+		local g = Gadgets.byId[fx.gadgetId]
+		if g then
+			Bus.fire("foundGadget", g)
+			Bus.fire("chargeGained")
+			K.pop(btn)
+			showPlate(g.name, 2)
+		end
 	elseif action == "used" then
 		local g = Gadgets.byId[fx.gadgetId]
 		if g then

@@ -39,7 +39,26 @@ local charges: { [Player]: number } = {}
 local readyAt: { [Player]: number } = {}
 
 local function gadgetOf(player: Player): Gadgets.GadgetDef
-	return Gadgets.byId[(player:GetAttribute("GadgetId") :: string?) or ""] or Gadgets.byId[Gadgets.DEFAULT]
+	local found = player:GetAttribute("CrateGadget") :: string? -- out of a crate, until it's spent
+	return Gadgets.byId[found or (player:GetAttribute("GadgetId") :: string?) or ""] or Gadgets.byId[Gadgets.DEFAULT]
+end
+
+-- What a crate holds depends on how you are doing: something to hold the lead with in front,
+-- something to catch up with further back. Anyone may find what they haven't unlocked yet.
+local FINDS = {
+	{ "dome", "slick", "slick", "clapper", "kickvalve" },
+	{ "kickvalve", "tether", "popper", "clapper", "coldsnap", "dome" },
+	{ "overdrive", "tether", "arc", "popper", "coldsnap", "stopwatch" },
+}
+local function findFor(player: Player): Gadgets.GadgetDef
+	local place = (player:GetAttribute("RacePosition") :: number?) or 1
+	local pool = FINDS[place == 1 and 1 or place <= 4 and 2 or 3]
+	local had = gadgetOf(player).id
+	local id = pool[math.random(#pool)]
+	while id == had do -- always something new
+		id = pool[math.random(#pool)]
+	end
+	return Gadgets.byId[id]
 end
 
 local function setCharges(player: Player, n: number)
@@ -48,11 +67,15 @@ local function setCharges(player: Player, n: number)
 end
 
 RaceState.onLaunch(function(player)
+	player:SetAttribute("CrateGadget", nil)
 	setCharges(player, gadgetOf(player).charges)
 end)
 
 chargeBus.Event:Connect(function(player: Player)
-	setCharges(player, (charges[player] or 0) + 1)
+	local found = findFor(player)
+	player:SetAttribute("CrateGadget", found.id)
+	setCharges(player, found.charges)
+	fxRemote:FireClient(player, { action = "found", gadgetId = found.id })
 end)
 
 useRemote.OnServerEvent:Connect(function(player)
@@ -61,13 +84,16 @@ useRemote.OnServerEvent:Connect(function(player)
 		return
 	end
 	readyAt[player] = now + COOLDOWN
+	local g = gadgetOf(player)
 	setCharges(player, charges[player] - 1)
+	if charges[player] == 0 then
+		player:SetAttribute("CrateGadget", nil) -- back to their own, empty until the next crate
+	end
 	local jobBus = ServerStorage:FindFirstChild("GadgetJobBus") :: BindableEvent?
 	if jobBus then
 		jobBus:Fire(player)
 	end
 
-	local g = gadgetOf(player)
 	if g.shieldDuration then
 		player:SetAttribute("ShieldUntil", now + g.shieldDuration)
 		fxRemote:FireClient(player, { action = "shield", duration = g.shieldDuration })

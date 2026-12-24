@@ -225,7 +225,7 @@ function RoadArt.dress(course: Course)
 		drawAt(i)
 		if a.kind == "loop" then
 			-- a big loop's pieces don't quite meet: iron behind them, so no sky shows through
-			strip("LoopBack", i, last, 0, -TOP - 1, HALF * 2, 1, { color = dark, material = M.Metal })
+			strip("LoopBack", i, last, 0, -TOP - 1, HALF * 2, 1, { color = Kit.shade(theme.roadColor, 0.72), material = M.SmoothPlastic })
 		end
 		for _, side in { -1, 1 } do
 			if a.kind == "loop" then

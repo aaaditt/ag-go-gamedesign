@@ -434,6 +434,9 @@ Bus.on("raceClock", function(seconds: number, countingDown: boolean)
 	lastWhole = whole
 end)
 
+Bus.on("foundGadget", function(g: { name: string, color: Color3 })
+	callout(g.name .. "!", g.color:Lerp(K.CREAM, 0.25), "callout", "found")
+end)
 Bus.on("overtook", function(name: string?)
 	callout(name and ("Past %s!"):format(name) or "Overtake!", K.GOOD, "place", "place")
 end)

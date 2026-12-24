@@ -54,7 +54,7 @@ local LOOKS: { (Model, CFrame, number) -> () } = {
 	function(m, at, n) -- hay bales
 		for level = 0, n % 2 do
 			local bale = at * CFrame.new(0, 1.5 + level * 2.9, 0) * CFrame.Angles(0, math.rad(level * 24 + n * 9), 0)
-			piece(m, Vector3.new(4.6, 2.9, 3.4), bale, rgb(250, 208, 84), M.Grass)
+			piece(m, Vector3.new(4.6, 2.9, 3.4), bale, rgb(212, 158, 58), M.SmoothPlastic)
 			piece(m, Vector3.new(0.3, 3.05, 3.55), bale * CFrame.new(-1.2, 0, 0), rgb(255, 244, 214), M.SmoothPlastic)
 			piece(m, Vector3.new(0.3, 3.05, 3.55), bale * CFrame.new(1.2, 0, 0), rgb(255, 244, 214), M.SmoothPlastic)
 		end

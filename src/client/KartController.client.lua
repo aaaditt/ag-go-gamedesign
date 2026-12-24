@@ -644,10 +644,10 @@ local function checkRoad(fwd: Vector3, normal: Vector3, dt: number): Vector3
 		fwd = turnToward(fwd, ahead, normal, math.min(over, math.rad(420) * dt))
 	end
 	if room == 0 then
+		railOut, railSide = outward, off > 0 and 1 or -1 -- first: crash() tells which side it was
 		if prevRail == 0 then -- just met it: how hard?
 			crash(speed * velDir:Dot(outward) + shove:Dot(outward) * 0.5)
 		end
-		railOut, railSide = outward, off > 0 and 1 or -1
 	end
 
 	-- the server takes a moment to let go of the rig at the start; that is not a wall

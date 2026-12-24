@@ -1,7 +1,7 @@
 --!strict
 -- Gadgets: the equippable power-ups. Anyone can carry any gadget they have
 -- unlocked; unlocks come from TOTAL STARS, so every mode moves you forward.
--- Crates on the course refill charges mid-race. Icons are drawn by GadgetIcons, by id.
+-- Crates on the course hold a surprise one, for that race only. Icons are drawn by GadgetIcons, by id.
 
 export type GadgetDef = {
 	id: string,

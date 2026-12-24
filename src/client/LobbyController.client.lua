@@ -202,9 +202,11 @@ end
 drawWallet()
 
 -- ============ dock buttons ============
+local dockWords: { [TextButton]: TextLabel } = {}
 local function dockButton(order: number, icon: string, text: string, color: Color3, onClick: () -> ()): TextButton
-	local b = K.iconButton(dock, icon, text, UDim2.new(1, 0, 0, 50), UDim2.new(), color, onClick)
+	local b, words = K.iconButton(dock, icon, text, UDim2.new(1, 0, 0, 50), UDim2.new(), color, onClick)
 	b.LayoutOrder = order
+	dockWords[b] = words
 	return b
 end
 local function leaveCourse()
@@ -231,10 +233,26 @@ local invite = dockButton(5, "people", "INVITE +10%", K.INK2, function()
 end)
 invite.Visible = false
 local canInvite, inPlay = false, false
+-- with a friend about, the button that asks for company takes you to them instead
+local race = dockButton(6, "people", "RACE A FRIEND", K.CORAL, function()
+	local joinQueue = remotes:FindFirstChild("JoinMpQueue")
+	if joinQueue and joinQueue:IsA("RemoteEvent") then
+		joinQueue:FireServer()
+	end
+end)
+race.Visible = false
 local function lastButton() -- one or the other, so the dock never grows into the thumbstick
 	leave.Visible = inPlay
-	invite.Visible = canInvite and not inPlay
+	local friend = player:GetAttribute("FriendHere") == true
+	race.Visible = friend and not inPlay
+	invite.Visible = canInvite and not friend and not inPlay
+	-- at the start line the grid is the view: only pictures there
+	for button, words in dockWords do
+		words.Visible = not inPlay
+		button.Size = inPlay and UDim2.fromOffset(60, 50) or UDim2.new(1, 0, 0, 50)
+	end
 end
+player:GetAttributeChangedSignal("FriendHere"):Connect(lastButton)
 task.spawn(function() -- only where Roblox lets this player invite people
 	local ok, can = pcall(function()
 		return SocialService:CanSendGameInviteAsync(player)
