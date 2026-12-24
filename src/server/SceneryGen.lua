@@ -108,6 +108,8 @@ type Fill = { at: Vector3, radius: number }
 type Scenery = { folder: Folder, fills: { Fill }, lake: { cf: CFrame, size: Vector3 }?, removed: boolean }
 local built: { [string]: Scenery } = {}
 local clearing: { [string]: boolean } = {}
+local wanted: { [string]: boolean } = {} -- its next visitors are waiting for that
+local CLEAR_AT_ONCE, CLEAR_EVERY = 2, 0.05 -- somebody else is racing meanwhile: no hurry
 
 local function smoothstep(t: number): number
 	t = math.clamp(t, 0, 1)
@@ -222,8 +224,10 @@ function SceneryGen.Build(def: TracksConfig.TrackDef, track: Instance)
 
 	task.spawn(function()
 		while clearing[def.id] do -- the last visit's ground is still being taken away
+			wanted[def.id] = true
 			task.wait(0.1)
 		end
+		wanted[def.id] = nil
 		local function alive(): boolean
 			return not scenery.removed
 		end
@@ -464,13 +468,17 @@ function SceneryGen.Remove(id: string)
 			for i = 1, strips do
 				local x = size.X * ((i - 0.5) / strips - 0.5)
 				terrain:FillBlock(scenery.lake.cf * CFrame.new(x, 0, 0), Vector3.new(size.X / strips + 8, size.Y, size.Z), Enum.Material.Air)
-				task.wait()
+				task.wait(wanted[id] and 0 or 0.3)
 			end
 		end
 		for i, fill in scenery.fills do
 			terrain:FillBall(fill.at, fill.radius + 8, Enum.Material.Air)
-			if i % FILLS_PER_FRAME == 0 then
-				task.wait()
+			if wanted[id] then
+				if i % FILLS_PER_FRAME == 0 then
+					task.wait()
+				end
+			elseif i % CLEAR_AT_ONCE == 0 then
+				task.wait(CLEAR_EVERY)
 			end
 		end
 		clearing[id] = nil

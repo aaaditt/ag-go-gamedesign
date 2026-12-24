@@ -9,7 +9,7 @@ local CollectionService = game:GetService("CollectionService")
 -- how far off it is still worth drawing: "Far" is the horizon
 export type Kind = "Big" | "Mid" | "Small" | "Far"
 
-local REMOVE_PER_FRAME = 150
+local REMOVE_PER_FRAME = 60
 local NEON = Enum.Material.Neon
 
 local LodChunks = {}

@@ -379,3 +379,11 @@ centre-line dashes, or reduce `BOT_COUNT`.
   Not done: road wear and joints, more difference between the worlds' funnels and coils.
   Data deletion: `duos` in WorksProfiles_v1 holds friends' user ids as keys, so a request
   from one player also means removing their id from their friends' saves.
+  Fixed while testing: taking an old course away held the game near 10 fps for six seconds in
+  the middle of the next race (hills are now cleared a little at a time); a rival's gadget or
+  bump could knock a rig out of a cannon's flight. Nothing can now.
+  Tested in Studio: autopilot on all 12 courses by the main road, and on all 12 with shortcuts
+  and tricks (one rescue in 24 races, from the cannon bug above; e4t3 and e4t2 clean since, hit
+  in flight on purpose); 41 to 47 fps while racing; three clients voting, racing e4t3 and
+  starting a rematch. Loading a course is still choppy for its first seconds (about 30 fps).
+  Not seen: horns and poses in play, the Duo paint being won, phone and gamepad.

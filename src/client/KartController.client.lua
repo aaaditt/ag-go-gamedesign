@@ -333,6 +333,9 @@ Bus.on("bump", function(away: Vector3)
 	if State.phase ~= "rolling" or raceOver then
 		return
 	end
+	if os.clock() < flyingUntil then
+		return -- fired from a cannon: nobody can knock you short of the far side
+	end
 	shove = away * Tuning.BumpPush
 	speed *= Tuning.BumpCost
 end)
@@ -968,7 +971,7 @@ RunService.Heartbeat:Connect(function(dt)
 		end
 
 		-- stalled by a rival: crawl until it wears off
-		if os.clock() < frozenUntil then
+		if os.clock() < frozenUntil and grounded then -- hit in the air, you stall on landing
 			speed = math.max(math.min(speed, 26), speed - 90 * dt)
 		elseif regain > 0 then -- and then the lost speed comes back quickly
 			if braking or speed >= regain then
@@ -1071,6 +1074,10 @@ RunService.Heartbeat:Connect(function(dt)
 		end
 		flyTricks()
 		local gliding = glideHeld and os.clock() > flyingUntil
+		if cannon and os.clock() < flyingUntil then
+			speed = cannon:GetAttribute("CannonFlat") :: number
+			shove = Vector3.zero
+		end
 		local flat = Vector3.new(headingDir.X, 0, headingDir.Z).Unit * speed
 		velDir = Vector3.new(headingDir.X, 0, headingDir.Z).Unit -- landings re-project from this
 		surfFwd = velDir
