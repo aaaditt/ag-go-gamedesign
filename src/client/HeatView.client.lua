@@ -84,7 +84,7 @@ local function makeTag(name: string, color: Color3, root: BasePart): (BillboardG
 	local tag = K.new("BillboardGui", {
 		Name = "Tag",
 		Size = UDim2.fromOffset(TAG_W, TAG_H),
-		StudsOffsetWorldSpace = Vector3.new(0, 11.5, 0),
+		StudsOffsetWorldSpace = Vector3.new(0, 13, 0),
 		LightInfluence = 0,
 		MaxDistance = TAG_GONE + 20,
 		Adornee = root,
@@ -146,6 +146,7 @@ type Rival = {
 	drift: number, -- studs/s sideways, smoothed
 	turn: number, -- how much the road bends here, + to the left
 	hidden: boolean,
+	veil: number, -- how far faded out: 1 is gone
 	mood: number,
 	hitAt: number,
 	spun: boolean,
@@ -253,6 +254,7 @@ local function makeBot(i: number, count: number, slot: Vector3, name: string, co
 		drift = 0,
 		turn = 0,
 		hidden = false,
+		veil = 0,
 		mood = 0,
 		hitAt = 0,
 		spun = false,
@@ -450,9 +452,9 @@ end)
 local SPEAK_WITHIN = 150
 local WORDY = 0.35
 local quietUntil = 0
--- a yelp from the seat: the same few takes, each rival at their own pitch
+-- a noise from the seat: the same few takes, each rival at their own pitch
 local cries: { [Rival]: Sound } = {}
-local function cry(bot: Rival)
+local function cry(bot: Rival, kind: string)
 	local cam = workspace.CurrentCamera
 	if not cam or (cam.CFrame.Position - bot.root.Position).Magnitude > SPEAK_WITHIN then
 		return
@@ -471,9 +473,10 @@ local function cry(bot: Rival)
 		end)
 	end
 	local voice = s :: Sound
-	local takes = Config.rivalVoice.takes
+	local set = Config.rivalVoice :: any
+	local takes = set[kind] or set[kind .. (bot.who.horn >= 1 and "High" or "Low")]
 	voice.SoundId = "rbxassetid://" .. tostring(takes[math.random(#takes)])
-	voice.PlaybackSpeed = math.clamp(bot.who.horn, 0.8, 1.25) * (0.96 + math.random() * 0.08)
+	voice.PlaybackSpeed = math.clamp(bot.who.horn, 0.85, 1.2) * (0.96 + math.random() * 0.08)
 	voice:Play()
 end
 local function say(bot: Rival, text: string, honk: boolean)
@@ -518,7 +521,7 @@ fxRemote.OnClientEvent:Connect(function(fx: { [string]: any })
 			bot.hitAt = os.clock()
 			bot.spun = SHOVES[fx.gadgetId] == true
 			feel(bot, bot.spun and "dizzy" or "shock", bot.spun and 1.5 or 0.8)
-			cry(bot)
+			cry(bot, "yelp")
 			say(bot, bot.who.hit, false)
 		end
 	end
@@ -567,13 +570,12 @@ local function watchPasses(l: SplineUtil.Spline, at: Vector3, now: number)
 		if ahead then
 			Bus.fire("overtaken", bot.name)
 			feel(bot, bot.who.gloats, 1.8)
+			cry(bot, "laugh")
 			say(bot, bot.who.pass, true)
 		else
 			Bus.fire("overtook", bot.name)
 			feel(bot, bot.who.takes, 1.8)
-			if math.random() < 0.5 then
-				cry(bot)
-			end
+			cry(bot, bot.who.takes == "anger" and "grumble" or "yelp")
 			say(bot, bot.who.passed, math.random() < 0.4)
 		end
 	end
@@ -735,11 +737,13 @@ Players.PlayerRemoving:Connect(function(p)
 	faded[p], fadedAt[p] = nil, nil
 end)
 
--- a rival right in front of the camera, or between it and our rig, turns to glass
-local function inTheWay(at: Vector3, eye: Vector3, mine: Vector3): boolean
+-- a rival right in front of the camera, or between it and our rig, is not drawn at all:
+-- a see-through one is still a mess of wheels across the road
+local function inTheWay(at: Vector3, eye: Vector3, mine: Vector3, already: boolean): boolean
 	local along = mine - eye
-	local t = math.clamp((at - eye):Dot(along) / math.max(along:Dot(along), 1), 0, 0.8)
-	return (at - eye).Magnitude < 22 or (eye + along * t - at).Magnitude < 9
+	local t = math.clamp((at - eye):Dot(along) / math.max(along:Dot(along), 1), 0, 0.7)
+	local more = already and 3 or 0 -- so nobody flickers at the edge of it
+	return (at - eye).Magnitude < 21 + more or (eye + along * t - at).Magnitude < 7 + more
 end
 
 -- ============ near and far ============
@@ -755,7 +759,7 @@ local function swapBody(bot: Rival, body: Model)
 	body:SetAttribute("Mood", bot.feeling)
 	body:PivotTo(bot.root.CFrame)
 	body.Parent = bodiesFolder
-	fade(body, bot.hidden and 0.85 or 0)
+	fade(body, bot.veil)
 end
 local function lookAfter(bot: Rival, now: number)
 	local away = bot.away
@@ -784,7 +788,7 @@ local function lookAfter(bot: Rival, now: number)
 		clear = math.clamp((away - TAG_FULL) / (TAG_GONE - TAG_FULL), 0, 1)
 	end
 	if bot.hidden then
-		clear = math.max(clear, 0.7)
+		clear = 1
 	end
 	clear = math.clamp(clear, bot.tagClear - 0.25, bot.tagClear + 0.25) -- fades, never blinks
 	if math.abs(clear - bot.tagClear) > 0.03 or (clear ~= bot.tagClear and (clear == 0 or clear == 1)) then
@@ -807,11 +811,13 @@ local function sharePlates(cam: Camera)
 	local most = cam.CFrame.UpVector.Y < 0.7 and 0 or 2 -- none in a loop: the road is overhead
 	table.clear(order)
 	for _, bot in bots do
-		local at, onScreen = cam:WorldToViewportPoint(bot.root.Position + Vector3.new(0, 11.5, 0))
+		local at, onScreen = cam:WorldToViewportPoint(bot.root.Position + Vector3.new(0, 13, 0))
 		bot.screenX, bot.screenY = at.X, at.Y
 		-- whoever has one keeps it unless somebody is clearly nearer
 		bot.rank = bot.away * (bot.plate and 0.85 or 1)
-		if onScreen and bot.away < TAG_GONE then
+		-- under way, only whoever is ahead: names behind our own rig are just in the way
+		local inFront = bot.ahead ~= false or not racing
+		if onScreen and inFront and not bot.hidden and bot.away < TAG_GONE then
 			table.insert(order, bot)
 		else
 			bot.plate = false
@@ -873,10 +879,14 @@ RunService.RenderStepped:Connect(function(dt)
 		if not far or (frame + i) % 4 == 0 then
 			pose(bot, i, far and dt * 4 or dt, now, mine)
 		end
-		local hide = mine ~= nil and cam ~= nil and inTheWay(bot.root.Position, eye, mine)
+		local hide = mine ~= nil and cam ~= nil and inTheWay(bot.root.Position, eye, mine, bot.hidden)
 		if hide ~= bot.hidden then
 			bot.hidden = hide
-			fade(bot.shownBody, hide and 0.85 or 0)
+		end
+		local veil = hide and 1 or 0
+		if bot.veil ~= veil then -- a few quick steps, so nobody pops
+			bot.veil = math.clamp(veil, bot.veil - 0.25, bot.veil + 0.25)
+			fade(bot.shownBody, bot.veil)
 		end
 		if bot.plate and math.abs(bot.lift - bot.lifted) > 0.004 then
 			bot.lifted += (bot.lift - bot.lifted) * slide
@@ -886,6 +896,9 @@ RunService.RenderStepped:Connect(function(dt)
 			if bot.home == 0 and line and bot.shown > 0 and bot.target >= line.total - PAD_HALF then
 				homeCount += 1
 				bot.home = homeCount
+				if homeCount <= 3 then
+					cry(bot, "cheer")
+				end
 			end
 			show(bot, moodNow(bot, now))
 			lookAfter(bot, now)

@@ -91,8 +91,8 @@ local PALETTES: { [string]: Palette } = {
 		lake = Enum.Material.Glacier,
 		jagged = true,
 		footing = Enum.Material.Glacier,
-		far = rgb(70, 86, 134), crafts = { "airship", "balloon" },
-		propChance = 0.36, haze = rgb(96, 110, 156), landmarkEvery = 7,
+		far = rgb(112, 120, 168), crafts = { "airship", "balloon" },
+		propChance = 0.36, haze = rgb(168, 156, 196), landmarkEvery = 7,
 	},
 	reef = {
 		valley = Enum.Material.Sand, slope = Enum.Material.Basalt, peak = Enum.Material.Basalt, cap = Enum.Material.Slate,

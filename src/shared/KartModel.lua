@@ -613,7 +613,12 @@ local function cockpit(k: Kit, taken: boolean)
 		k.fine(v(2.7, 0.5, 2.5), at(0, 0.1, 0.1), LEATHER, M.Leather)
 	end
 	local tilt = rot(-35, 0, 0)
-	k.mover("helm", at(0, 1.3, -1.8) * tilt * ALONG_Z, function(wheel)
+	-- an avatar sits taller than our own drivers; AvatarActs puts its hands on this rim
+	local hub = taken and at(0, 1.3, -1.8) or at(0, 2.3, -1.75)
+	if not taken then
+		k.fine(v(0.35, 0.35, 2.4), hub * tilt * at(0, 0, -1.2), k.trim, M.Metal)
+	end
+	k.mover("helm", hub * tilt * ALONG_Z, function(wheel)
 		wheel.Shape = CYL
 		wheel.Size = v(0.3, 1.9, 1.9)
 		wheel.Color, wheel.Material = WOOD, M.Wood

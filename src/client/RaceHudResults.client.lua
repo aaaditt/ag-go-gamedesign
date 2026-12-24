@@ -19,6 +19,7 @@ local Gadgets = require(Shared:WaitForChild("Gadgets"))
 local Goals = require(Shared:WaitForChild("Goals"))
 local HudKit = require(Shared:WaitForChild("HudKit"))
 local K = require(Shared:WaitForChild("UIKit"))
+local PartPicture = require(Shared:WaitForChild("PartPicture"))
 local Quality = require(Shared:WaitForChild("Quality"))
 local Rivals = require(Shared:WaitForChild("Rivals"))
 local Tracks = require(Shared:WaitForChild("Tracks"))
@@ -92,8 +93,11 @@ local rankFill = K.frame(rankTrack, UDim2.fromScale(0, 1), UDim2.new(), K.TEAL, 
 
 local newsLabel = K.text(card, "", 16, { Size = UDim2.new(1, -48, 0, 42), Position = UDim2.fromOffset(24, 241), TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Center, TextColor3 = K.GOOD, FontFace = K.BODY_BOLD })
 -- how close the next part is
-local partLabel = K.text(card, "", 16, { Size = UDim2.new(1, -48, 0, 22), Position = UDim2.fromOffset(24, 285), TextXAlignment = Enum.TextXAlignment.Center })
-local partTrack = K.frame(card, UDim2.new(1, -96, 0, 8), UDim2.fromOffset(48, 309), K.INK2, 4)
+local partLabel = K.text(card, "", 16, { Size = UDim2.new(1, -108, 0, 22), Position = UDim2.fromOffset(84, 283), TextXAlignment = Enum.TextXAlignment.Left })
+local partTrack = K.frame(card, UDim2.new(1, -108, 0, 10), UDim2.fromOffset(84, 308), K.INK2, 5)
+local partDisc = K.frame(card, UDim2.fromOffset(48, 48), UDim2.fromOffset(26, 277), K.INK3, 24) -- a picture of it
+K.new("UIStroke", { Color = K.BRASS, Thickness = 2 }, partDisc)
+local pictured = "" -- the part in the picture
 local partFill = K.frame(partTrack, UDim2.fromScale(0, 1), UDim2.new(), K.BRASS, 4)
 
 -- ============ the board ============
@@ -195,6 +199,15 @@ local function drawNext()
 	local part = Goals.nextPart(player)
 	local coins = (player:GetAttribute("Coins") :: number?) or 0
 	partTrack.Visible = part ~= nil
+	partDisc.Visible = part ~= nil
+	if part and part.id ~= pictured then
+		pictured = part.id
+		local old = partDisc:FindFirstChildOfClass("ViewportFrame")
+		if old then
+			old:Destroy()
+		end
+		PartPicture.draw(partDisc, part)
+	end
 	partLabel.Text = ""
 	if part then
 		K.tween(partFill, 0.4, { Size = UDim2.fromScale(math.clamp(coins / part.cost, 0, 1), 1) })

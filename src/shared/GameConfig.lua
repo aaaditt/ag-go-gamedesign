@@ -68,7 +68,17 @@ return {
 	horn = { 9114661198, 0.9 }, -- bus horn, heard around the rig
 	-- rivals when they are hit or passed: cartoon yelps and grumbles (a person playing a
 	-- seahorse, Pro Sound Effects), pitched per rival
-	rivalVoice = { volume = 0.55, takes = { 9118863343, 9118865866, 9118866347, 9118862378, 9118865249, 9118863348 } },
+	-- What rivals say without words, all from Pro Sound Effects. Laughs come in a high and a
+	-- low set, picked by the rival's own pitch (their horn in HeatView).
+	rivalVoice = {
+		volume = 0.55,
+		yelp = { 9118863343, 9118865866, 9118866347, 9118862378, 9118865249, 9118863348 },
+		laughHigh = { 9119956929, 9119956786, 9119956778, 9114396841 }, -- Teen Girl Giggle, Female Laugh
+		laughLow = { 9116452733, 9116452853, 9116452494 }, -- Male Laugh Reaction, Male Laugh
+		cheerHigh = { 9114398347, 9114398144, 9114398346 }, -- Playful Squeals
+		cheerLow = { 9116452672, 9116452741 }, -- Male Laugh 3, Male Laugh Reaction 1
+		grumble = { 9118480732, 9118480409, 9118480950, 9118479846 }, -- Deep Mumbled Nonsense
+	},
 	friendCoinMultiplier = 1.1, -- while a friend is in the same server
 
 	-- loops that follow the rig: { asset id, loudest volume }

@@ -41,6 +41,12 @@ local function ridge(folder: Folder, cf: CFrame, rng: Random, look: Look)
 	if look.style == "kiln" then -- table mountains in two steps
 		local step = rise * rng:NextNumber(0.35, 0.65)
 		decor(folder, Vector3.new(wide, step - foot, 320), cf * CFrame.new(0, (step + foot) / 2, 0), color, PLASTIC)
+		-- layers of rock, standing out a little, and a skirt of fallen stone
+		for k, part in { 0.9, 0.66, 0.36 } do
+			local deep = k == 2 and color:Lerp(rgb(255, 226, 190), 0.4) or color:Lerp(rgb(120, 58, 56), 0.34)
+			decor(folder, Vector3.new(wide + 14, step * rng:NextNumber(0.07, 0.14), 334), cf * CFrame.new(0, step * part, 0), deep, PLASTIC)
+		end
+		ellipsoid(folder, Vector3.new(wide * 1.35, step * 1.1, 520), cf * CFrame.new(0, -step * 0.12, 0), color:Lerp(rgb(150, 78, 60), 0.25), PLASTIC)
 		decor(folder, Vector3.new(wide * 0.62, rise - step, 250), cf * CFrame.new(rng:NextNumber(-0.15, 0.15) * wide, (rise + step) / 2, 0), color:Lerp(look.haze, 0.18), PLASTIC)
 	elseif look.style == "lantern" then -- sharp peaks with snow on top
 		local top = rise * 1.25

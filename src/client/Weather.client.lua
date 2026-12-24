@@ -175,53 +175,53 @@ local function moveLeaves(eye: CFrame, now: number, dt: number)
 end
 
 -- ============ northern lights (Glacier) ============
--- Curtains of tall soft beams, always the same distance away, like real sky.
-type Ray = { low: Attachment, high: Attachment, angle: number, curtain: number, height: number }
-local AURORA_RADIUS = 620
+-- A curtain of tall thin rays, always the same distance away, like real sky. It drifts round
+-- to hang over the road ahead: a course winds through every heading, and this is what
+-- the world is remembered by.
+--
+-- Each ray is two beams end to end, meeting where it is brightest. One beam that faded at
+-- both ends was never seen: from this far the engine draws a beam as a single piece, so
+-- only the transparency of its two ends counts.
+type Ray = { low: Attachment, mid: Attachment, high: Attachment, across: number, tall: number }
+local AURORA_RADIUS = 900
+local AURORA_SPAN = math.rad(190)
+local AURORA_TURN = 0.9 -- how quickly it comes round, per second
+local AURORA_GREEN, AURORA_TEAL, AURORA_VIOLET = rgb(96, 255, 176), rgb(72, 224, 214), rgb(176, 84, 236)
 local auroraPart: Part? = nil
 local auroraRays: { Ray } = {}
+local auroraYaw: number? = nil
 
-local function makeAurora(curtains: number, perCurtain: number)
+local function makeAurora(count: number)
 	local part = ghostPart("Aurora")
 	part.Size = Vector3.one
 	part.Transparency = 1
 	part.Parent = holder
-	auroraPart = part
-	local span = math.rad(150)
-	for c = 1, curtains do
-		local green = c == 1 and rgb(84, 240, 178) or rgb(80, 206, 236)
-		for i = 1, perCurtain do
-			local low, high = Instance.new("Attachment"), Instance.new("Attachment")
-			low.Parent, high.Parent = part, part
-			local beam = Instance.new("Beam")
-			beam.Attachment0, beam.Attachment1 = low, high
-			beam.FaceCamera = true
-			beam.Segments = 8
-			beam.Width0 = AURORA_RADIUS * span / perCurtain * 1.8 -- the soft edges overlap
-			beam.Width1 = beam.Width0 * 1.15
-			beam.Texture = PUFF
-			beam.TextureMode = Enum.TextureMode.Stretch
-			beam.TextureLength = 1
-			beam.TextureSpeed = 0
-			beam.LightEmission = 1
-			beam.LightInfluence = 0
-			beam.Brightness = 1.6
-			beam.Color = ColorSequence.new(green, rgb(146, 96, 246))
-			beam.Transparency = NumberSequence.new({
-				NumberSequenceKeypoint.new(0, 1),
-				NumberSequenceKeypoint.new(0.22, 0.25 + 0.3 * math.abs(math.sin(i * 1.7))),
-				NumberSequenceKeypoint.new(0.6, 0.65),
-				NumberSequenceKeypoint.new(1, 1),
-			})
-			beam.Parent = part
-			table.insert(auroraRays, {
-				low = low,
-				high = high,
-				angle = (c - 1) * math.rad(170) + (i / perCurtain - 0.5) * span,
-				curtain = c,
-				height = rng:NextNumber(280, 380),
-			})
+	auroraPart, auroraYaw = part, nil
+	local width = AURORA_RADIUS * AURORA_SPAN / count * 1.6 -- they overlap, which makes the folds
+	for i = 1, count do
+		local across = (i - 0.5) / count - 0.5
+		local ends = 1 - (math.abs(across) * 2) ^ 3 -- thinner towards both ends of the curtain
+		local clear = 1 - (0.26 + 0.34 * math.abs(math.sin(i * 1.7))) * ends
+		local at: { Attachment } = {}
+		for n = 1, 3 do
+			at[n] = Instance.new("Attachment")
+			at[n].Parent = part
 		end
+		for n = 1, 2 do
+			local beam = Instance.new("Beam")
+			beam.Attachment0, beam.Attachment1 = at[n], at[n + 1]
+			beam.FaceCamera = true
+			beam.Segments = 1
+			beam.Width0 = width * (n == 1 and 0.92 or 1)
+			beam.Width1 = width * (n == 1 and 1 or 1.3)
+			beam.LightEmission = 0.6
+			beam.LightInfluence = 0
+			beam.Brightness = 3
+			beam.Color = n == 1 and ColorSequence.new(AURORA_GREEN) or ColorSequence.new(AURORA_TEAL, AURORA_VIOLET)
+			beam.Transparency = n == 1 and NumberSequence.new(1, clear) or NumberSequence.new(clear, 1)
+			beam.Parent = part
+		end
+		table.insert(auroraRays, { low = at[1], mid = at[2], high = at[3], across = across, tall = rng:NextNumber(300, 480) })
 	end
 end
 
@@ -230,13 +230,14 @@ local function moveAurora(now: number)
 	rayTurn = rayTurn % RAY_TURNS + 1
 	for i = rayTurn, #auroraRays, RAY_TURNS do
 		local ray = auroraRays[i]
-		local wave = math.sin(now * 0.16 + i * 0.75)
-		local a = ray.angle + 0.05 * math.sin(now * 0.1 + i * 0.4)
-		local r = AURORA_RADIUS + 60 * wave
+		local fold = math.sin(ray.across * 9 + now * 0.22)
+		local a = ray.across * AURORA_SPAN + 0.02 * math.sin(now * 0.3 + i * 0.4)
+		local r = AURORA_RADIUS + 130 * fold
 		local x, z = math.sin(a) * r, -math.cos(a) * r
-		local foot = 80 + ray.curtain * 20 + 26 * math.sin(now * 0.13 + i * 0.5)
+		local foot = 70 + 45 * math.sin(ray.across * 14 - now * 0.17)
 		ray.low.Position = Vector3.new(x, foot, z)
-		ray.high.Position = Vector3.new(x * 1.08, foot + ray.height + 40 * wave, z * 1.08)
+		ray.mid.Position = Vector3.new(x * 1.01, foot + ray.tall * 0.24, z * 1.01)
+		ray.high.Position = Vector3.new(x * 1.06, foot + ray.tall * (1.1 + 0.18 * fold), z * 1.06)
 	end
 end
 
@@ -352,11 +353,7 @@ local function start()
 	if style == "vale" and fancy then
 		makeLeaves(16)
 	elseif style == "lantern" then
-		if fancy then
-			makeAurora(2, 12)
-		else
-			makeAurora(1, 7)
-		end
+		makeAurora(fancy and 34 or 14)
 	elseif style == "reef" then
 		task.spawn(storm)
 	end
@@ -392,6 +389,7 @@ RunService.RenderStepped:Connect(function(dt)
 	lastEye = eye.Position
 	if moved.Magnitude > 60 then
 		velocity = Vector3.zero -- a cut, not a drive
+		auroraYaw = nil
 	else
 		velocity = velocity:Lerp(moved / dt, math.min(1, dt * 5))
 	end
@@ -420,7 +418,12 @@ RunService.RenderStepped:Connect(function(dt)
 	end
 	local aurora = auroraPart
 	if aurora then
-		aurora.CFrame = CFrame.new(eye.Position)
+		if math.abs(eye.LookVector.Y) < 0.6 then -- not in a loop
+			local from = auroraYaw or yaw
+			local turn = (yaw - from + math.pi) % (2 * math.pi) - math.pi
+			auroraYaw = from + turn * (1 - math.exp(-AURORA_TURN * dt))
+		end
+		aurora.CFrame = CFrame.new(eye.Position) * CFrame.Angles(0, auroraYaw or yaw, 0)
 		moveAurora(clock)
 	end
 end)

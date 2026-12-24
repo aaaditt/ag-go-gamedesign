@@ -82,11 +82,12 @@ return {
 
 	-- Body & camera
 	KartSize = Vector3.new(6, 2, 9),
-	CameraDistance = 26,
-	CameraHeight = 9,
-	CameraFOVBase = 70,
-	CameraFOVMax = 94, -- at DownhillMaxSpeed; boosts go past it
-	CameraFOVLimit = 106, -- however many boosts pile up
+	CameraDistance = 22,
+	CameraHeight = 10.5,
+	CameraSlope = 0.75, -- how far the shot tilts with the hill: 0 stays level, 1 follows it
+	CameraFOVBase = 66,
+	CameraFOVMax = 84, -- at DownhillMaxSpeed; boosts go past it
+	CameraFOVLimit = 98, -- however many boosts pile up
 	CameraRollDeg = 2.4, -- tilt into a corner at full speed (more in a skid)
 	CameraLead = 3, -- studs the shot looks into a corner
 

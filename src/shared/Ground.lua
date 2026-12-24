@@ -25,9 +25,9 @@ local byStyle: { [string]: GroundDef } = {
 	},
 	lantern = {
 		colors = {
-			[Enum.Material.Snow] = rgb(170, 192, 236),
-			[Enum.Material.Glacier] = rgb(84, 128, 196),
-			[Enum.Material.Slate] = rgb(56, 64, 102),
+			[Enum.Material.Snow] = rgb(224, 230, 244),
+			[Enum.Material.Glacier] = rgb(142, 178, 216),
+			[Enum.Material.Slate] = rgb(92, 96, 132),
 		},
 	},
 	reef = {

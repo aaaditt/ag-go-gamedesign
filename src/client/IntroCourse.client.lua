@@ -95,7 +95,7 @@ local function rigShot(chassis: BasePart): Shot
 	local flat = Vector3.new(look.X, 0, look.Z)
 	local ahead = flat.Magnitude > 0.01 and flat.Unit or Vector3.zAxis
 	local at = chassis.Position
-	local chase = CFrame.lookAt(at - ahead * Tuning.CameraDistance + Vector3.new(0, Tuning.CameraHeight, 0), at + ahead * 8 + Vector3.new(0, 2, 0))
+	local chase = CFrame.lookAt(at - ahead * Tuning.CameraDistance + Vector3.new(0, Tuning.CameraHeight, 0), at + ahead * 14 + Vector3.new(0, 3, 0))
 	local high = CFrame.lookAt(at - ahead * 95 + Vector3.new(0, 62, 0), at + ahead * 60)
 	return function(a)
 		return high:Lerp(chase, 1 - (1 - a) ^ 3)

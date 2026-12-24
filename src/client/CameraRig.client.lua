@@ -122,7 +122,9 @@ RunService.RenderStepped:Connect(function(dt)
 	-- the outside of the loop, looking at the back of the road.
 	local rigUp = chassis.CFrame.UpVector
 	local tipped = math.clamp((0.8 - rigUp.Y) / 0.35, 0, 1)
-	local forward = flatLook:Lerp(look, tipped)
+	-- On a hill it tilts most of the way with the road, or it would sink to the tarmac
+	-- behind a rig that is heading down.
+	local forward = flatLook:Lerp(look, math.max(tipped, Tuning.CameraSlope))
 	forward = forward.Magnitude > 0.05 and forward.Unit or look
 	local wantUp = Vector3.yAxis:Lerp(rigUp, tipped)
 	local up = smoothedUp:Lerp(wantUp, math.clamp((6 + 8 * tipped) * dt, 0, 1))
@@ -137,12 +139,16 @@ RunService.RenderStepped:Connect(function(dt)
 	local dist = Tuning.CameraDistance * (1 + 0.12 * speedFrac) + stretch * upright
 	local height = Tuning.CameraHeight - 1.6 * math.min(speedFrac, 1) * upright -- low feels fast
 	local targetPos = chassis.Position - forward * dist + smoothedUp * height
+	if smoothedPos then
+		-- carried along with the rig first: easing alone trails by speed / 8, ten studs and more
+		smoothedPos += vel * dt
+	end
 	if smoothedPos and (smoothedPos - targetPos).Magnitude > 150 then
 		smoothedPos = nil -- respawned or changed course: cut, don't fly there
 	end
 	smoothedPos = smoothedPos and smoothedPos:Lerp(targetPos, math.clamp((8 + 10 * tipped) * dt, 0, 1)) or targetPos
 	local right = forward:Cross(smoothedUp)
-	local aim = chassis.Position + forward * 8 + smoothedUp * 2 + right * (lean * Tuning.CameraLead)
+	local aim = chassis.Position + forward * 14 + smoothedUp * 3 + right * (lean * Tuning.CameraLead)
 	local shot = CFrame.lookAt(smoothedPos :: Vector3, aim, smoothedUp)
 
 	local wide = Tuning.CameraFOVBase + (Tuning.CameraFOVMax - Tuning.CameraFOVBase) * speedFrac ^ 1.4
