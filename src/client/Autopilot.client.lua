@@ -16,12 +16,14 @@ local State = require(Shared:WaitForChild("DriveState"))
 local SplineUtil = require(Shared:WaitForChild("SplineUtil"))
 local RaceLine = require(Shared:WaitForChild("RaceLine"))
 local Course = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Course"))
+local RoadRun = require(Shared:WaitForChild("RoadRun"))
 
 local player = Players.LocalPlayer
 local LOOK_AHEAD = 42
 
 local line: SplineUtil.Spline? = nil
 local hint: number? = nil
+local runs: { RoadRun.Run } = {}
 local lastPos: Vector3? = nil
 local racing = false
 local startedAt = 0
@@ -29,7 +31,9 @@ local log = { respawns = {} :: { number }, finished = false, time = 0, place = 0
 
 local function buildLine()
 	hint, lastPos = nil, nil
-	line = RaceLine.fromTrack(Course.of(player))
+	local track = Course.of(player)
+	line = RaceLine.fromTrack(track)
+	runs = track and line and RoadRun.of(track, line, Course.idOf(player)) or {}
 end
 
 local function release()
@@ -108,7 +112,8 @@ RunService.Heartbeat:Connect(function(dt)
 	hint = h
 	log.dist, log.total, log.time = math.floor(d), math.floor(l.total), os.clock() - startedAt
 	local facing = chassis.CFrame * CFrame.Angles(0, -State.slide, 0)
-	local aim = facing:PointToObjectSpace(l:PosAt(math.min(d + LOOK_AHEAD, l.total)))
+	local to = math.min(d + LOOK_AHEAD, l.total)
+	local aim = facing:PointToObjectSpace((RaceLine.frameAt(l, to) * CFrame.new(RoadRun.laneAt(runs, to, 70) or 0, 0, 0)).Position)
 	InputState.steer = math.clamp(aim.X / 10, -1, 1)
 	InputState.throttle = true
 	publish()

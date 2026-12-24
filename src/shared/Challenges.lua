@@ -30,10 +30,10 @@ local RUNG = { 0, 8, 16, 24, 32, 45 }
 -- Gold, in seconds, for a clean run in the starter rig: measured with Autopilot, which never
 -- skids or uses a gadget. Measure again when a course or the driving changes.
 local GOLD = {
-	e1t1 = 45.5, e1t2 = 54, e1t3 = 42.5,
-	e2t1 = 54, e2t2 = 66.5, e2t3 = 57,
-	e3t1 = 61.5, e3t2 = 58, e3t3 = 79.5,
-	e4t1 = 50.5, e4t2 = 51.5, e4t3 = 81.5,
+	e1t1 = 42.5, e1t2 = 51.5, e1t3 = 42.5,
+	e2t1 = 50.5, e2t2 = 63, e2t3 = 54,
+	e3t1 = 60.5, e3t2 = 56, e3t3 = 74.5,
+	e4t1 = 46.5, e4t2 = 48.5, e4t3 = 77.5,
 }
 local MEDAL_SLACK = { 1.3, 1.1, 1 } -- bronze, silver, gold
 local MODE_SLACK = { CogRush = 1.15, GateRun = 1.1 } -- cogs and gates pull you off the fast line
@@ -63,7 +63,7 @@ for _, t in Tracks.list do
 		{ id = t.id .. "_cogs", trackId = t.id, name = "Cog Rush", blurb = ("Collect %d brass cogs on the way down."):format(target), mode = "CogRush", bots = 0, ratingRequired = base + RUNG[3], cogTarget = target, cogCount = target + 10 },
 		{ id = t.id .. "_gates", trackId = t.id, name = "Gate Run", blurb = "Thread at least half the gates. A miss costs 4 seconds.", mode = "GateRun", bots = 0, ratingRequired = base + RUNG[4], timeLimit = t.timeLimit + 12, gates = 10 + t.world * 2, gatePenalty = 4 },
 		{ id = t.id .. "_duel", trackId = t.id, name = "Duel", blurb = "One on one. No crowd to hide in.", mode = "Duel", bots = 1, ratingRequired = base + RUNG[5], rivalCruise = t.rivalCruise - 4 },
-		{ id = t.id .. "_showdown", trackId = t.id, name = "Showdown: " .. rival.name, blurb = ("Win twice to earn %s paint."):format(rival.paintName), mode = "Showdown", bots = 1, ratingRequired = base + RUNG[6], rivalCruise = t.rivalCruise, rivalId = t.rivalId, winsNeeded = 2 },
+		{ id = t.id .. "_showdown", trackId = t.id, name = "Showdown: " .. rival.name, blurb = (rival.look.hat == "none" and "Win twice to earn %s paint." or "Win twice to earn %s paint and their hat."):format(rival.paintName), mode = "Showdown", bots = 1, ratingRequired = base + RUNG[6], rivalCruise = t.rivalCruise, rivalId = t.rivalId, winsNeeded = 2 },
 	}
 	ladders[t.id] = ladder
 	for _, c in ladder do

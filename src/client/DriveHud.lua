@@ -122,7 +122,9 @@ local launch = K.frame(gui, UDim2.fromOffset(700, 180), UDim2.new(0.5, 0, 1, -8)
 launch.AnchorPoint = Vector2.new(0.5, 1)
 K.fit(launch)
 local launchGlide = HudKit.glide(launch, UDim2.fromOffset(0, 320))
-local launchHint = K.text(launch, "", 26, { Size = UDim2.new(1, 0, 0, 40), FontFace = K.DISPLAY, TextXAlignment = CENTER, TextStrokeTransparency = 0.35 })
+local hintPlate = K.frame(launch, UDim2.fromOffset(500, 40), UDim2.fromOffset(100, 0), K.INK, 20)
+hintPlate.BackgroundTransparency = 0.12
+local launchHint = K.text(launch, "", 24, { Size = UDim2.new(1, 0, 0, 40), FontFace = K.DISPLAY, TextXAlignment = CENTER, TextStrokeTransparency = 0.35 })
 local STEAM = 226
 local boiler = K.frame(launch, UDim2.fromOffset(STEAM + 16, 132), UDim2.new(0.5, 0, 0, 48), nil)
 boiler.AnchorPoint = Vector2.new(0.5, 0)

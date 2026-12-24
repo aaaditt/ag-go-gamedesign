@@ -332,9 +332,9 @@ local function trayFor(which: string): Tray
 	trays[which] = tray
 	if which == "paint" then
 		local function pot(id: string, name: string, color: Color3)
-			local card = makeCard(tray, id, name, 96, 87, 5, 9)
+			local card = makeCard(tray, id, name, 79, 68, 6, 8)
 			card.name.Visible = false -- the ticket below says it, larger
-			card.holder.Size = UDim2.new(1, -8, 1, -36)
+			card.holder.Size = UDim2.new(1, -8, 1, -34)
 			card.holder.BackgroundTransparency = 0
 			card.holder.BackgroundColor3 = color
 			K.corner(card.holder, 6)
@@ -583,9 +583,9 @@ local function paintInfo(id: string): (string, string, boolean, string)
 	local wins = K.json(player:GetAttribute("RivalWinsJson"))[id] or 0
 	local open = wins >= 2 or player:GetAttribute("AdminUnlockAll") == true
 	if open then
-		return r.paintName, ("Won from %s."):format(r.name), true, "Yours"
+		return r.paintName, (r.look.hat == "none" and "Won from %s." or "Won from %s. You wear their hat with it."):format(r.name), true, "Yours"
 	end
-	return r.paintName, ("Beat %s twice in a Showdown to win this paint. %d of 2 so far."):format(r.name, wins), false, ("%d of 2"):format(wins)
+	return r.paintName, (r.look.hat == "none" and "Beat %s twice in a Showdown to win this paint. %d of 2 so far." or "Beat %s twice in a Showdown to win this paint and their hat. %d of 2 so far."):format(r.name, wins), false, ("%d of 2"):format(wins)
 end
 
 local function refreshPaint(tray: Tray, card: any)
@@ -597,9 +597,9 @@ local function refreshPaint(tray: Tray, card: any)
 		c.rim.Enabled = pickedId() == id
 		setFoot(c, short, function(foot)
 			if not open then
-				K.icon(foot, "lock", 20, UDim2.fromOffset(12, 3), K.SAND)
+				K.icon(foot, "lock", 14, UDim2.fromOffset(5, 6), K.SAND)
 			end
-			K.text(foot, short, 21, { Position = UDim2.fromOffset(open and 0 or 24, 0), Size = UDim2.new(1, open and 0 or -24, 1, 0), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center, TextColor3 = open and K.PAPER_INK or K.SAND })
+			K.text(foot, short, 16, { Position = UDim2.fromOffset(open and 0 or 18, 0), Size = UDim2.new(1, open and 0 or -18, 1, 0), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center, TextColor3 = open and K.PAPER_INK or K.SAND })
 		end)
 	end
 end

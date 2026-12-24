@@ -1,6 +1,6 @@
 --!strict
 -- The Works League: one rival inventor per track. Beat them in their Showdown
--- (twice) and you win their paint for your own rig.
+-- (twice) and you win their paint for your own rig, and their hat to wear with it.
 
 local DriverModel = require(script.Parent:WaitForChild("DriverModel"))
 
@@ -103,8 +103,14 @@ local STARTER_PAINTS = {
 export type PrizePaint = { id: string, name: string, color: Color3, days: number?, medals: number?, ribbon: { Color3 } }
 local PRIZE_PAINTS: { PrizePaint } = {
 	{ id = "sherbet", name = "Sherbet", days = 2, color = rgb(255, 150, 176), ribbon = { rgb(255, 214, 120), rgb(255, 110, 160) } },
+	{ id = "mint", name = "Mint Fizz", days = 3, color = rgb(150, 230, 190), ribbon = { rgb(240, 255, 200), rgb(70, 220, 160) } },
+	{ id = "firefly", name = "Firefly", days = 4, color = rgb(66, 78, 52), ribbon = { rgb(255, 250, 120), rgb(120, 255, 90) } },
 	{ id = "comet", name = "Comet", days = 5, color = rgb(74, 92, 214), ribbon = { rgb(150, 250, 255), rgb(120, 90, 255) } },
+	{ id = "blossom", name = "Blossom", days = 6, color = rgb(250, 206, 222), ribbon = { rgb(255, 240, 246), rgb(255, 130, 180) } },
+	{ id = "borealis", name = "Borealis", days = 7, color = rgb(34, 72, 92), ribbon = { rgb(110, 255, 190), rgb(180, 90, 240) } },
 	{ id = "ember", name = "Ember", days = 10, color = rgb(150, 34, 40), ribbon = { rgb(255, 210, 90), rgb(255, 60, 30) } },
+	{ id = "royal", name = "Royal", days = 14, color = rgb(88, 36, 124), ribbon = { rgb(255, 214, 110), rgb(190, 90, 255) } },
+	{ id = "eclipse", name = "Eclipse", days = 30, color = rgb(26, 24, 34), ribbon = { rgb(255, 250, 230), rgb(255, 120, 40) } },
 	{ id = "bronzeleaf", name = "Bronze Leaf", medals = 15, color = rgb(176, 112, 64), ribbon = { rgb(255, 190, 120), rgb(190, 96, 50) } },
 	{ id = "goldleaf", name = "Gold Leaf", medals = 60, color = rgb(244, 196, 70), ribbon = { rgb(255, 244, 180), rgb(255, 176, 40) } },
 }

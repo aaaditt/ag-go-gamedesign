@@ -15,6 +15,9 @@ return {
 	FinishDecel = 150, -- after the finish line: stops a 72-speed rig in ~17 studs
 	DownhillMaxSpeed = 72, -- absolute ceiling from gravity alone
 	DownhillStatShare = 0.7, -- how much of a rig's top-speed stat lifts that ceiling
+	-- How steep the road is moves that ceiling: gentle stretches settle lower, steep ones run away
+	SlopeCeiling = { 0.95, 1.13 }, -- times it, on gentle road and on steep
+	SlopeRange = { 0.06, 0.26 }, -- what counts as gentle and steep (how far the nose points down)
 	BoostFade = 16, -- studs/s^2: how a spent boost runs out, instead of hitting a wall
 	RegainRate = 45, -- studs/s^2 back up to speed after a stall
 	ExcessDecay = 5, -- studs/s^2 bleed when above your current cap (kept momentum)
@@ -60,7 +63,8 @@ return {
 	LoopExitLift = 1.12, -- times the downhill ceiling
 	LoopExitDuration = 1.1,
 
-	-- Contact with rivals and walls
+	-- Contact with rivals, walls and the stacks on the road
+	SmashCost = 0.8, -- speed kept after ploughing through a stack; tougher rigs keep more
 	BumpPush = 26, -- studs/s sideways, dying away
 	BumpFade = 5, -- /s
 	BumpCost = 0.94, -- speed kept

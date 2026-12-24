@@ -21,6 +21,7 @@ local K = require(Shared:WaitForChild("UIKit"))
 local KartModel = require(Shared:WaitForChild("KartModel"))
 local Quality = require(Shared:WaitForChild("Quality"))
 local RaceLine = require(Shared:WaitForChild("RaceLine"))
+local RoadRun = require(Shared:WaitForChild("RoadRun"))
 local Rivals = require(Shared:WaitForChild("Rivals"))
 local SplineUtil = require(Shared:WaitForChild("SplineUtil"))
 
@@ -172,6 +173,7 @@ type Rival = {
 	lifted: number,
 }
 local bots: { Rival } = {}
+local runs: { RoadRun.Run } = {} -- the stacks on this course
 local heatId = 0
 local gridKey = ""
 local line: SplineUtil.Spline? = nil
@@ -347,6 +349,10 @@ local function pose(bot: Rival, i: number, dt: number, now: number, mine: Vector
 	local underWay = math.clamp(d / 220, 0, 1)
 	local want = bot.lane + math.sin(d / 95 * who.sway + i * 2.3) * who.weave - bot.turn * who.cut
 	want = math.clamp(bot.slot.X + (want - bot.slot.X) * underWay, -EDGE - 1, EDGE + 1)
+	local gap = RoadRun.laneAt(runs, d, 90) -- through the open lane, not three abreast
+	if gap then
+		want = gap + (i % 3 - 1) * 5
+	end
 	if mine and underWay == 1 then -- give the player room instead of driving through them
 		local at = road:PointToObjectSpace(mine)
 		local side = bot.across - at.X
@@ -445,6 +451,7 @@ gridRemote.OnClientEvent:Connect(function(id: number, courseId: string, looks: {
 		return -- replaced while the course was arriving
 	end
 	line = RaceLine.fromTrack(track)
+	runs = track and line and RoadRun.of(track, line, track.Name) or {}
 	for i, look in looks do
 		bots[i] = makeBot(i, #looks, Grid.slot(first + i), look.name, look.color)
 		pose(bots[i], i, 0, os.clock(), nil)
@@ -785,7 +792,7 @@ local function inTheWay(at: Vector3, eye: Vector3, mine: Vector3, already: boole
 	local along = mine - eye
 	local t = math.clamp((at - eye):Dot(along) / math.max(along:Dot(along), 1), 0, 0.7)
 	local more = already and 3 or 0 -- so nobody flickers at the edge of it
-	return (at - eye).Magnitude < 13 + more or (eye + along * t - at).Magnitude < 5.5 + more
+	return (at - eye).Magnitude < 17 + more or (eye + along * t - at).Magnitude < 5.5 + more
 end
 
 -- ============ near and far ============

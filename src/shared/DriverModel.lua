@@ -236,6 +236,11 @@ end
 local SKINS = { Color3.fromRGB(244, 204, 170), Color3.fromRGB(222, 170, 130), Color3.fromRGB(176, 122, 84), Color3.fromRGB(122, 80, 54), Color3.fromRGB(86, 56, 42) }
 local HAIRS = { Color3.fromRGB(48, 36, 34), Color3.fromRGB(112, 66, 38), Color3.fromRGB(206, 154, 78), Color3.fromRGB(178, 74, 44), Color3.fromRGB(206, 206, 210) }
 local COATS = { Color3.fromRGB(64, 84, 106), Color3.fromRGB(118, 78, 54), Color3.fromRGB(78, 104, 76), Color3.fromRGB(126, 58, 62), Color3.fromRGB(70, 66, 96) }
+-- one rival's hat on its own, for a player's avatar; pieces sit round the middle of a head
+function DriverModel.hat(k: RigKit.Kit, style: Style)
+	hats[style.hat](k, style.hatColor, style.accent)
+end
+
 local HATS = { "cap", "top", "straw", "woolly", "bowler", "kerchief", "none" }
 local HAIRSTYLES = { "short", "long", "bun", "puffs", "braid", "short" }
 

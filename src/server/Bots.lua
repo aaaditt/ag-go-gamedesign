@@ -13,6 +13,7 @@ local SplineUtil = require(Shared:WaitForChild("SplineUtil"))
 local Tracks = require(Shared:WaitForChild("Tracks"))
 local Gadgets = require(Shared:WaitForChild("Gadgets"))
 local Grid = require(Shared:WaitForChild("Grid"))
+local Tuning = require(Shared:WaitForChild("Tuning"))
 local Rivals = require(Shared:WaitForChild("Rivals"))
 local Courses = require(script.Parent:WaitForChild("Courses"))
 local RaceState = require(script.Parent:WaitForChild("RaceState"))
@@ -35,6 +36,13 @@ local WORLD_PACE = { 1, 1.06, 1.12, 1.18 }
 local AHEAD_SPAN, BEHIND_SPAN = 260, 90
 local SQUEEZE_PULL = 1.2 -- /s, how briskly a bot moves to its squeezed place
 local PULL_MIN, PULL_MAX = 0.6, 1.5 -- of its own speed, so it never looks towed
+-- The strongest rival races whoever leads: it swaps places with them down to the last
+-- stretch, then drives flat out in a rig as quick as theirs, so the finish is a real one.
+-- Not for newcomers, who should win a race or two first.
+local CHASE_FROM = 6 -- stars
+local CHASE_UNTIL = 0.8 -- of the course
+local CHASE_SWING = 26 -- studs ahead of the player and behind, by turns
+local CHASE_FINISH = 0.97 -- of the player's own top speed
 local SLOPE_SPEED_BONUS = 1.4 -- downhill tangent multiplier cap
 local SEND_EVERY = 1 / 15
 local PAD_HALF = 25 -- the line ends mid finish pad; racers are home at its near edge
@@ -473,6 +481,12 @@ end
 
 local function moveBots(heat: RaceState.Heat, grid: BotGrid, anyone: boolean, now: number, dt: number)
 	local length = grid.line.total
+	local top, stars = 1, 0 -- the best rig and the most stars among the racers
+	for player in heat.members do
+		top = math.max(top, (player:GetAttribute("StatTopSpeed") :: number?) or 1)
+		stars = math.max(stars, (player:GetAttribute("TotalStars") :: number?) or 0)
+	end
+	local chaser = stars >= CHASE_FROM and grid.bots[#grid.bots] or nil
 	for i, bot in grid.bots do
 		if bot.finished then
 			continue
@@ -483,6 +497,15 @@ local function moveBots(heat: RaceState.Heat, grid: BotGrid, anyone: boolean, no
 		local normal = bot.cruise * slope * (1 + bot.fade * (1 - 2 * through))
 		if bot.own < SURGE_UNTIL then
 			normal *= START_SURGE
+		end
+
+		if bot == chaser and anyone and grid.lead > 250 then
+			if through < CHASE_UNTIL then
+				local aim = grid.lead + CHASE_SWING * math.sin(now * 0.4)
+				normal *= 1 + math.clamp((aim - bot.own) / 90, -0.25, 0.35)
+			else
+				normal = math.max(normal, Tuning.DownhillMaxSpeed * (1 + (top - 1) * Tuning.DownhillStatShare) * CHASE_FINISH)
+			end
 		end
 
 		-- a burst now and then when there is a player to catch, and the odd mistake

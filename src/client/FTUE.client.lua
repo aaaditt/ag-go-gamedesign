@@ -73,6 +73,8 @@ end
 local function choose()
 	if not finished.steer and raceTime > 1.5 then
 		offer("steer", Prompts.get("steer"))
+	elseif not finished.gap and raceTime > 5 then
+		offer("gap", "Aim for the gap! The arrows behind it are a boost.")
 	elseif not finished.glide and missedGlide then
 		-- they just landed, so it is advice for the next jump
 		offer("glide", (Prompts.get("glide"):gsub("^You're flying! Hold", "In the air, hold")))
@@ -108,6 +110,9 @@ Bus.on("skidBoost", function()
 	if not skidKnown() then
 		saveRemote:FireServer(HttpService:JSONEncode({ skidKnown = true }))
 	end
+end)
+Bus.on("laneBoost", function()
+	learn("gap")
 end)
 Bus.on("gadgetUsed", function()
 	learn("gadget")

@@ -10,6 +10,8 @@ local ServerStorage = game:GetService("ServerStorage")
 
 local Tuning = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Tuning"))
 local Rivals = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Rivals"))
+local DriverModel = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("DriverModel"))
+local RigKit = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("RigKit"))
 local KartModel = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("KartModel"))
 local Grid = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Grid"))
 local Course = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Course"))
@@ -56,6 +58,49 @@ local function getSpawnCFrame(player: Player): CFrame
 end
 
 local kartsByPlayer: { [Player]: Model } = {}
+
+-- A rival's paint comes with their hat. It stays on in the yard, where people can see it.
+local DRIVER_HEAD = 2.1 -- the hats are made for a driver with a head this wide
+local function wearHat(player: Player, character: Model)
+	local old = character:FindFirstChild("TrophyHat")
+	if old then
+		old:Destroy()
+	end
+	local paint: string? = nil
+	pcall(function()
+		local cards = HttpService:JSONDecode(player:GetAttribute("CardsJson") :: string)
+		paint = cards[(player:GetAttribute("ActiveCard") :: number?) or 1].paint
+	end)
+	local rival = paint and Rivals.byId[paint]
+	local head = character:FindFirstChild("Head")
+	if not (rival and rival.look.hat ~= "none" and head and head:IsA("BasePart")) then
+		return
+	end
+	local hat = Instance.new("Model")
+	hat.Name = "TrophyHat"
+	local middle = Instance.new("Part")
+	middle.Name = "Middle"
+	middle.Size = Vector3.one * 0.2
+	middle.Transparency = 1
+	middle.CanCollide, middle.CanQuery, middle.CanTouch = false, false, false
+	middle.Anchored = true
+	middle.CFrame = CFrame.new()
+	middle.Parent = hat
+	hat.PrimaryPart = middle
+	DriverModel.hat(RigKit.new(hat, middle, false, rival.color, false, 0), rival.look)
+	hat:ScaleTo(head.Size.Y * 1.2 / DRIVER_HEAD) -- a little large, to go over hair
+	hat:PivotTo(head.CFrame)
+	for _, p in hat:GetDescendants() do
+		if p:IsA("BasePart") then
+			local weld = Instance.new("WeldConstraint")
+			weld.Part0, weld.Part1 = head, p
+			weld.Parent = p
+			p.Massless = true
+			p.Anchored = false
+		end
+	end
+	hat.Parent = character
+end
 
 local function buildKart(player: Player): Model
 	local kart = Instance.new("Model")
@@ -208,6 +253,7 @@ local function spawnKartFor(player: Player, character: Model)
 	placeKart(player, getSpawnCFrame(player), true) -- anchored until launch
 
 	task.wait(0.2) -- let physics settle before seating
+	wearHat(player, character)
 	seatRider(player, kart, character)
 	-- NOTE: network ownership is granted at launch — SetNetworkOwner errors on anchored parts
 end

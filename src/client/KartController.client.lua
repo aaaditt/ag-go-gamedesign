@@ -320,6 +320,21 @@ Bus.on("bump", function(away: Vector3)
 	speed *= Tuning.BumpCost
 end)
 
+-- through a stack on the road: a boosting rig doesn't feel it
+local smashedAt = 0 -- one wall of stacks costs once, however many of them were hit
+Bus.on("smash", function(free: boolean)
+	if State.phase ~= "rolling" or raceOver or free or os.clock() - smashedAt < 0.6 then
+		return
+	end
+	smashedAt = os.clock()
+	local tough = (player:GetAttribute("StatTough") :: number?) or 1
+	speed *= math.min(Tuning.SmashCost + (tough - 1) * 0.25, 0.96)
+end)
+local laneBoost = false -- crossed a boost strip since the last step
+Bus.on("laneBoost", function()
+	laneBoost = true
+end)
+
 local function crash(impact: number)
 	local now = os.clock()
 	if impact > Tuning.CrashFrom and now - crashAt > 0.7 then
@@ -599,7 +614,9 @@ local function checkRoad(fwd: Vector3, normal: Vector3, dt: number): Vector3
 	local pos = chassis.Position
 	if lastPos and dt > 0 then
 		local step = (pos - lastPos).Magnitude / dt
-		if step > 300 then -- put back on the road, not driven
+		-- put back on the road, not driven; or a frame so long that the physics fell behind the
+		-- clock, which looks just like a wall
+		if step > 300 or dt > 0.08 then
 			covered, blockedFor = speed, 0
 		else
 			covered += (step - covered) * (1 - math.exp(-10 * dt))
@@ -652,6 +669,7 @@ local function checkRoad(fwd: Vector3, normal: Vector3, dt: number): Vector3
 end
 
 -- the most a hill alone gives this rig
+local slopeLift = 1 -- see Tuning.SlopeCeiling; eased, so a crest isn't a jerk
 local function ceiling(): number
 	local top = (player:GetAttribute("StatTopSpeed") :: number?) or 1
 	return Tuning.DownhillMaxSpeed * (1 + (top - 1) * Tuning.DownhillStatShare)
@@ -711,6 +729,8 @@ RunService.Heartbeat:Connect(function(dt)
 	prevGrounded = grounded
 
 	-- boost pad pickup
+	onBoostPad = onBoostPad or laneBoost
+	laneBoost = false
 	if onBoostPad then
 		-- a multiple of this rig's own ceiling: a fixed speed did nothing for a fast one
 		boostCap = math.max(boostTimer > 0 and boostCap or 0, ceiling() * Tuning.BoostPadLift)
@@ -828,7 +848,10 @@ RunService.Heartbeat:Connect(function(dt)
 		-- caps: engine / downhill / boost overrides; above cap = gentle bleed
 		-- top speed lifts the DOWNHILL ceiling too; this is a downhill game, so a cap
 		-- shared by every rig would make speed parts pointless
-		local downhillMax = ceiling()
+		local lo, hi = Tuning.SlopeRange[1], Tuning.SlopeRange[2]
+		local steep = math.clamp((-fwdOnSlope.Y - lo) / (hi - lo), 0, 1)
+		slopeLift += (Tuning.SlopeCeiling[1] + (Tuning.SlopeCeiling[2] - Tuning.SlopeCeiling[1]) * steep - slopeLift) * (1 - math.exp(-1.5 * dt))
+		local downhillMax = ceiling() * slopeLift
 		local cap = math.max(boostTimer > 0 and boostCap or 0, downhillMax)
 		if speed > cap then -- a boost that has run out fades; nothing else gets past the cap
 			speed = math.max(cap, math.min(speed, before) - Tuning.BoostFade * dt)
@@ -852,7 +875,7 @@ RunService.Heartbeat:Connect(function(dt)
 		elseif inLoop and normal.Y > 0.9 then
 			inLoop = false
 			if not raceOver then
-				boostCap = math.max(boostTimer > 0 and boostCap or 0, downhillMax * Tuning.LoopExitLift)
+				boostCap = math.max(boostTimer > 0 and boostCap or 0, ceiling() * Tuning.LoopExitLift)
 				boostTimer = math.max(boostTimer, Tuning.LoopExitDuration)
 				speed = math.max(speed, boostCap)
 				State.boostStage = 0

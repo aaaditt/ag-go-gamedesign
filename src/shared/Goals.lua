@@ -57,6 +57,15 @@ function Goals.nextEvent(player: Player, id: string): Challenges.ChallengeDef?
 			end
 		end
 	end
+	-- a world that has just opened comes before the rest of the old one
+	for w = #Tracks.WORLDS, 2, -1 do
+		for _, t in Tracks.list do
+			local first = Challenges.byId[t.id .. "_race"]
+			if t.world == w and t.order == 1 and first.id ~= id and (stars[first.id] or 0) == 0 and (all or (Tracks.worldUnlocked(w, total) and rating >= first.ratingRequired)) then
+				return first
+			end
+		end
+	end
 	for step = 1, #list - 1 do
 		local def = list[(from + step - 1) % #list + 1]
 		if (all or rating >= def.ratingRequired) and (stars[def.id] or 0) < 3 then

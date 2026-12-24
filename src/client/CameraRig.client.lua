@@ -63,6 +63,9 @@ Bus.on("bump", function(away: Vector3)
 	punch(0.6, 0, 0)
 	jolt = -away:Dot(camera.CFrame.RightVector) * 0.9
 end)
+Bus.on("smash", function(free: boolean)
+	punch(free and 0.5 or 1, free and 3 or 0, 0)
+end)
 Bus.on("landed", function(impact: number)
 	punch(math.clamp(impact / 60, 0.2, 1.2), 0, 0)
 	dipSpeed = -math.clamp(impact * 0.4, 6, 30)
@@ -155,6 +158,10 @@ RunService.RenderStepped:Connect(function(dt)
 
 	local dist = Tuning.CameraDistance * (1 + 0.12 * speedFrac) + stretch * upright
 	local height = Tuning.CameraHeight - 1.6 * math.min(speedFrac, 1) * upright -- low feels fast
+	if State.phase == "ready" then -- from higher and further back, the grid is a view and not a jam
+		dist += 7 - 5 * math.min(State.charge, 1)
+		height += 5 - 4 * math.min(State.charge, 1)
+	end
 	local targetPos = chassis.Position - forward * dist + smoothedUp * height
 	if smoothedPos then
 		-- carried along with the rig first: easing alone trails by speed / 8, ten studs and more

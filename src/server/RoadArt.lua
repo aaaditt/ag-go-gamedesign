@@ -146,7 +146,7 @@ function RoadArt.dress(course: Course)
 			if not theme.ice then
 				step.road.Material = M.DiamondPlate
 			end
-			step.road.Color = Kit.shade(theme.roadColor, (i // 4) % 2 == 0 and 0.86 or 0.98)
+			step.road.Color = Kit.shade(theme.roadColor, 0.94)
 		else
 			last, strayed = reachFrom(i, TILE_BOW, true)
 			local up = step.mid.UpVector
@@ -187,8 +187,9 @@ function RoadArt.dress(course: Course)
 	local painted = false
 	while i <= #steps do
 		local loop = steps[i].kind == "loop"
-		local last = math.min(reachFrom(i, loop and LOOP_BOW or STRIP_BOW, false), i + RAIL_PIECE - 1)
-		painted = not painted
+		-- in a loop every step has its own piece, or the corners would stand out like teeth
+		local last = loop and i or math.min(reachFrom(i, STRIP_BOW, false), i + RAIL_PIECE - 1)
+		painted = if loop then (i // RAIL_PIECE) % 2 == 0 else not painted
 		drawAt(i)
 		local look = { color = painted and theme.railColor or (loop and Kit.BRASS.color or style.rail.color), material = loop and M.Metal or style.rail.material }
 		for _, side in { -1, 1 } do
@@ -259,6 +260,15 @@ function RoadArt.dress(course: Course)
 		drawAt(n)
 		pause()
 		if step.kind == "loop" then
+			-- a run of arrows up the middle and a painted line down each side
+			if n % 4 == 0 then
+				for _, side in { -1, 1 } do
+					pen:bar("LoopArrow", surface(n, side * 8, 0.1, step.length * 0.5).Position, surface(n, 0, 0.1, -step.length * 0.4).Position, 1.6, 0.3, skin[n].UpVector, neon(BOOST), 0.5)
+				end
+			end
+			for _, side in { -1, 1 } do
+				strip("LoopLine", n, n, side * 23, TOP - 0.3, 1.2, 0.9, { color = Kit.CREAM, material = M.SmoothPlastic })
+			end
 			if n % 6 == 0 then
 				pen:block("LoopRib", Vector3.new(61, 3.4, 1.8), step.mid * CFrame.new(0, -TOP - 1.7, 0), style.frame)
 			end
