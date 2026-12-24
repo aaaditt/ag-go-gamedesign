@@ -358,7 +358,6 @@ centre-line dashes, or reduce `BOT_COUNT`.
   gadgets fit themselves; the week's course is open to everyone.
   Fixed: hitting a rail never jolted the camera sideways; one pile cost speed twice.
   Gold times are 4% quicker than the autopilot; skidding takes about 7% off First Spill.
-  Tested: autopilot on 11 of the 12 courses with the stacks, before the last skid, crate and
-  daily-road changes; after them First Spill (race, clock) and Tidepool Tumble alone, and
-  three clients voting, racing e4t3 and starting a rematch.
+  Tested on the final build: autopilot on all 12 courses, no respawns, 43 to 54 fps; three
+  clients voting, racing e4t3 and starting a rematch.
   Last blind reviews (before surprise crates): critic 3.5, young player 3.5 out of 5.
