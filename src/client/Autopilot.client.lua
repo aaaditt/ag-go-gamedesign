@@ -12,6 +12,7 @@ local HttpService = game:GetService("HttpService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Bus = require(Shared:WaitForChild("ClientBus"))
 local InputState = require(Shared:WaitForChild("InputState"))
+local State = require(Shared:WaitForChild("DriveState"))
 local SplineUtil = require(Shared:WaitForChild("SplineUtil"))
 local RaceLine = require(Shared:WaitForChild("RaceLine"))
 local Course = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Course"))
@@ -106,7 +107,8 @@ RunService.Heartbeat:Connect(function(dt)
 	local d, h = l:NearestDist(pos, hint)
 	hint = h
 	log.dist, log.total, log.time = math.floor(d), math.floor(l.total), os.clock() - startedAt
-	local aim = chassis.CFrame:PointToObjectSpace(l:PosAt(math.min(d + LOOK_AHEAD, l.total)))
+	local facing = chassis.CFrame * CFrame.Angles(0, -State.slide, 0)
+	local aim = facing:PointToObjectSpace(l:PosAt(math.min(d + LOOK_AHEAD, l.total)))
 	InputState.steer = math.clamp(aim.X / 10, -1, 1)
 	InputState.throttle = true
 	publish()

@@ -189,7 +189,7 @@ local LANTERN: Theme = {
 	},
 }
 local REEF: Theme = {
-	roadColor = Color3.fromRGB(156, 146, 196),
+	roadColor = Color3.fromRGB(196, 186, 226),
 	roadMaterial = Enum.Material.Slate,
 	railColor = Color3.fromRGB(236, 118, 158),
 	padColor = Color3.fromRGB(120, 240, 214),

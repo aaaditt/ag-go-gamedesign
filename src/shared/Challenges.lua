@@ -30,10 +30,10 @@ local RUNG = { 0, 8, 16, 24, 32, 45 }
 -- Gold, in seconds, for a clean run in the starter rig: measured with Autopilot, which never
 -- skids or uses a gadget. Measure again when a course or the driving changes.
 local GOLD = {
-	e1t1 = 50, e1t2 = 58, e1t3 = 53,
-	e2t1 = 62, e2t2 = 75, e2t3 = 66,
-	e3t1 = 72, e3t2 = 69, e3t3 = 96,
-	e4t1 = 56, e4t2 = 62, e4t3 = 98,
+	e1t1 = 46, e1t2 = 56, e1t3 = 50.5,
+	e2t1 = 56.5, e2t2 = 68, e2t3 = 63.5,
+	e3t1 = 67.5, e3t2 = 65, e3t3 = 88,
+	e4t1 = 53.5, e4t2 = 57, e4t3 = 89.5,
 }
 local MEDAL_SLACK = { 1.3, 1.1, 1 } -- bronze, silver, gold
 local MODE_SLACK = { CogRush = 1.15, GateRun = 1.1 } -- cogs and gates pull you off the fast line
