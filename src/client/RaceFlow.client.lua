@@ -76,6 +76,16 @@ Bus.on("reset", function()
 	gatePenalty = 0
 end)
 
+local answered = false
+task.spawn(function()
+	local reward = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("RewardFx") :: RemoteEvent
+	reward.OnClientEvent:Connect(function(data: any)
+		if type(data) == "table" and data.finish then
+			answered = true
+		end
+	end)
+end)
+
 local function finishRace(success: boolean, failReason: string?)
 	state = "Finished"
 	local t = os.clock() - raceStart
@@ -91,7 +101,19 @@ local function finishRace(success: boolean, failReason: string?)
 	end
 	local report = ReplicatedStorage.Remotes:FindFirstChild("ReportFinish")
 	if report and report:IsA("RemoteEvent") then
-		report:FireServer(success, DriveState.style) -- the server times the run itself
+		-- The server times the run itself. It sees the rig a moment late, and if that looks short
+		-- of the line it says nothing: ask again until the reward comes.
+		local style = DriveState.style
+		answered = false
+		task.spawn(function()
+			for _ = 1, 8 do
+				report:FireServer(success, style)
+				task.wait(0.5)
+				if answered or state ~= "Finished" then
+					return
+				end
+			end
+		end)
 	end
 	Bus.fire("finished", t, place, good, success, failReason)
 end

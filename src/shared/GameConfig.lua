@@ -9,11 +9,12 @@
 return {
 	-- ===== Sounds =====
 	-- { asset id, volume, pitch }. Keep pitch near 1: speeding a sound up is what
-	-- made the old ones feel rushed. id 0 = silent.
+	-- made the old ones feel rushed. id 0 = silent. SoundController also holds every one of
+	-- them to about twice the level of the engine and music under it.
 	sounds = {
-		uiClick = { 138409154614452, 0.5 }, -- Toggle Click
+		uiClick = { 138409154614452, 0.3 }, -- Toggle Click
 		uiOpen = { 9119719993, 0.35 }, -- Switches Clicks
-		countTick = { 106623224876186, 0.8 }, -- Tiny Click
+		countTick = { 106623224876186, 0.7 }, -- Tiny Click
 		countGo = { 9114402205, 0.35 }, -- car horn
 		fitted = { 9118046636, 0.7 }, -- Ratchet Wrench
 		buy = { 9113728625, 0.6 }, -- Cash Register
@@ -24,26 +25,28 @@ return {
 		shieldBlocked = { 9125782644, 0.8 }, -- Pot Clank
 		frozen = { 9114277402, 0.6 }, -- Electric Zaps
 		gadget = { 9126229255, 0.7 }, -- Whoosh By, for a gadget without a sound of its own
-		incoming = { 80890994815283, 0.5 }, -- Warning Beeps
-		crate = { 9120957636, 0.45 }, -- Wood Crash
+		incoming = { 80890994815283, 0.32, 0.92 }, -- Warning Beeps
+		crate = { 9117841338, 0.35, 0.95 }, -- Pop, Hollow, Airy
 		coin = { 130378474223829, 0.5 }, -- Coin Pickup
-		gatePassed = { 9126073001, 0.5 }, -- Bell Tone Ding
+		gatePassed = { 9126073001, 0.35 }, -- Bell Tone Ding
 		gateMissed = { 91501650514390, 0.4 }, -- Error Buzz
-		star = { 9126073318, 0.6 }, -- Bell Tone Ding, longer
-		bump = { 9126155907, 0.7 }, -- Undercarriage Bump: rig against rig, and lower against a wall
+		star = { 9126073318, 0.4 }, -- Bell Tone Ding, longer
+		bump = { 9126155907, 0.5 }, -- Undercarriage Bump: rig against rig, and lower against a wall
 		land = { 9126155907, 0.5 }, -- Undercarriage Bump
 		finishWin = { 9120974700, 0.7 }, -- crowd surge
 		finishLose = { 96795857757261, 0.4 }, -- Power Down
-		stingFirst = { 9114898154, 0.45 }, -- Kazoo Fanfare 5: first over the line
-		stingGood = { 9114898444, 0.4 }, -- Kazoo Fanfare 3: a good finish
-		rankUp = { 9114898840, 0.45 }, -- Kazoo Fanfare 9, over the bell below
-		rankBell = { 132377870366381, 0.5 }, -- Clear Bell Ding
-		perfectLaunch = { 132377870366381, 0.55 }, -- Clear Bell Ding
+		stingFirst = { 9120365870, 0.5 }, -- Drum Stings 2, snare roll to a cymbal crash: first over the line
+		stingGood = { 9120365917, 0.4 }, -- Drum Stings 1: a good finish
+		rankUp = { 9120365870, 0.45 }, -- Drum Stings 2, over the bell below
+		rankBell = { 132377870366381, 0.35 }, -- Clear Bell Ding
+		perfectLaunch = { 132377870366381, 0.35 }, -- Clear Bell Ding
 		skidStage = { 9118046636, 0.5 }, -- Ratchet Wrench: the skid winds up a notch
-		overtook = { 9126073026, 0.4 }, -- Bell Tone Ding, short
+		overtook = { 9125648149, 0.45, 1.12 }, -- Zoom Up
 		overtaken = { 9119226279, 0.5 }, -- Slow Whoosh, Airy Rumble
-		finalStretch = { 9113584754, 0.5 }, -- Brass Hand Bell: the last-lap bell
-		gateBell = { 9114556826, 0.5 }, -- Gas Pump Bell: the group race vote opens
+		finalStretch = { 9113584754, 0.4 }, -- Brass Hand Bell: the last-lap bell
+		leadTaken = { 9113966034, 0.4 }, -- Crash Cymbal: into first place
+		leadLost = { 9113552058, 0.4, 0.85 }, -- Boom, Deep Resonant Impact: out of it
+		gateBell = { 9114556826, 0.35 }, -- Gas Pump Bell: the group race vote opens
 		wipeShut = { 9113059926, 0.35 }, -- Air Chuff: the shutters close
 		wipeOpen = { 9119226279, 0.35 }, -- Slow Whoosh, Airy Rumble: and open
 		-- gadgets (the Glass Dome is `shield`)
@@ -66,7 +69,7 @@ return {
 		partyHorn = { 9117240781, 9117240797, 9117241248, 9117241274, 9117241450, 9117241455, 9117241719 }, -- Party Horns
 	} :: { [string]: { number } },
 
-	horn = { 9114661198, 0.9 }, -- bus horn, heard around the rig
+	horn = { 9114661198, 0.55 }, -- bus horn, heard around the rig
 	-- Horns that come with a prize paint (Rivals). The same sounds as elsewhere in this file,
 	-- played as notes: { seconds in, pitch, seconds long }
 	horns = {
@@ -81,7 +84,7 @@ return {
 	-- What rivals say without words, all from Pro Sound Effects. Laughs come in a high and a
 	-- low set, picked by the rival's own pitch (their horn in HeatView).
 	rivalVoice = {
-		volume = 0.55,
+		volume = 0.4,
 		yelp = { 9118863343, 9118865866, 9118866347, 9118862378, 9118865249, 9118863348 },
 		laughHigh = { 9119956929, 9119956786, 9119956778, 9114396841 }, -- Teen Girl Giggle, Female Laugh
 		laughLow = { 9116452733, 9116452853, 9116452494 }, -- Male Laugh Reaction, Male Laugh
@@ -91,21 +94,24 @@ return {
 	},
 	friendCoinMultiplier = 1.1, -- while a friend is in the same server
 
-	-- loops that follow the rig: { asset id, loudest volume }
+	-- Loops that follow the rig: { asset id, level }. A level is how loud it is HEARD with the
+	-- sliders where they start (0.1 is as loud as the music). SoundController measures each
+	-- recording as it plays and sets the volume from that, so quiet takes come up too.
 	loops = {
-		purr = { 9116389552, 0.35 }, -- Deep Fluttering Purr: standing still and pulling away
-		engine = { 9112787518, 0.32 }, -- Go Kart Engine Constant
-		whir = { 9125784565, 0.14 }, -- Propeller Whir: top speed and boosts
-		boiler = { 9119525460, 0.22 }, -- Air Hiss: steam building on the launcher
-		wind = { 9125742262, 0.45 }, -- Airy Whooshing
-		glide = { 9125597791, 0.45 }, -- Hang Glider, Fabric Flapping
-		rollRough = { 9114206844, 0.28 }, -- Dumpster Rumble: wood and stone under the wheels
-		rollGrit = { 9118029220, 0.22 }, -- Raining Sand: grit under the wheels
-		rollIce = { 9119525460, 0.09 }, -- Air Hiss: runners on ice
-		skidStone = { 9120399077, 0.26 }, -- Long Tire Squeal
-		skidDirt = { 9118771237, 0.45 }, -- Sand Slide
-		skidIce = { 9119195079, 0.45 }, -- Slice Ice, Big Slide
-		scrape = { 9112832551, 0.32 }, -- Muffler Drag: along the rail
+		purr = { 9116389552, 0.06 }, -- Deep Fluttering Purr: standing still and pulling away
+		engine = { 9112787518, 0.13 }, -- Go Kart Engine Constant
+		whir = { 9125784565, 0.05 }, -- Propeller Whir: top speed and boosts
+		boiler = { 9119525460, 0.07 }, -- Air Hiss: steam building on the launcher
+		wind = { 9125742262, 0.11 }, -- Airy Whooshing
+		glide = { 9125597791, 0.07 }, -- Hang Glider, Fabric Flapping
+		rollRough = { 9114206844, 0.06 }, -- Dumpster Rumble: wood and stone under the wheels
+		rollGrit = { 9118029220, 0.05 }, -- Raining Sand: grit under the wheels
+		rollIce = { 9119525460, 0.05 }, -- Air Hiss: runners on ice
+		skidStone = { 9120399077, 0.07 }, -- Long Tire Squeal
+		skidDirt = { 9118771237, 0.08 }, -- Sand Slide
+		skidIce = { 9119195079, 0.08 }, -- Slice Ice, Big Slide
+		scrape = { 9112832551, 0.07 }, -- Muffler Drag: along the rail
+		rival = { 9112787518, 0.09 }, -- the same engine: whoever is closest, from where they are
 	} :: { [string]: { number } },
 	-- What each road material sounds like: shares of rollRough, rollGrit and rollIce, and
 	-- which skid it makes. Anything else sounds like Slate.
@@ -131,9 +137,9 @@ return {
 		slamBody = { 9126155907, 0.7, 0.8 }, -- Undercarriage Bump, low
 		spin = { 9126229255, 0.6, 1 }, -- Whoosh By: a trick
 		spinAir = { 9119227893, 0.3, 1 }, -- Slow Whoosh, Beefy: under it
-		chordLow = { 132377870366381, 0.45, 0.8 }, -- Clear Bell Ding, three notes of a major chord
-		chordMid = { 132377870366381, 0.4, 1 },
-		chordHigh = { 132377870366381, 0.4, 1.2 },
+		chordLow = { 132377870366381, 0.3, 0.8 }, -- Clear Bell Ding, three notes of a major chord
+		chordMid = { 132377870366381, 0.28, 1 },
+		chordHigh = { 132377870366381, 0.28, 1.2 },
 		landAir = { 9125648149, 0.4, 1 }, -- Zoom Up: the boost a landed trick pays
 		thud = { 9126155907, 0.8, 0.8 }, -- Undercarriage Bump, muffled: landed mid-trick
 		jet = { 9125578928, 0.6, 1 }, -- Giant Steam Chuff: a geyser throws you
@@ -146,21 +152,23 @@ return {
 		roller = { 9114206844, 0.6, 0.85 }, -- Dumpster Rumble
 		stomper = { 9113552058, 0.7, 1 }, -- Boom, Deep Resonant Impact
 		sweeper = { 9120829478, 0.7, 0.9 }, -- Wood Creak
-		doors = { 9120957636, 0.5, 0.9 }, -- Wood Crash, only its first knock
+		doors = { 9120957636, 0.3, 0.8 }, -- Wood Crash, only its first knock
 		geyser = { 9119525460, 0.6, 0.95 }, -- Air Hiss
-		bumpers = { 132377870366381, 0.6, 0.85 }, -- Clear Bell Ding, its pitch wobbled into a boing
+		bumpers = { 132377870366381, 0.35, 0.85 }, -- Clear Bell Ding, its pitch wobbled into a boing
 	} :: { [string]: { number } },
 	-- how each engine part sounds: pitch, loudness
 	engineVoice = {
-		windup = { 1.06, 0.55 },
+		windup = { 1.06, 0.85 },
 		kettle = { 0.86, 0.9 },
 		twin = { 0.95, 1.05 },
-		turbine = { 1.08, 0.8 },
-		coil = { 1.12, 0.7 },
+		turbine = { 1.08, 0.95 },
+		coil = { 1.12, 0.9 },
+		cuckoo = { 1.16, 0.85 },
 	} :: { [string]: { number } },
 
 	-- What a place sounds like. A bed is short takes laid over each other so no seam is
-	-- heard; spots are single sounds now and then, somewhere around you.
+	-- heard; spots are single sounds now and then, somewhere around you. Only the yard has
+	-- those: birds and chimes make a race feel peaceful.
 	ambience = {
 		yard = {
 			every = { 14, 30 },
@@ -180,41 +188,21 @@ return {
 			beds = {
 				{ volume = 0.35, takes = { 9114518794, 9114518578 } }, -- Foliage Rustle, Breeze
 			},
-			spots = {
-				{ 9114894182, 0.4 }, -- Bird Trill, Three Short Bursts
-				{ 9114892615, 0.35 }, -- Bird Chortle, High Pitched Trill
-				{ 9113845099, 0.3 }, -- Cockatiel, Whistling Chirps
-				{ 9114892161, 0.4 }, -- Jungle Bird, Distant
-				{ 9120829478, 0.5 }, -- Wood Creak: a mill turning
-				{ 9118714213, 0.4 }, -- Rope Creaks: sails and rigging
-				{ 9116204459, 0.3 }, -- Lamb, Distant Birds
-				{ 9113238141, 0.25 }, -- Baby Goats, Horse, Rooster
-			},
+			spots = {},
 		},
 		kiln = {
 			every = { 9, 20 },
 			beds = {
 				{ volume = 0.3, takes = { 9120697823, 9120698168, 9120697982, 9120698420 } }, -- Howling Wind, Light Rumbling
 			},
-			spots = {
-				{ 9125598512, 0.3 }, -- Hawk
-				{ 9116327452, 0.4 }, -- Loose Rocks
-				{ 9117986116, 0.3 }, -- Fire Bursts, Gas Jet Hiss: a kiln burning
-				{ 9113950421, 0.25 }, -- Coyote, Echo, Distant
-			},
+			spots = {},
 		},
 		lantern = {
 			every = { 8, 18 },
 			beds = {
 				{ volume = 0.3, takes = { 9125629689, 9125631142, 9125629971 } }, -- Wind Whoosh, Arctic Chill
 			},
-			spots = {
-				{ 9114858761, 0.4 }, -- Ice Cracks 2
-				{ 9114858767, 0.4 }, -- Ice Cracks 1
-				{ 9114858583, 0.35 }, -- Ice Crackle, Large Block
-				{ 9120749869, 0.25 }, -- Wind Chimes: the lanterns
-				{ 9120829478, 0.3 }, -- Wood Creak
-			},
+			spots = {},
 		},
 		reef = {
 			every = { 9, 20 },
@@ -222,38 +210,44 @@ return {
 				{ volume = 0.3, takes = { 9120612561, 9120612556, 9120614869, 9119679792 } }, -- Waves Roll In
 				{ volume = 0.22, takes = { 9118029218, 9118032880 } }, -- Rain
 			},
-			spots = {
-				{ 9120621122, 0.4 }, -- Wave, Spraying Hiss
-				{ 9113467570, 0.3 }, -- Boat Slide, Wood: a hull shifting
-				{ 9113890366, 0.18 }, -- Conch Shell, Long Notes: a ship's horn
-			},
+			spots = {},
 		},
 	} :: { [string]: { every: { number }, beds: { { volume: number, takes: { number } } }, spots: { { number } } } },
 
 	-- The people watching: { asset id, loudest volume }. Always under the music.
 	crowd = {
-		murmur = { 9113273896, 0.16 }, -- Bar Crowd Yelling 2, 84 s: the low bed
+		murmur = { 9113273896, 0.22 }, -- Bar Crowd Yelling 2, 84 s: the low bed
 		children = { 9116180788, 0.1 }, -- Kids Game, Distant Children Playing, 11 s: over it, now and then
 		cheer = { 9120974700, 0.5 }, -- Wrestling Crowd 9, 5 s: swells for what you do
 		horn = 0.16, -- volume of takes.partyHorn
 	},
 
-	-- a call that welcomes you to each world's start line: { asset id, volume }
-	intro = {
-		{ 9114898444, 0.26 }, -- Kazoo Fanfare 3
-		{ 9114898840, 0.26 }, -- Kazoo Fanfare 9
-		{ 9120750794, 0.4 }, -- Wind Chimes
-		{ 9113890366, 0.26 }, -- Conch Shell, Long Notes
-	} :: { { number } },
-
-	-- one track for the yard, one per world
+	-- Music, all APM. Each place has two pieces that take turns; if one won't load, the other
+	-- plays, then `spare`. { asset id, asset id of a fuller mix of the same piece }: both run
+	-- side by side, and the fuller one takes over when the race gets close.
 	music = {
-		lobby = 9048058406, -- Ant Farm (a), Josh Powell
-		[1] = 1846302205, -- Banjo Boogie, Jerry Burnham
-		[2] = 1840347412, -- Way Out West, Richard Warren Gilks
-		[3] = 1842199428, -- Ian's Reel
-		[4] = 1837560230, -- Classic Chase, Garry Hardman
-	} :: { [any]: number },
+		lobby = {
+			{ 9044028179 }, -- Happy Bleep C, Sonoton Vanguard: electro swing, 127 bpm
+			{ 9040344598 }, -- Call Me (b), Score Production Music: electro swing
+		},
+		[1] = { -- bright action rock
+			{ 9046228749, 9046228484 }, -- Auto Racing D and A, Rockshop: 163 bpm
+			{ 9042792090, 9042792092 }, -- Energy Rush, Kosinus: without and with synths
+		},
+		[2] = { -- big beat and breaks
+			{ 1839635677 }, -- Top Competition Big Beat, Yvo Abadi
+			{ 1847053949 }, -- Dirt Track Racing B, Mac Prindy
+		},
+		[3] = { -- rave synths and fast beats
+			{ 1837795503, 1837773793 }, -- Set the Pace (b) and (a), Ded Good
+			{ 1837773846 }, -- Viper (a), Skip Armstrong
+		},
+		[4] = { -- heavy electro rock
+			{ 9042791839, 9042791658 }, -- Driving Electro Rock, Kosinus: without and with synths
+			{ 9042791318, 9042791320 }, -- Blow The Roof, Kosinus: without and with synths
+		},
+		spare = { { 1837560230 } }, -- Classic Chase, Garry Hardman
+	} :: { [any]: { { number } } },
 
 	-- ===== Badge ids (create on roblox.com ▸ your game ▸ Badges; 0 = skip) =====
 	badges = {

@@ -2,6 +2,11 @@
   "name": "tumbledown-works",
   "tree": {
     "$className": "DataModel",
+    "Workspace": {
+      "$properties": {
+        "StreamingEnabled": false
+      }
+    },
     "ReplicatedFirst": {
       "First": {
         "$path": "src/first"

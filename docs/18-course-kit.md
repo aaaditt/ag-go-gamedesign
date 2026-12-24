@@ -105,6 +105,15 @@ studs of clear sight). `RoadRun` keeps its daily stacks away from them by itself
 - No `Instance.new("Script")`, no lights beyond 6 PointLights a course, no asset ids.
 - Everything original. Nothing from other games, films or brands.
 
+- World positions: go from `ctx.start` (the middle of the start pad), never from bare numbers. Courses
+  stand 6,500 studs apart, so a bare number lands on the first one.
+
+## The view from the start line
+
+`src/server/Vistas.lua` puts one huge landmark in view of each start line (60 parts and two turning things
+at most, no shadows). `PLACES` says where, from the start pad. SceneryGen keeps hills down in a wedge
+ahead of the start. Seen past the gate, there is room from 9 degrees below level to 12 above, and 37 to each side.
+
 ## A good course
 
 Mostly wild shapes: 5 to 8 of them a course, all different, the first within 8 seconds of the start and

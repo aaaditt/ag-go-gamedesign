@@ -14,6 +14,7 @@ export type RivalDef = {
 	color: Color3,
 	look: DriverModel.Style,
 	rig: { [string]: string }, -- the rig they are known for
+	duel: { start: string, close: string, final: string }, -- said to you on their own course
 }
 
 local function rgb(r: number, g: number, b: number): Color3
@@ -27,61 +28,73 @@ local list: { RivalDef } = {
 	{
 		id = "odette", name = "Odette Farrow", title = "Mill keeper", paintName = "Harvest Gold", color = rgb(236, 178, 58),
 		look = { skin = rgb(240, 200, 166), coat = rgb(96, 122, 142), accent = rgb(200, 72, 58), hat = "straw", hatColor = rgb(232, 200, 126), face = "bare", hair = "braid", hairColor = rgb(168, 78, 42), neck = "scarf" },
+		duel = { start = "Try to keep up, dear!", close = "Room for one more?", final = "Last one home does dishes!" },
 		rig = rig("crate", "windup", "spools", "bare", "plank", "sandbag"),
 	},
 	{
 		id = "bram", name = "Bram Tuck", title = "Beekeeper", paintName = "Clover", color = rgb(92, 168, 92),
 		look = { skin = rgb(226, 178, 142), coat = rgb(238, 232, 212), accent = rgb(240, 180, 60), hat = "bees", hatColor = rgb(226, 206, 156), face = "bare", hair = "none", hairColor = rgb(126, 78, 46), beard = "full", neck = "collar", bulk = 1.15 },
+		duel = { start = "My hill, my rules!", close = "Buzz! Right here!", final = "Honey's for winners!" },
 		rig = rig("beetle", "kettle", "slicks", "cone", "kite", "cork"),
 	},
 	{
 		id = "junia", name = "Junia Peel", title = "Clockmaker", paintName = "Plum", color = rgb(126, 72, 148),
 		look = { skin = rgb(128, 84, 58), coat = rgb(74, 44, 88), accent = rgb(230, 180, 82), hat = "bowler", hatColor = rgb(58, 40, 66), face = "monocle", hair = "bun", hairColor = rgb(38, 28, 30), neck = "ruff" },
+		duel = { start = "Tick tock!", close = "Your time's up!", final = "The final minute!" },
 		rig = rig("teacup", "windup", "casters", "lamp", "hoop", "gyro"),
 	},
 	{
 		id = "corvin", name = "Corvin Ashe", title = "Potter", paintName = "Terracotta", color = rgb(204, 98, 62),
 		look = { skin = rgb(182, 126, 88), coat = rgb(206, 186, 154), accent = rgb(84, 140, 140), hat = "kerchief", hatColor = rgb(188, 82, 50), face = "bare", hair = "short", hairColor = rgb(70, 48, 40), beard = "tash", neck = "scarf" },
+		duel = { start = "Let's see what you're made of!", close = "Knock knock!", final = "Now for the glaze!" },
 		rig = rig("bathtub", "kettle", "spools", "plough", "hoop", "anvil"),
 	},
 	{
 		id = "sabela", name = "Sabela Roke", title = "Rope walker", paintName = "Turquoise", color = rgb(52, 178, 176),
 		look = { skin = rgb(204, 148, 108), coat = rgb(206, 62, 78), accent = rgb(250, 206, 96), hat = "none", hatColor = rgb(206, 62, 78), face = "bare", hair = "topknot", hairColor = rgb(40, 30, 36), neck = "scarf", bulk = 0.88 },
+		duel = { start = "Don't look down!", close = "Shall we dance?", final = "No net now!" },
 		rig = rig("canoe", "twin", "wire", "cone", "kite", "cork"),
 	},
 	{
 		id = "dunstan", name = "Dunstan Vole", title = "Quarry boss", paintName = "Iron", color = rgb(98, 104, 116),
 		look = { skin = rgb(230, 184, 152), coat = rgb(112, 74, 48), accent = rgb(196, 104, 50), hat = "hard", hatColor = rgb(240, 176, 52), face = "bare", hair = "short", hairColor = rgb(44, 40, 44), beard = "long", neck = "collar", bulk = 1.3 },
+		duel = { start = "Out of my quarry!", close = "Shift, pebble!", final = "I never lose here!" },
 		rig = rig("bathtub", "twin", "tractor", "plough", "fins", "anvil"),
 	},
 	{
 		id = "ingrid", name = "Ingrid Lune", title = "Lamplighter", paintName = "Lantern", color = rgb(255, 142, 74),
 		look = { skin = rgb(248, 214, 188), coat = rgb(52, 62, 92), accent = rgb(255, 168, 78), hat = "lantern", hatColor = rgb(44, 48, 68), face = "bare", hair = "long", hairColor = rgb(236, 206, 132), neck = "scarf" },
+		duel = { start = "Chase the light!", close = "Peekaboo!", final = "Lights at the end!" },
 		rig = rig("bed", "coil", "wire", "lamp", "hoop", "battery"),
 	},
 	{
 		id = "tobias", name = "Tobias Rime", title = "Ice cutter", paintName = "Pale Ice", color = rgb(184, 222, 240),
 		look = { skin = rgb(236, 190, 168), coat = rgb(58, 104, 148), accent = rgb(246, 246, 250), hat = "woolly", hatColor = rgb(190, 60, 62), face = "goggles", hair = "short", hairColor = rgb(236, 238, 242), beard = "full", neck = "collar", bulk = 1.18 },
+		duel = { start = "Hope you like the cold!", close = "Ice to see you!", final = "Don't slip now!" },
 		rig = rig("canoe", "kettle", "tractor", "plough", "plank", "anvil"),
 	},
 	{
 		id = "maren", name = "Maren Holt", title = "Astronomer", paintName = "Midnight", color = rgb(46, 58, 118),
 		look = { skin = rgb(98, 64, 48), coat = rgb(38, 44, 92), accent = rgb(255, 226, 140), hat = "stargazer", hatColor = rgb(52, 60, 128), face = "glasses", hair = "long", hairColor = rgb(208, 210, 222), neck = "ruff" },
+		duel = { start = "The stars favour me!", close = "We're aligned!", final = "It is written!" },
 		rig = rig("piano", "turbine", "wire", "lamp", "biplane", "gyro"),
 	},
 	{
 		id = "calla", name = "Calla Wick", title = "Glassblower", paintName = "Rose Glass", color = rgb(236, 118, 158),
 		look = { skin = rgb(150, 100, 70), coat = rgb(126, 80, 52), accent = rgb(120, 214, 208), hat = "none", hatColor = rgb(126, 80, 52), face = "goggles", hair = "puffs", hairColor = rgb(214, 84, 134), neck = "scarf" },
+		duel = { start = "Careful, I'm sharp!", close = "Feel the heat?", final = "One clean break!" },
 		rig = rig("teacup", "turbine", "slicks", "splitter", "fins", "battery"),
 	},
 	{
 		id = "ferro", name = "Ferro Quill", title = "Storm chaser", paintName = "Voltage", color = rgb(198, 236, 74),
 		look = { skin = rgb(216, 164, 126), coat = rgb(58, 76, 84), accent = rgb(126, 100, 226), hat = "storm", hatColor = rgb(244, 196, 58), face = "goggles", hair = "short", hairColor = rgb(94, 60, 44), beard = "tash", neck = "scarf" },
+		duel = { start = "Catch the lightning!", close = "Zap! Got you!", final = "Here comes the thunder!" },
 		rig = rig("needle", "coil", "wire", "splitter", "fins", "battery"),
 	},
 	{
 		id = "wren", name = "The Foundress", title = "League champion", paintName = "Founders' White", color = rgb(246, 240, 226),
 		look = { skin = rgb(224, 176, 144), coat = rgb(150, 38, 52), accent = rgb(255, 214, 120), hat = "crown", hatColor = rgb(240, 186, 74), face = "monocle", hair = "bun", hairColor = rgb(240, 240, 244), neck = "ruff" },
+		duel = { start = "Show me why you're here.", close = "Better.", final = "Only one of us wins." },
 		rig = rig("piano", "turbine", "slicks", "lamp", "biplane", "gyro"),
 	},
 }

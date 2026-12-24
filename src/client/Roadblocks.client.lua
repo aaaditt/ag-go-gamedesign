@@ -1,5 +1,5 @@
 --!strict
--- Builds the stacks and strips of RoadRun on this player's machine and says when the rig
+-- Builds the stacks and strips of RoadRun, and the strips of the route itself, on this player's machine and says when the rig
 -- meets one: "smash" (did it cost anything, where) and "laneBoost". Each racer has their
 -- own set; it is whole again at every start.
 
@@ -11,6 +11,7 @@ local Debris = game:GetService("Debris")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Bus = require(Shared:WaitForChild("ClientBus"))
 local Course = require(Shared:WaitForChild("Course"))
+local Hazards = require(Shared:WaitForChild("Hazards"))
 local RaceLine = require(Shared:WaitForChild("RaceLine"))
 local RoadRun = require(Shared:WaitForChild("RoadRun"))
 local State = require(Shared:WaitForChild("DriveState"))
@@ -93,6 +94,22 @@ local function drawStrip(at: CFrame)
 	end
 end
 
+-- the same up the wall of a pipe: laid in narrow planks that follow the curve
+local function drawCurved(s: Hazards.Strip)
+	local function on(x: number, z: number): CFrame
+		return RaceLine.across(s.cf * CFrame.new(0, -ROAD, z), s.lane + x, s.curl) * CFrame.new(0, ROAD, 0)
+	end
+	for i = -1, 1 do
+		piece(folder, Vector3.new(4.5, 0.3, 18), on(i * 4.35, 0) * CFrame.new(0, 0.1, 0), INK, M.DiamondPlate)
+		for _, side in { -1, 1 } do
+			piece(folder, Vector3.new(1.3, 0.3, 6.6), on(side * 2.2, i * 5.4) * CFrame.new(0, 0.35, 0) * CFrame.Angles(0, math.rad(side * 42), 0), BOOST, M.Neon)
+		end
+	end
+	for _, x in { -6.7, 6.7 } do
+		piece(folder, Vector3.new(0.6, 0.6, 18), on(x, 0) * CFrame.new(0, 0.15, 0), rgb(222, 170, 72), M.Metal)
+	end
+end
+
 local playing = false
 local built = "" -- the course it was built for
 local buildRun = 0
@@ -121,7 +138,19 @@ local function build()
 	if not (track and line and def) or buildRun ~= mine then
 		return
 	end
+	for _, s in Hazards.stripsOf(track, line, id) do
+		local at = RaceLine.across(s.cf * CFrame.new(0, -ROAD, 0), s.lane, s.curl) * CFrame.new(0, ROAD, 0)
+		if s.curl > 0.001 then
+			drawCurved(s)
+		else
+			drawStrip(at)
+		end
+		table.insert(strips, { at = at, used = false })
+	end
 	for _, run in RoadRun.of(track, line, id) do
+		if run.bare then
+			continue
+		end
 		for lane = -1, 1 do
 			if lane ~= run.open then
 				for i = -1, 1 do
@@ -191,7 +220,7 @@ RunService.Heartbeat:Connect(function(dt)
 		local now = os.clock()
 		for _, s in stacks do
 			if not s.broken then
-				local off = pos - s.at.Position
+				local off = s.at:PointToObjectSpace(pos) -- the road may lean
 				if math.abs(off.Y) < 8 and off.X * off.X + off.Z * off.Z < TOUCH * TOUCH then
 					burst(s, chassis.AssemblyLinearVelocity)
 					hit = true

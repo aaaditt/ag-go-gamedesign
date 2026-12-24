@@ -8,7 +8,17 @@ local K = require(script.Parent:WaitForChild("UIKit"))
 
 local Goals = {}
 
--- the best part you can pay for right now, or else the nearest one you can't
+-- How kindly a part treats somebody still learning: grip and pull help at once, top speed later
+local KIND: { [string]: number } = { handling = 1.6, accel = 1.5, topSpeed = 1, drift = 0.7, tough = 0.7, air = 0.5 }
+local function worth(part: any): number
+	local sum = 0
+	for stat, by in part.mods do
+		sum += by * (KIND[stat] or 1)
+	end
+	return sum
+end
+
+-- the most helpful part you can pay for right now, or else the nearest one you can't
 function Goals.nextPart(player: Player): any
 	local owned = K.json(player:GetAttribute("OwnedJson"))
 	local coins = (player:GetAttribute("Coins") :: number?) or 0
@@ -19,7 +29,7 @@ function Goals.nextPart(player: Player): any
 				continue
 			end
 			local can, had = part.cost <= coins, best ~= nil and best.cost <= coins
-			if not best or (can and (not had or part.cost > best.cost)) or (not can and not had and part.cost < best.cost) then
+			if not best or (can and (not had or worth(part) > worth(best))) or (not can and not had and part.cost < best.cost) then
 				best = part
 			end
 		end
@@ -82,7 +92,7 @@ end
 
 -- The most one run of this event can pay (win it, all three stars). Keep in step with the
 -- finish handler in DataService. Clearing it the first time adds FIRST_CLEAR.
-Goals.FIRST_CLEAR = 300
+Goals.FIRST_CLEAR = 150
 function Goals.topReward(def: Challenges.ChallengeDef): number
 	if def.mode == "Showdown" then
 		return 100 + 200 + 250 + 50 -- its stars count wins, so a run is paid for one

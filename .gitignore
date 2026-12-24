@@ -9,3 +9,6 @@ build-test*.rbxl
 
 # python tool caches
 __pycache__/
+
+# the file to publish, built by: bin/rojo build default.project.json -o release/tumbledown-works.rbxl
+/release/

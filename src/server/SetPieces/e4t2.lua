@@ -76,7 +76,7 @@ return function(ctx)
 	ctx.flush()
 
 	-- the mast
-	local mast = CFrame.new(108, 0, -1200)
+	local mast = ctx.start * CFrame.new(108, -1100, -1200) -- heights on it are the world's own
 	local FOOT, TOP, TIERS = 250, 1090, 7
 	local tall = (TOP - FOOT) / TIERS
 	local function wide(y: number): number

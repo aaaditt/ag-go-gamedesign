@@ -16,6 +16,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Bus = require(Shared:WaitForChild("ClientBus"))
 local Config = require(Shared:WaitForChild("GameConfig"))
 local Grid = require(Shared:WaitForChild("Grid"))
+local Company = require(Shared:WaitForChild("Company"))
 local Course = require(Shared:WaitForChild("Course"))
 local K = require(Shared:WaitForChild("UIKit"))
 local KartModel = require(Shared:WaitForChild("KartModel"))
@@ -82,7 +83,7 @@ type Fading = { item: any, prop: string, base: number }
 local TAG_FULL, TAG_GONE = 80, 230 -- studs: solid up to one, invisible from the other
 local TAG_W, TAG_H, PLATE_H = 176, 78, 38 -- pixels; a plate needs PLATE_H to itself
 
-local function makeTag(name: string, color: Color3, root: BasePart): (BillboardGui, { Fading }, Frame, TextLabel)
+local function makeTag(name: string, color: Color3, root: BasePart, nemesis: boolean): (BillboardGui, { Fading }, Frame, TextLabel)
 	local tag = K.new("BillboardGui", {
 		Name = "Tag",
 		Size = UDim2.fromOffset(TAG_W, TAG_H),
@@ -106,9 +107,13 @@ local function makeTag(name: string, color: Color3, root: BasePart): (BillboardG
 	for _, x in { 13, 21 } do
 		K.shape(disc, x, 18, 4, 4, K.INK, 2)
 	end
-	K.text(plate, name, 19, { Position = UDim2.fromOffset(42, 0), Size = UDim2.new(1, -50, 1, -2), FontFace = K.DISPLAY, TextTruncate = Enum.TextTruncate.AtEnd })
+	local edge = nemesis and K.new("UIStroke", { Color = K.CORAL, Thickness = 3 }, plate) or nil -- the one to beat
+	K.text(plate, name, 19, { TextColor3 = nemesis and K.BRASS or K.CREAM, Position = UDim2.fromOffset(42, 0), Size = UDim2.new(1, -50, 1, -2), FontFace = K.DISPLAY, TextTruncate = Enum.TextTruncate.AtEnd })
 
 	local fading: { Fading } = {}
+	if edge then
+		table.insert(fading, { item = edge, prop = "Transparency", base = 0 })
+	end
 	for _, item in tag:GetDescendants() do
 		if item:IsA("TextLabel") then
 			table.insert(fading, { item = item, prop = "TextTransparency", base = 0 })
@@ -126,9 +131,14 @@ local function makeTag(name: string, color: Color3, root: BasePart): (BillboardG
 end
 
 -- ============ rivals ============
-local STALLED, SLOWED, BOOSTING, SLIPPING = 1, 2, 4, 8 -- the server's moods
+local STALLED, SLOWED, BOOSTING, SLIPPING, BESIDE, BLOCKING = 1, 2, 4, 8, 16, 32 -- the server's moods
 type Rival = {
 	name: string,
+	nemesis: boolean,
+	cover: number, -- the side of the road it is keeping shut
+	coverUntil: number,
+	trickAt: number,
+	trickWay: number, -- 0 a front flip, or a roll to that side
 	color: Color3,
 	who: Character,
 	root: BasePart,
@@ -177,6 +187,7 @@ local bots: { Rival } = {}
 local runs: { RoadRun.Run } = {} -- the stacks on this course
 local hazards: { Hazards.Placed } = {}
 local forks: { RaceLine.Fork } = {}
+local jumps: { number } = {} -- where the road ends in a ramp
 local heatId = 0
 local gridKey = ""
 local line: SplineUtil.Spline? = nil
@@ -210,11 +221,12 @@ local function lineUp(bot: Rival, slot: Vector3)
 	bot.ahead, bot.passedAt = nil, 0
 	bot.push, bot.bumpedAt, bot.bargeAt = 0, 0, os.clock() + 8 + math.random() * 8
 	bot.nose, bot.feltUntil, bot.idleUntil, bot.home = 0, 0, 0, 0
+	bot.cover, bot.coverUntil, bot.trickAt = 0, 0, 0
 	homeCount = 0
 	bot.bubble.Visible = false
 end
 
-local function makeBot(i: number, count: number, slot: Vector3, name: string, color: Color3): Rival
+local function makeBot(i: number, count: number, slot: Vector3, name: string, color: Color3, nemesis: boolean): Rival
 	local holder = Instance.new("Model")
 	holder.Name = "Rival_" .. i
 	local root = Instance.new("Part")
@@ -225,13 +237,18 @@ local function makeBot(i: number, count: number, slot: Vector3, name: string, co
 	root.CanCollide, root.CanQuery, root.CanTouch, root.CastShadow = false, false, false, false
 	root.Parent = holder
 	holder.PrimaryPart = root
-	local tag, fading, bubble, words = makeTag(name, color, root)
+	local tag, fading, bubble, words = makeTag(name, color, root, nemesis)
 	holder.Parent = botsFolder
 	local light = makeBody(name, color, false)
 	light.Parent = bodiesFolder
 	local rival = Rivals.byName[name]
 	local bot: Rival = {
 		name = name,
+		nemesis = nemesis,
+		cover = 0,
+		coverUntil = 0,
+		trickAt = 0,
+		trickWay = 0,
 		color = color,
 		who = CHARACTERS[rival and rival.id or ""] or CHARACTERS.odette,
 		root = root,
@@ -333,6 +350,8 @@ local ROOM = 8 -- studs between centres that a rival tries to keep
 local TOUCH = 6.6 -- and where paint meets paint
 local BUMP_EVERY = 0.8
 local BARGE_FOR = 1.1
+local TRICK_TIME = 0.7
+local TRICKSTERS = 0.6 -- of the rivals who take off
 local bump: (bot: Rival, road: CFrame, side: number) -> ()
 
 local MARGIN = 7 -- studs from the edge of the road a rival keeps within
@@ -368,12 +387,20 @@ local function pose(bot: Rival, i: number, dt: number, now: number, mine: Vector
 	if curl > 0.02 then -- up the walls of a pipe, each their own way
 		want += math.sin(d / 80 + i * 2.1) * EDGE * 0.7
 	end
+	local at = mine and road:PointToObjectSpace(mine)
+	if at and underWay == 1 and curl == 0 and has(bot, BLOCKING) and math.abs(at.Y) < 12 and at.Z > 8 and at.Z < 45 then
+		-- shuts your side of the road, holds it, then looks again: go the other way
+		if now > bot.coverUntil then
+			bot.coverUntil = now + (bot.nemesis and 1.3 or 1.9)
+			bot.cover = math.clamp(at.X, -EDGE, EDGE)
+		end
+		want = bot.cover
+	end
 	if underWay == 1 then -- where the next moving thing won't be, each as near its own lane as it can
 		local onFork = fork and turnedOff
 		want = Hazards.steer(hazards, onFork and fd or d, bot.speed, workspace:GetServerTimeNow(), bot.lane, 110, onFork and which or 0) or want
 	end
-	if mine and underWay == 1 and curl == 0 then -- give the player room instead of driving through them
-		local at = road:PointToObjectSpace(mine)
+	if at and underWay == 1 and curl == 0 then -- give the player room instead of driving through them
 		local side = bot.across - at.X
 		local level = math.abs(at.Y) < 12
 		if level and math.abs(at.Z) < 15 and math.abs(side) < ROOM + 1 then
@@ -382,7 +409,7 @@ local function pose(bot: Rival, i: number, dt: number, now: number, mine: Vector
 				want = at.X - (side >= 0 and ROOM or -ROOM)
 			end
 		end
-		if level and math.abs(at.Z) < 7 and math.abs(side) < 16 and who.gloats == "punch" and now > bot.bargeAt then
+		if level and math.abs(at.Z) < 7 and math.abs(side) < 16 and (who.gloats == "punch" or has(bot, BESIDE)) and now > bot.bargeAt then
 			-- the rough ones come across at you now and then
 			want = at.X
 			if now > bot.bargeAt + BARGE_FOR then
@@ -393,6 +420,13 @@ local function pose(bot: Rival, i: number, dt: number, now: number, mine: Vector
 			bump(bot, road, side >= 0 and 1 or -1)
 		end
 	end
+	for n, other in bots do -- and each other
+		local side = bot.across - other.across
+		if n ~= i and underWay == 1 and math.abs(bot.shown - other.shown) < 10 and math.abs(side) < ROOM then
+			want += ((side > 0 or (side == 0 and i > n)) and 1 or -1) * (ROOM - math.abs(side))
+		end
+	end
+	want = math.clamp(want, -EDGE - 1, EDGE + 1)
 	bot.across = math.clamp(bot.across + bot.push * dt, -EDGE - 1, EDGE + 1)
 	bot.push *= math.exp(-5 * dt)
 	local before = bot.across
@@ -422,8 +456,16 @@ local function pose(bot: Rival, i: number, dt: number, now: number, mine: Vector
 			yaw += (1 - (1 - since / 0.8) ^ 2) * 2 * math.pi
 		end
 	end
+	local spin = 0
+	local flown = (now - bot.trickAt) / TRICK_TIME
+	if flown < 1 then -- off a ramp: once right over
+		local turn = (1 - (1 - flown) ^ 2) * 2 * math.pi
+		hop += math.sin(flown * math.pi) * 4
+		spin = bot.trickWay == 0 and -turn or 0
+		roll += bot.trickWay * turn
+	end
 	bot.nose += (pitch - bot.nose) * (1 - math.exp(-9 * dt))
-	local cf = RaceLine.across(road, bot.across + shake, curl) * CFrame.new(0, 1 + hop, math.max(-bot.shown, 0)) * CFrame.Angles(bot.nose, yaw, roll)
+	local cf = RaceLine.across(road, bot.across + shake, curl) * CFrame.new(0, 1 + hop, math.max(-bot.shown, 0)) * CFrame.Angles(bot.nose + spin, yaw, roll)
 	bot.root.CFrame = cf
 	local chassis = bot.shownBody.PrimaryPart
 	if chassis then
@@ -444,7 +486,7 @@ local function clearBots()
 end
 
 local gridRemote = remotes:WaitForChild("BotGrid") :: RemoteEvent
-gridRemote.OnClientEvent:Connect(function(id: number, courseId: string, looks: { { name: string, color: Color3 } }, first: number)
+gridRemote.OnClientEvent:Connect(function(id: number, courseId: string, looks: { { name: string, color: Color3, nemesis: boolean? } }, first: number)
 	gridToken += 1
 	local mine = gridToken
 	heatId = id
@@ -462,7 +504,8 @@ gridRemote.OnClientEvent:Connect(function(id: number, courseId: string, looks: {
 		return
 	end
 	clearBots()
-	if #looks == 0 then
+	line = nil
+	if courseId == "" then
 		return
 	end
 	local track = Course.waitFor(courseId, 20)
@@ -472,9 +515,15 @@ gridRemote.OnClientEvent:Connect(function(id: number, courseId: string, looks: {
 	line = RaceLine.fromTrack(track)
 	forks = RaceLine.forksOf(track, line)
 	runs = track and line and RoadRun.of(track, line, track.Name) or {}
+	table.clear(jumps)
+	for _, p in track:GetChildren() do
+		if line and p:IsA("BasePart") and p.Name == "GapMarker" then
+			table.insert(jumps, line:NearestDist(p.Position) - ((p:GetAttribute("Length") :: number?) or 40) / 2)
+		end
+	end
 	hazards = track and line and Hazards.of(track, line, track.Name) or {}
 	for i, look in looks do
-		bots[i] = makeBot(i, #looks, Grid.slot(first + i), look.name, look.color)
+		bots[i] = makeBot(i, #looks, Grid.slot(first + i), look.name, look.color, look.nemesis == true)
 		pose(bots[i], i, 0, os.clock(), nil)
 	end
 	gridKey = key
@@ -497,8 +546,19 @@ stateRemote.OnClientEvent:Connect(function(id: number, stamp: number, dists: { n
 		else
 			bot.speed = math.max(moved / math.max(gap, 0.01), 0)
 		end
+		if lastStamp ~= 0 and moved > 0 and moved < 60 then
+			for _, ramp in jumps do
+				if bot.target < ramp and d >= ramp and math.random() < TRICKSTERS then
+					bot.trickAt, bot.trickWay = os.clock(), math.random(-1, 1)
+				end
+			end
+		end
 		bot.target = d
+		local beside = has(bot, BESIDE)
 		bot.mood = moods[i] or 0
+		if has(bot, BESIDE) and not beside and (bot.nemesis or bot.who.gloats == "punch") and os.clock() - bot.bumpedAt > 6 then
+			bot.bargeAt = os.clock() + 0.5 -- first alongside, then across at you
+		end
 	end
 	lastStamp, lastArrival = stamp, os.clock()
 end)
@@ -537,14 +597,14 @@ local function cry(bot: Rival, kind: string)
 	voice.PlaybackSpeed = math.clamp(bot.who.horn, 0.85, 1.2) * (0.96 + math.random() * 0.08)
 	voice:Play()
 end
-local function say(bot: Rival, text: string, honk: boolean)
+local function say(bot: Rival, text: string, honk: boolean, sure: boolean?)
 	local cam = workspace.CurrentCamera
 	local now = os.clock()
 	if now < quietUntil or not cam or (cam.CFrame.Position - bot.root.Position).Magnitude > SPEAK_WITHIN then
 		return
 	end
 	quietUntil = now + 2.5
-	if math.random() < WORDY then
+	if sure or math.random() < (bot.nemesis and 0.7 or WORDY) then
 		bot.words.Text = text
 		bot.bubble.Visible = true
 		task.delay(1.6, function()
@@ -601,16 +661,49 @@ end)
 -- ============ getting past each other ============
 local launchedAt = 0
 local myHint: number? = nil
+local mateHints: { [Player]: number } = {}
 Bus.on("launch", function()
 	racing, launchedAt, myHint = true, os.clock(), nil
+	Company.racing = true
+	table.clear(mateHints)
+	table.clear(Company.near)
 end)
 for _, event in { "reset", "finished" } do
 	Bus.on(event, function()
-		racing = false
+		racing, Company.racing = false, false
 	end)
 end
 Bus.on("finished", function()
 	homeCount += 1
+end)
+
+-- the nemesis has something to say about it
+local function taunt(kind: string)
+	for _, bot in bots do
+		local rival = bot.nemesis and Rivals.byName[bot.name]
+		if rival then
+			say(bot, (rival.duel :: any)[kind], kind ~= "start", true)
+		end
+	end
+end
+Bus.on("launch", function()
+	task.delay(2.5, function()
+		if racing then
+			taunt("start")
+		end
+	end)
+end)
+Bus.on("finalStretch", function()
+	taunt("final")
+end)
+Bus.on("rivalClose", function(name: string)
+	local rival = Rivals.byName[name]
+	for _, bot in bots do
+		if rival and bot.nemesis and bot.name == name then
+			feel(bot, "glee", 1)
+			say(bot, rival.duel.close, false)
+		end
+	end
 end)
 
 local CLEAR = 6 -- studs in front before it counts, so running level doesn't flicker
@@ -622,6 +715,31 @@ local function watchPasses(l: SplineUtil.Spline, at: Vector3, now: number)
 		mine, hint = l:NearestDist(at) -- put back a long way off: look everywhere
 	end
 	myHint = hint
+	local near = Company.near
+	table.clear(near)
+	Company.dist, Company.total = mine, l.total
+	local road = RaceLine.frameAt(l, mine)
+	local function note(key: any, name: string, nemesis: boolean, dist: number, root: BasePart)
+		local off = root.Position - at
+		table.insert(near, { key = key, name = name, nemesis = nemesis, gap = dist - mine, side = off:Dot(road.RightVector), level = math.abs(off:Dot(road.UpVector)) < 14, root = root })
+	end
+	for _, bot in bots do
+		note(bot, bot.name, bot.nemesis, bot.shown, bot.root)
+	end
+	for _, other in Players:GetPlayers() do
+		if other ~= player and player:GetAttribute("InGroupRace") and other:GetAttribute("HeatId") == player:GetAttribute("HeatId") then
+			local kart = workspace:FindFirstChild(other.Name .. "_Kart")
+			local root = kart and kart:FindFirstChild("Chassis")
+			if root and root:IsA("BasePart") and not root.Anchored then
+				local d, h = l:NearestDist(root.Position, mateHints[other])
+				if (l.samples[h] - root.Position).Magnitude > 150 then
+					d, h = l:NearestDist(root.Position)
+				end
+				mateHints[other] = h
+				note(other, other.DisplayName, false, d, root)
+			end
+		end
+	end
 	for _, bot in bots do
 		local gap = bot.shown - mine
 		if math.abs(gap) < CLEAR then
@@ -776,6 +894,7 @@ local function fade(model: Instance?, amount: number)
 	end
 end
 
+local veils: { [Player]: number } = {} -- how far out of the camera's way
 local faded: { [Player]: number } = {}
 local fadedAt: { [Player]: number } = {}
 task.spawn(function()
@@ -793,6 +912,7 @@ task.spawn(function()
 				local near = cam and (cam.CFrame.Position - kart:GetPivot().Position).Magnitude < HIDE_WITHIN
 				amount = near and 1 or GHOST
 			end
+			amount = math.max(amount, veils[other] or 0)
 			-- again now and then, for a new rig or avatar: walking every piece is not cheap
 			local now = os.clock()
 			if amount ~= (faded[other] or 0) or (amount ~= 0 and now - (fadedAt[other] or 0) > 1) then
@@ -804,7 +924,7 @@ task.spawn(function()
 	end
 end)
 Players.PlayerRemoving:Connect(function(p)
-	faded[p], fadedAt[p] = nil, nil
+	faded[p], fadedAt[p], veils[p], mateHints[p] = nil, nil, nil, nil
 end)
 
 -- a rival right in front of the camera, or between it and our rig, is not drawn at all:
@@ -815,6 +935,37 @@ local function inTheWay(at: Vector3, eye: Vector3, mine: Vector3, already: boole
 	local more = already and 3 or 0 -- so nobody flickers at the edge of it
 	return (at - eye).Magnitude < 17 + more or (eye + along * t - at).Magnitude < 5.5 + more
 end
+
+-- the same for the rigs of real players, on this screen only
+RunService.RenderStepped:Connect(function()
+	local cam = workspace.CurrentCamera
+	local myKart = workspace:FindFirstChild(player.Name .. "_Kart") :: Model?
+	if not (cam and myKart and #Players:GetPlayers() > 1) then
+		return
+	end
+	local eye, mine = cam.CFrame.Position, myKart:GetPivot().Position
+	for _, other in Players:GetPlayers() do
+		local kart = other ~= player and workspace:FindFirstChild(other.Name .. "_Kart") :: Model?
+		if not kart then
+			continue
+		end
+		local at = kart:GetPivot().Position
+		local before = veils[other] or 0
+		local veil = 0
+		if racing and (at - eye).Magnitude < 60 then
+			local close = (20 - (eye - at).Magnitude) / 8
+			veil = inTheWay(at, eye, mine, before >= 1) and 1 or math.floor(math.clamp(close, 0, 1) * 3 + 0.5) / 4
+		end
+		if veil ~= before then
+			veil = math.clamp(veil, before - 0.5, before + 0.5)
+			veils[other] = veil
+			local amount = math.max(veil, other:GetAttribute("HeatId") ~= player:GetAttribute("HeatId") and GHOST or 0)
+			faded[other], fadedAt[other] = amount, os.clock()
+			fade(kart, amount)
+			fade(other.Character, amount)
+		end
+	end
+end)
 
 -- ============ near and far ============
 local FULL_IN, FULL_OUT = 110, 160 -- the detailed rig comes in at one and goes at the other
@@ -884,7 +1035,7 @@ local function sharePlates(cam: Camera)
 		local at, onScreen = cam:WorldToViewportPoint(bot.root.Position + Vector3.new(0, 13, 0))
 		bot.screenX, bot.screenY = at.X, at.Y
 		-- whoever has one keeps it unless somebody is clearly nearer
-		bot.rank = bot.away * (bot.plate and 0.85 or 1)
+		bot.rank = bot.away * (bot.plate and 0.85 or 1) * (bot.nemesis and 0.6 or 1)
 		-- under way, only whoever is ahead: names behind our own rig are just in the way
 		local inFront = bot.ahead ~= false or not racing
 		if onScreen and inFront and not bot.hidden and bot.away < TAG_GONE then
@@ -916,12 +1067,14 @@ end
 local nextCare = 0
 local frame = 0
 RunService.RenderStepped:Connect(function(dt)
-	if not line or #bots == 0 then
+	if not line then
 		return
 	end
 	-- run on from the last word at the speed it implied, easing out any correction
 	local now = os.clock()
-	local since = math.min(now - lastArrival, 0.3)
+	-- The server judges by where it sees everybody, a round trip ago; without that added, rivals
+	-- would be drawn further back than it counts them.
+	local since = math.min(now - lastArrival, 0.3) + (racing and math.min(player:GetNetworkPing(), 0.2) or 0)
 	local ease = 1 - math.exp(-10 * dt)
 	local cam = workspace.CurrentCamera
 	local eye = cam and cam.CFrame.Position or Vector3.zero

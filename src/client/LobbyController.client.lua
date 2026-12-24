@@ -8,6 +8,7 @@ local SocialService = game:GetService("SocialService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Bus = require(Shared:WaitForChild("ClientBus"))
+local Course = require(Shared:WaitForChild("Course"))
 local Director = require(Shared:WaitForChild("Director"))
 local Gadgets = require(Shared:WaitForChild("Gadgets"))
 local KartParts = require(Shared:WaitForChild("KartParts"))
@@ -262,7 +263,24 @@ task.spawn(function() -- only where Roblox lets this player invite people
 end)
 
 -- while racing, only a small way out remains
-local quit = K.button(gui, "LEAVE", UDim2.fromOffset(92, 40), UDim2.new(1, -66, 0, 10), K.INK2, leaveCourse)
+-- it takes two taps: one slip of the thumb must not throw a race away
+local quit: TextButton
+local sureUntil = 0
+quit = K.button(gui, "LEAVE", UDim2.fromOffset(92, 40), UDim2.new(1, -66, 0, 10), K.INK2, function()
+	if os.clock() < sureUntil then
+		sureUntil = 0
+		quit.Text = "LEAVE"
+		leaveCourse()
+		return
+	end
+	sureUntil = os.clock() + 2.5
+	quit.Text = "SURE?"
+	task.delay(2.6, function()
+		if os.clock() >= sureUntil then
+			quit.Text = "LEAVE"
+		end
+	end)
+end)
 quit.AnchorPoint = Vector2.new(1, 0)
 quit.TextSize = 18
 quit.Visible = false
@@ -315,7 +333,12 @@ task.spawn(function()
 		return
 	end
 	groupRace.OnClientEvent:Connect(function(data)
-		if data.action ~= "countdown" then
+		if data.action == "ready?" then -- the count waits until every racer has the course
+			Bus.fire("launchLock", true)
+			Course.waitFor(data.course, 8)
+			groupRace:FireServer()
+			return
+		elseif data.action ~= "countdown" then
 			return
 		end
 		countRun += 1

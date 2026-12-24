@@ -5,7 +5,8 @@
 -- invisible: each frame decides where its own wheels, seat and other parts go.
 --
 -- Wheels sit on the chassis; everything else rides on one "body" mover, so RigMotion can
--- bounce and lean it. A full rig is at most 110 pieces, the light one (detail = false) 45.
+-- bounce and lean it. A full rig is at most 110 pieces, the light one (detail = false) 45;
+-- one made only of showpieces (Showpieces.lua) comes to about 180 and 60.
 -- Metal trim follows each part's level: iron, steel, brass, gold, then gold with a glow.
 --
 -- The rig faces -Z. Origin = centre of the 6x2x9 chassis; road is at y = -3.5.
@@ -14,6 +15,7 @@ local KartParts = require(script.Parent:WaitForChild("KartParts"))
 local RigKit = require(script.Parent:WaitForChild("RigKit"))
 local DriverModel = require(script.Parent:WaitForChild("DriverModel"))
 local Rivals = require(script.Parent:WaitForChild("Rivals"))
+local Showpieces = require(script.Parent:WaitForChild("Showpieces"))
 
 export type Look = {
 	loadout: { [string]: string },
@@ -63,6 +65,7 @@ local LAYOUT: { [string]: Layout } = {
 	beetle = { front = -3.5, rear = 3.3, halfFront = 2.9, halfRear = 2.9, frontScale = 0.95, rearScale = 0.95, seat = v(0, 1.1, -0.6), nose = v(0, -0.9, -0.9), engine = v(0, 0.2, 0.2), wing = v(0, 0.9, 0.9), block = v(-0.5, -0.9, 0), tail = v(1.6, 0.6, 5.6) },
 	bed = { front = -4.2, rear = 4.2, halfFront = 2.9, halfRear = 2.9, frontScale = 0.8, rearScale = 0.8, seat = v(0, 1.2, 0.4), nose = v(0, -0.6, -1.3), engine = v(0, -0.6, 3.3), wing = v(0, 0.4, 3), block = v(-0.2, -1, -1), lamps = v(2.9, 3.6, -5.6), tail = v(2.4, 0.2, 6) },
 	piano = { front = -5.2, rear = 3.6, halfFront = 2.6, halfRear = 3, frontScale = 0.9, rearScale = 0.9, seat = v(0, 0.8, 1.4), nose = v(0, -0.3, -3.4), engine = v(0, -0.4, 1), wing = v(0, 0.2, 1.4), block = v(-0.2, -1.2, 1), lamps = v(2.2, 0.8, -7.6), tail = v(2.2, 0.4, 5.8) },
+	whale = { front = -4.9, rear = 4.2, halfFront = 3.2, halfRear = 3.2, frontScale = 0.9, rearScale = 0.9, seat = v(0, 1.4, 1.1), nose = v(0, -1, -3.4), engine = v(0, -0.3, 0.3), wing = v(0, -0.5, 0.7), block = v(-0.5, -0.9, 0.7), tail = v(1.9, 0.1, 5.3) },
 	teacup = { front = -2.9, rear = 2.9, halfFront = 3.5, halfRear = 3.5, frontScale = 0.75, rearScale = 0.75, seat = v(0, 0.7, 0), nose = v(0, -0.6, 0.1), engine = v(0, -0.2, 1.2), wing = v(0, 1.4, 0.8), block = v(-1.5, -1.6, 0), lamps = v(1.4, 1.2, -4), tail = v(2, -0.6, 5) },
 }
 
@@ -258,6 +261,7 @@ local frames: { [string]: Builder } = {
 		k.fineBar(v(-1.6, 0, 1.6), v(-4, 6.6, 3), 0.35, STEEL) -- spoon
 		k.fine(v(1.7, 2.4, 0.6), at(-4.3, 7.4, 3.2) * rot(0, 25, 20), STEEL, M.Metal, "Egg")
 	end,
+	whale = Showpieces.whale,
 }
 
 -- ============ ENGINE (sits behind the seat) ============
@@ -360,6 +364,7 @@ local engines: { [string]: Builder } = {
 		end)
 		k.puff(v(0, 5.3, 4.2), "sparks")
 	end,
+	cuckoo = Showpieces.cuckoo,
 }
 
 -- ============ WHEELS ============
@@ -370,6 +375,7 @@ local WHEEL: { [string]: WheelSpec } = {
 	casters = { r = 1.35, w = 1.1 },
 	tractor = { r = 2.35, w = 2 },
 	wire = { r = 2, w = 0.8 },
+	lantern = { r = 1.95, w = 1.5 },
 }
 local function buildWheels(k: Kit, id: string, c: Color3, layout: Layout)
 	local spec = WHEEL[id] or WHEEL.spools
@@ -406,6 +412,8 @@ local function buildWheels(k: Kit, id: string, c: Color3, layout: Layout)
 						k.add(v(0.32, r * 2, r * 2), at(e * w * 0.45, 0, 0), c, M.Wood, CYL)
 					end
 					k.add(v(w * 0.9 + 0.45, r * 1.7, 0.5), CFrame.new(), k.level >= 5 and rim or CREAM, k.level >= 5 and rimM or M.Wood)
+				elseif id == "lantern" then
+					Showpieces.lantern(k, c, r, w)
 				elseif id == "tractor" then
 					k.add(v(w, r * 1.84, r * 1.84), CFrame.new(), INK, M.Rubber, CYL)
 					for i = 0, 1 do
@@ -484,6 +492,7 @@ local noses: { [string]: Builder } = {
 		k.fine(v(3.2, 0.25, 0.25), at(0, 1.7, -6.85) * UPRIGHT, k.trim, M.Metal, CYL)
 		k.fine(v(3.3, 0.5, 2), at(0, 3, -5.7) * rot(-8, 0, 0), k.P, M.Metal, "Egg") -- hood
 	end,
+	gramophone = Showpieces.gramophone,
 }
 
 -- ============ WING ============
@@ -549,6 +558,7 @@ local wings: { [string]: Builder } = {
 			boss.Color, boss.Material = k.hot(k.trim, M.Metal)
 		end)
 	end,
+	stainedglass = Showpieces.stainedglass,
 }
 
 -- ============ BLOCK (strapped to the left running board) ============
@@ -595,6 +605,12 @@ local blocks: { [string]: Builder } = {
 		k.fine(v(0.4, 1.8, 1.8), at(BX, 2.3, 0) * UPRIGHT, k.trim, M.Metal, CYL)
 		local hot, hotM = k.hot(TAIL, M.Neon)
 		k.fine(v(0.5, 0.5, 0.5), at(BX, 2.75, 0), hot, hotM, BALL)
+	end,
+	organ = function(k, c)
+		Showpieces.organ(k, c, BX)
+	end,
+	snowglobe = function(k, c)
+		Showpieces.snowglobe(k, c, BX)
 	end,
 }
 

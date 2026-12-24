@@ -10,15 +10,18 @@ local Bus = require(Shared:WaitForChild("ClientBus"))
 local Director = require(Shared:WaitForChild("Director"))
 local K = require(Shared:WaitForChild("UIKit"))
 local State = require(Shared:WaitForChild("DriveState"))
+local RigWords = require(script.Parent:WaitForChild("RigWords"))
 
 local LONG_AIR = 1.3 -- seconds
 local SHORTCUT = 0.8 -- seconds on one before it counts
+local CLOSE_WITHIN = 3 -- seconds from one near miss to the next to keep the chain
 local NAMES: { [string]: string } = { rollLeft = "Barrel roll", rollRight = "Barrel roll", front = "Front flip", back = "Back flip" }
 
 local racing = false
 local air, tricked = 0, false
 local onShortcut, offShortcut, paidShortcut = 0, 0, false
 local lastTrick = ""
+local closeChain, closeAt = 0, 0
 local lastPos: Vector3? = nil
 
 -- `loud`: worth the big ribbon; the rest is a small line that gives way to anything else
@@ -41,6 +44,7 @@ Bus.on("launch", function()
 	State.style, State.onFork = 0, false
 	air, tricked, lastPos = 0, false, nil
 	onShortcut, offShortcut, paidShortcut = 0, 0, false
+	closeChain = 0
 end)
 Bus.on("reset", function()
 	racing = false
@@ -77,7 +81,14 @@ Bus.on("smash", function(boosting: boolean)
 	end
 end)
 Bus.on("nearMiss", function()
-	score(30, "Near miss")
+	if not racing then
+		return
+	end
+	local now = os.clock()
+	closeChain = now - closeAt < CLOSE_WITHIN and closeChain + 1 or 1
+	closeAt = now
+	State.style += 30 * math.min(closeChain, 5)
+	RigWords.say(closeChain > 1 and ("CLOSE! x%d"):format(closeChain) or "CLOSE!", closeChain > 2 and K.CORAL or K.CREAM)
 end)
 
 RunService.Heartbeat:Connect(function(dt)

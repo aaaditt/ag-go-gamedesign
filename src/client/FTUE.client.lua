@@ -10,6 +10,7 @@ local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Bus = require(Shared:WaitForChild("ClientBus"))
+local Course = require(Shared:WaitForChild("Course"))
 local Director = require(Shared:WaitForChild("Director"))
 local InputState = require(Shared:WaitForChild("InputState"))
 local Prompts = require(Shared:WaitForChild("Prompts"))
@@ -49,6 +50,27 @@ local function calm(): boolean
 	return racing and not lastStretch and airTime < 0.35 and not State.wrongWay and os.clock() > busyUntil
 end
 
+-- nobody reads about skids in a loop
+local function levelRoad(): boolean
+	local cam = workspace.CurrentCamera
+	return cam ~= nil and cam.CFrame.UpVector.Y > 0.85
+end
+
+-- a cannon close ahead means a long flight: the moment to hear about tricks
+local cannons: { BasePart } = {}
+local function cannonAhead(): boolean
+	local chassis = State.chassis
+	for _, ramp in cannons do
+		if chassis and ramp.Parent then
+			local to = ramp.Position - chassis.Position
+			if to.Magnitude < 380 and to.Magnitude > 120 and to:Dot(ramp.CFrame.LookVector) > 0 then
+				return true
+			end
+		end
+	end
+	return false
+end
+
 local function offer(tip: string, text: string)
 	current = tip
 	Director.say({
@@ -56,7 +78,9 @@ local function offer(tip: string, text: string)
 		key = "tip",
 		text = text,
 		low = true,
-		when = calm,
+		when = function()
+			return calm() and (tip ~= "skid" or levelRoad())
+		end,
 		done = function(shownFor: number)
 			read[tip] = (read[tip] or 0) + shownFor
 			if read[tip] >= READ then
@@ -72,12 +96,6 @@ local function learn(tip: string)
 	if current == tip then
 		Director.cancel("tip")
 	end
-end
-
--- nobody reads about skids in a loop
-local function levelRoad(): boolean
-	local cam = workspace.CurrentCamera
-	return cam ~= nil and cam.CFrame.UpVector.Y > 0.85
 end
 
 -- the most useful thing to say right now, if any
@@ -99,6 +117,15 @@ end
 
 Bus.on("launch", function()
 	racing, raceTime, jumped = true, 0, false
+	table.clear(cannons)
+	task.delay(2.5, function()
+		local track = Course.of(Players.LocalPlayer)
+		for _, d in track and not trickKnown() and track:GetDescendants() or {} do
+			if d:IsA("BasePart") and d:GetAttribute("CannonFlat") then
+				table.insert(cannons, d)
+			end
+		end
+	end)
 	if not skidKnown() then
 		finished.skid, read.skid = nil, nil -- once more this race
 	end
@@ -169,7 +196,7 @@ RunService.Heartbeat:Connect(function(dt)
 			choose()
 		elseif not finished.skid and not skidKnown() and raceTime > 5 and math.abs(InputState.shownSteer) > 0.5 then
 			offer("skid", Prompts.get("skid"))
-		elseif not finished.trick and not trickKnown() and jumped then
+		elseif not finished.trick and not trickKnown() and (jumped or cannonAhead()) then
 			offer("trick", Prompts.get("trick"))
 		end
 	end

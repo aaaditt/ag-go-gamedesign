@@ -21,8 +21,11 @@ local Bus = require(Shared:WaitForChild("ClientBus"))
 local InputState = require(Shared:WaitForChild("InputState"))
 local K = require(Shared:WaitForChild("UIKit"))
 local Quality = require(Shared:WaitForChild("Quality"))
+local RigMoments = require(Shared:WaitForChild("RigMoments"))
 local State = require(Shared:WaitForChild("DriveState"))
 local Tuning = require(Shared:WaitForChild("Tuning"))
+local HitStop = require(script.Parent:WaitForChild("HitStop"))
+local RigShow = require(script.Parent:WaitForChild("RigShow"))
 
 local RANGE = 260 -- studs from the camera; further away nobody can tell
 local LEAN_RANGE = 130 -- moving a whole body costs more than a wheel, so only up close
@@ -98,6 +101,17 @@ type Face = {
 	mouth: { Feature },
 	drawn: { number }, -- what the pieces were last set to
 }
+-- a rig moved away from its chassis, for looks: tricks and hard hits
+type Loose = {
+	axis: Vector3,
+	turn: number, -- of a trick: 0 to 1, once round
+	hurry: boolean, -- on the ground already
+	weld: Weld?, -- the rider's seat, while we move it
+	c0: CFrame,
+	seatAt: CFrame,
+	hidden: { BasePart },
+	away: boolean,
+}
 type Puff = { at: Attachment, style: string, emitter: ParticleEmitter? }
 type Rig = {
 	root: BasePart,
@@ -137,6 +151,9 @@ type Rig = {
 	watched: BasePart?,
 	yaw: number, -- of the head
 	tilt: number,
+	loose: Loose?,
+	slamUntil: number, -- squashed by a hard landing
+	show: RigShow.Show?, -- another player's flames and dust
 }
 local rigs: { [Instance]: Rig } = {}
 
@@ -243,6 +260,9 @@ local function added(inst: Instance)
 			watched = nil,
 			yaw = 0,
 			tilt = 0,
+			loose = nil,
+			slamUntil = 0,
+			show = nil,
 		}
 		if not rig:IsDescendantOf(workspace) then
 			entry.heaveSpeed = -5 -- set down on the workshop's stand with a bounce
@@ -566,8 +586,15 @@ mineDoes("gatePassed", 1.5, 0, 0)
 mineDoes("trickLanded", -3.5, 0.6, 0.3, "note")
 mineDoes("trickBailed", 4, 0.9, 1)
 mineDoes("skidStart", 3.5, 0, 0.15) -- a hop into the skid
+local SLAM, SLAM_TIME = 60, 0.45 -- studs/s, seconds
+local function slam(rig: Rig)
+	rig.slamUntil = os.clock() + SLAM_TIME
+	kick(rig, -13, 0, 1)
+end
 Bus.on("landed", function(impact: number)
-	if own then
+	if own and impact > SLAM then
+		slam(own)
+	elseif own then
 		kick(own, -math.clamp(impact * 0.05, 1, 4), 0, math.clamp(impact / 90, 0.2, 0.8))
 	end
 end)
@@ -610,9 +637,11 @@ local function flap(speed: number, now: number, seed: number): (number, number)
 	return droop, sway
 end
 
--- ============ tricks ============
--- Our own rig goes right round, rider and all, about its middle. The chassis stays level, so
--- the camera and the physics never notice. The axles are fixed to the chassis: they hide.
+-- ============ off its wheels ============
+-- A trick turns the whole rig right round, rider and all, about its middle; a hard hit holds
+-- it still for a moment (HitStop); a hard landing sinks the rider with the body. The chassis
+-- stays where it is, so the camera and the physics never notice. The axles are fixed to the
+-- chassis: they hide while the rest is away from it.
 local SPIN_AT, SPIN_BACK = CFrame.new(0, 1.2, 0), CFrame.new(0, -1.2, 0)
 local SPINS: { [string]: Vector3 } = {
 	rollLeft = Vector3.zAxis,
@@ -620,57 +649,118 @@ local SPINS: { [string]: Vector3 } = {
 	front = -Vector3.xAxis,
 	back = Vector3.xAxis,
 }
-local spinAt, spinTurn, spinAxis = 0, 1, Vector3.zAxis -- turn: 0 to 1, once round
-local riderWeld: Weld? = nil
-local riderC0, seatAt = CFrame.identity, CFrame.identity
-local hiddenBits: { BasePart } = {}
+local trickSeen = 0 -- our own: when the one we last drew began
 
-local function endSpin()
-	if riderWeld then
-		riderWeld.C0 = riderC0
-		riderWeld = nil
+local function looseOf(rig: Rig): Loose
+	local l = rig.loose
+	if not l then
+		l = { axis = Vector3.zAxis, turn = 1, hurry = false, weld = nil, c0 = CFrame.identity, seatAt = CFrame.identity, hidden = {}, away = false }
+		rig.loose = l
 	end
-	for _, p in hiddenBits do
-		p.LocalTransparencyModifier = 0
-	end
-	table.clear(hiddenBits)
+	return l :: Loose
 end
-local function startSpin(model: Model, root: BasePart)
-	endSpin()
-	spinAt, spinTurn, spinAxis = State.trickAt, 0, SPINS[State.trick] or Vector3.zAxis
+local function startSpin(rig: Rig, trick: string)
+	local l = looseOf(rig)
+	l.axis, l.turn, l.hurry = SPINS[trick] or Vector3.zAxis, 0, false
+end
+
+local function holdRider(l: Loose, model: Model, root: BasePart)
+	if l.weld and l.weld.Parent then
+		return
+	end
 	local seat = model:FindFirstChildOfClass("Seat")
 	local weld = seat and seat:FindFirstChild("SeatWeld")
 	if seat and weld and weld:IsA("Weld") then
-		riderWeld, riderC0, seatAt = weld, weld.C0, root.CFrame:ToObjectSpace(seat.CFrame)
+		l.weld, l.c0, l.seatAt = weld, weld.C0, root.CFrame:ToObjectSpace(seat.CFrame)
 	end
+end
+local function hideAxles(l: Loose, model: Model, root: BasePart)
+	l.away = true
 	for _, p in model:GetChildren() do
-		if p:IsA("BasePart") and p ~= root and p ~= seat then
+		if p:IsA("BasePart") and p ~= root and not p:IsA("Seat") then
 			p.LocalTransparencyModifier = 1
-			table.insert(hiddenBits, p)
+			table.insert(l.hidden, p)
 		end
 	end
 end
--- the turn to give everything now, or nil when there is none
-local function spinNow(model: Model, root: BasePart, dt: number): CFrame?
-	if State.trick ~= "" and State.trickAt ~= spinAt then
-		startSpin(model, root)
+local function showAxles(l: Loose)
+	l.away = false
+	for _, p in l.hidden do
+		p.LocalTransparencyModifier = 0
 	end
-	if spinTurn >= 1 then
-		return nil
-	end
-	-- landed too soon: whip round the rest of the way
-	spinTurn = math.min(spinTurn + dt / (State.trick == "" and 0.12 or Tuning.TrickTime), 1)
-	if spinTurn >= 1 then
-		endSpin()
-		return CFrame.identity
-	end
-	local eased = (spinTurn + spinTurn * spinTurn * (3 - 2 * spinTurn)) / 2
-	local spin = SPIN_AT * CFrame.fromAxisAngle(spinAxis, eased * 2 * math.pi) * SPIN_BACK
-	if riderWeld then
-		riderWeld.C0 = seatAt:Inverse() * spin * seatAt * riderC0
-	end
-	return spin
+	table.clear(l.hidden)
 end
+
+-- What to move everything by now, measured from the chassis, or nil for nothing. `sink` is
+-- how far the rider goes down with the body.
+local function looseNow(rig: Rig, l: Loose, model: Model, cf: CFrame, held: CFrame?, sink: number, dt: number): CFrame?
+	local move: CFrame? = nil
+	if l.turn < 1 then
+		-- landed too soon: whip round the rest of the way
+		l.turn = math.min(l.turn + dt / (l.hurry and 0.12 or Tuning.TrickTime), 1)
+		if l.turn < 1 then
+			local eased = (l.turn + l.turn * l.turn * (3 - 2 * l.turn)) / 2
+			move = SPIN_AT * CFrame.fromAxisAngle(l.axis, eased * 2 * math.pi) * SPIN_BACK
+		end
+	end
+	if held then
+		local back = cf:ToObjectSpace(held)
+		move = move and back * move or back
+	end
+	local wasAway = l.away
+	if move and not wasAway then
+		hideAxles(l, model, rig.root)
+	elseif wasAway and not move then
+		showAxles(l)
+	end
+	if move or sink ~= 0 then
+		holdRider(l, model, rig.root)
+		if l.weld then
+			l.weld.C0 = l.seatAt:Inverse() * (move or CFrame.identity) * CFrame.new(0, sink, 0) * l.seatAt * l.c0
+		end
+	elseif l.weld then
+		l.weld.C0 = l.c0
+		l.weld = nil
+	end
+	return move or (wasAway and CFrame.identity or nil) -- once more at rest, to put it all back
+end
+
+-- ============ the others in our heat ============
+-- What their rigs just did, passed on by the server a word at a time (see RigMoments).
+task.spawn(function()
+	local remote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("RigMoment") :: RemoteEvent
+	remote.OnClientEvent:Connect(function(who: Player?, name: string)
+		local model = who and workspace:FindFirstChild(who.Name .. "_Kart")
+		local rig = model and rigs[model]
+		if not rig or rig == own then
+			return
+		end
+		if RigMoments.TRICKS[name] then
+			startSpin(rig, name)
+			return
+		end
+		local show = rig.show or RigShow.fit(rig.root)
+		rig.show = show
+		local much = fancy and 1 or 0.5
+		local stage = RigMoments.BOOSTS[name]
+		if stage then
+			kick(rig, -3.5, 0.6, 0.2)
+			RigShow.burn(show, stage, Tuning.DriftBoostDurations[stage] or Tuning.BoostPadDuration)
+		elseif name == "launch" then
+			kick(rig, -5, 0.8, 0.5)
+			show.steam:Emit(math.ceil(18 * much))
+			RigShow.burn(show, 0, Tuning.LaunchSurgeTime)
+		elseif name == "land" or name == "slam" then
+			if rig.loose then
+				rig.loose.hurry = true
+			end
+			if name == "slam" then
+				slam(rig)
+			end
+			show.dust:Emit(math.ceil((name == "slam" and 22 or 9) * much))
+		end
+	end)
+end)
 
 -- every piece of every carried rig, sent to the engine together
 local bulkParts: { BasePart }, bulkPlaces: { CFrame } = {}, {}
@@ -721,6 +811,9 @@ RunService.RenderStepped:Connect(function(dt)
 				own = nil
 			end
 			continue
+		end
+		if rig.show and rig.show.burning and now > rig.show.burnUntil then
+			RigShow.cool(rig.show)
 		end
 		local cf = rig.root.CFrame
 		local moved = cf.Position - rig.lastPos
@@ -803,7 +896,9 @@ RunService.RenderStepped:Connect(function(dt)
 		rig.rise = rise
 		rig.heaveSpeed -= jolt * 0.38
 		rig.heaveSpeed += (-170 * rig.heave - 9 * rig.heaveSpeed) * step
-		local most = isMine and 0.5 or 0.75 -- a real person is sitting in ours, and doesn't move with it
+		local slammed = math.clamp((rig.slamUntil - now) / 0.15, 0, 1)
+		-- a real person is sitting in ours, and only sinks with it after a hard landing
+		local most = slammed > 0 and 0.85 or isMine and 0.5 or 0.75
 		rig.heave = math.clamp(rig.heave + rig.heaveSpeed * step, -most, most)
 		if rig.heave < -0.62 and rise > -4 and rig.speed > 20 and not isMine then
 			rig.oofUntil = now + 0.45
@@ -892,7 +987,21 @@ RunService.RenderStepped:Connect(function(dt)
 			end
 		end
 		-- where the body and driver are now, measured from the chassis
-		local spin = isMine and spinNow(model :: Model, rig.root, dt) or nil
+		local held: CFrame? = nil
+		if isMine and inWorld then
+			held = HitStop.drawn(cf)
+			if State.trick ~= "" and State.trickAt ~= trickSeen then
+				trickSeen = State.trickAt
+				startSpin(rig, State.trick)
+			elseif rig.loose then
+				rig.loose.hurry = State.trick == ""
+			end
+		end
+		local loose = rig.loose
+		if not loose and (held or slammed > 0) then
+			loose = looseOf(rig)
+		end
+		local spin = loose and looseNow(rig, loose, model :: Model, cf, held, rig.heave * slammed, dt) or nil
 		local bodyAt, driverAt = CFrame.identity, CFrame.identity
 		local bodyMoved, driverMoved = false, false
 		for _, m in rig.movers do

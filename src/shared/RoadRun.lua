@@ -2,7 +2,8 @@
 -- Things to steer for. Every so often two of the road's three lanes are blocked by a stack
 -- of something that bursts, and behind the open one lies a strip that throws you forward.
 -- Worked out from the course and the day alone, so every racer, rival and the autopilot
--- agree on it, and tomorrow's road is a new one.
+-- agree on it, and tomorrow's road is a new one. The strips a route lays itself are runs too,
+-- without the stacks, so that whoever steers by this takes them as well.
 
 local Tracks = require(script.Parent:WaitForChild("Tracks"))
 local SplineUtil = require(script.Parent:WaitForChild("SplineUtil"))
@@ -11,7 +12,8 @@ local Hazards = require(script.Parent:WaitForChild("Hazards"))
 
 export type Run = {
 	d: number, -- how far down the stacks stand
-	open: number, -- the free lane: -1 left, 0 middle, 1 right
+	open: number, -- the free lane: -1 left, 0 middle, 1 right; a bare one lies anywhere across
+	bare: boolean, -- only the strip
 }
 
 local RoadRun = {}
@@ -19,18 +21,36 @@ RoadRun.LANE = 15 -- studs from one lane's middle to the next
 RoadRun.STRIP = 48 -- the strip lies this far past the stacks
 
 local FIRST, LAST = 290, 330 -- clear road at the start and before the finish
-local APART = 250
-local HAZARD_ROOM = 95 -- from anything that moves: over a second at full speed
+local APART = 420
+local HAZARD_ROOM = 190 -- from anything else to steer for: two seconds
+local RUN_UP, LANDING = 215, 165 -- before the lip of a gap (the strip lies 48 on) and after its far side
+local LEAST_UP = 0.7 -- funnels and leaning bends, but no wall, barrel or loop
+local MOST_TURN = 0.3 -- cosine of what the road may turn in 100 studs: a bend of 80 studs' radius
 local CRATES, CRATES_APART = 420, 560 -- ChallengeService's rows of gadget crates
+
+-- the middle of a gap, down the line. The nearest spot won't do: a cannon may fire through a coil
+local function gapAt(line: SplineUtil.Spline, marker: BasePart, length: number): number
+	local lip, far = marker.CFrame * Vector3.new(0, 0, length / 2), marker.CFrame * Vector3.new(0, 0, -length / 2)
+	local best, bestGap = 0, math.huge
+	for d = length / 2, line.total - length / 2, 10 do
+		local gap = (line:PosAt(d - length / 2) - lip).Magnitude + (line:PosAt(d + length / 2) - far).Magnitude
+		if gap < bestGap then
+			best, bestGap = d, gap
+		end
+	end
+	return best
+end
 
 function RoadRun.of(track: Instance, line: SplineUtil.Spline, courseId: string): { Run }
 	local def = Tracks.byId[courseId]
 	local rng = Random.new((def and def.world * 31 + def.order * 7 or 1) + ((workspace:GetAttribute("RoadDay") :: number?) or 0) * 101)
-	local jumps: { number }, pads: { number } = {}, {}
+	local jumps: { NumberRange }, pads: { number } = {}, {}
 	for _, p in track:GetChildren() do
 		if p:IsA("BasePart") then
 			if p.Name == "GapMarker" then
-				table.insert(jumps, (line:NearestDist(p.Position)))
+				local half = ((p:GetAttribute("Length") :: number?) or 50) / 2
+				local mid = gapAt(line, p, half * 2)
+				table.insert(jumps, NumberRange.new(mid - half - RUN_UP, mid + half + LANDING))
 			elseif p.Name == "BoostPad" then
 				table.insert(pads, (line:NearestDist(p.Position)))
 			end
@@ -39,6 +59,7 @@ function RoadRun.of(track: Instance, line: SplineUtil.Spline, courseId: string):
 
 	local forks = RaceLine.forksOf(track, line)
 	local hazards = Hazards.of(track, line, courseId)
+	local strips = Hazards.stripsOf(track, line, courseId)
 
 	local function clear(d: number): boolean
 		for _, f in forks do -- whoever turns off, or comes back, has enough to look at
@@ -51,8 +72,13 @@ function RoadRun.of(track: Instance, line: SplineUtil.Spline, courseId: string):
 				return false
 			end
 		end
+		for _, s in strips do
+			if s.fork == 0 and math.abs(d - s.d) < HAZARD_ROOM then
+				return false
+			end
+		end
 		for _, j in jumps do
-			if d > j - 260 and d < j + 130 then
+			if d > j.Min and d < j.Max then
 				return false
 			end
 		end
@@ -66,11 +92,11 @@ function RoadRun.of(track: Instance, line: SplineUtil.Spline, courseId: string):
 			return false
 		end
 		for step = -80, 120, 20 do
-			if line:UpAt(d + step).Y < 0.93 or math.abs(line:HalfAt(d + step) - RaceLine.HALF) > 3 or line:TangentAt(d + step).Y < -0.45 then
+			if line:UpAt(d + step).Y < LEAST_UP or line:CurlAt(d + step) > 0.001 or math.abs(line:HalfAt(d + step) - RaceLine.HALF) > 3 or line:TangentAt(d + step).Y < -0.45 then
 				return false
 			end
 		end
-		return line:TangentAt(d - 40):Dot(line:TangentAt(d + 60)) > 0.9
+		return line:TangentAt(d - 40):Dot(line:TangentAt(d + 60)) > MOST_TURN
 	end
 
 	local runs: { Run } = {}
@@ -83,12 +109,20 @@ function RoadRun.of(track: Instance, line: SplineUtil.Spline, courseId: string):
 				open = open == 1 and -1 or open + 1
 			end
 			before = open
-			table.insert(runs, { d = d, open = open })
+			table.insert(runs, { d = d, open = open, bare = false })
 			d += APART + rng:NextInteger(-20, 50)
 		else
 			d += 15
 		end
 	end
+	for _, s in strips do
+		if s.fork == 0 then
+			table.insert(runs, { d = s.d - RoadRun.STRIP, open = s.lane / RoadRun.LANE, bare = true })
+		end
+	end
+	table.sort(runs, function(a, b)
+		return a.d < b.d
+	end)
 	return runs
 end
 

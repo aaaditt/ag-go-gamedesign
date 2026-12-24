@@ -1,7 +1,7 @@
 --!strict
--- The sound of the place: the yard's crowd, the Vale's birds and mills, canyon wind, ice
--- creaking at night, sea and rain. It lies under everything else and thins out at speed,
--- when wind and wheels take over. What each place has is in GameConfig.ambience.
+-- The sound of the place: the yard's crowd and birds; out on the courses only wind, sea and
+-- rain. It lies under everything else and thins out at speed, when engine and wheels take
+-- over. What each place has is in GameConfig.ambience.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -168,7 +168,7 @@ RunService.Heartbeat:Connect(function(dt)
 	if os.clock() - crowdAt > 0.6 then
 		crowd = 0
 	end
-	level += ((1 - speed * 0.5) * (1 - crowd) - level) * (1 - math.exp(-2 * dt))
+	level += ((playing and 0.7 or 1) * (1 - speed * 0.6) * (1 - crowd) - level) * (1 - math.exp(-2 * dt))
 	group.Volume = level
 	for i = #places, 1, -1 do
 		local place = places[i]

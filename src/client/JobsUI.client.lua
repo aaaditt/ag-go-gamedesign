@@ -12,6 +12,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Bus = require(Shared:WaitForChild("ClientBus"))
 local Course = require(Shared:WaitForChild("Course"))
 local Goals = require(Shared:WaitForChild("Goals"))
+local Newcomer = require(Shared:WaitForChild("Newcomer"))
 local Prompts = require(Shared:WaitForChild("Prompts"))
 local Rivals = require(Shared:WaitForChild("Rivals"))
 local Tracks = require(Shared:WaitForChild("Tracks"))
@@ -201,7 +202,7 @@ local function drawJobs()
 		end)
 	end
 	headText.Text = ("TODAY'S JOBS  %d/%d"):format(finished, #list)
-	jobs.Visible = #list > 0
+	jobs.Visible = #list > 0 and not Newcomer.is(player) -- first the race, then the jobs
 end
 
 for _, attr in { "SettingsJson", "CourseId", "TotalStars", "Coins", "OwnedJson", "AdminUnlockAll" } do
@@ -209,6 +210,7 @@ for _, attr in { "SettingsJson", "CourseId", "TotalStars", "Coins", "OwnedJson",
 end
 player:GetAttributeChangedSignal("JobsJson"):Connect(drawJobs)
 player:GetAttributeChangedSignal("DaysVisited"):Connect(drawJobs)
+Newcomer.watch(player, drawJobs)
 drawRace()
 drawJobs()
 

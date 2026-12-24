@@ -23,7 +23,21 @@ local FADE = 0.12 -- seconds to let go of a voice
 
 local group = Instance.new("SoundGroup")
 group.Name = "Hazards"
-group.Parent = SoundService:WaitForChild("Effects")
+local effects = SoundService:WaitForChild("Effects")
+group.Parent = effects
+do
+	local eq = Instance.new("EqualizerSoundEffect") -- takes the crack off wood and metal
+	eq.LowGain, eq.MidGain, eq.HighGain = 0, -1, -6
+	eq.Parent = group
+end
+-- no louder than SoundController's ceiling, by how loud each recording has turned out to be
+local peaks: { [string]: number } = {}
+local function held(s: Sound, volume: number): number
+	local ceiling = (effects:GetAttribute("Ceiling") :: number?) or 0.2
+	local peak = math.max(peaks[s.SoundId] or 0.5, s.PlaybackLoudness / 1000)
+	peaks[s.SoundId] = peak
+	return math.min(volume, ceiling / peak)
+end
 
 -- Those that strike: at which points of their round (0 to 1) the sound should peak, how many
 -- seconds into the sound that is, and how long to hold it before it dies away.
@@ -187,7 +201,7 @@ local function run(v: Voice, h: Hazards.Placed, t: number, now: number, dt: numb
 	end
 	v.round = u
 	v.at.WorldPosition = where
-	s.Volume += (loud * def[2] - s.Volume) * ease
+	s.Volume += (loud * held(s, def[2]) - s.Volume) * ease
 	if loud == 0 and beat and s.IsPlaying then
 		s:Stop()
 	end

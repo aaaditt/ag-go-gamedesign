@@ -2,7 +2,7 @@
 -- Builds the moving things of Hazards on this player's machine, moves them by the shared
 -- clock and says when the rig meets one: "smash" (did it cost anything), "bump" as well for
 -- those that throw you aside, "powerBoost" and "geyser" for a jet. Red and cream hurts;
--- orange and light helps.
+-- orange and light helps. Passing one closely without touching it is a "nearMiss".
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -29,6 +29,7 @@ local DIM = rgb(120, 70, 40)
 
 local ANIMATE = 500 -- studs from the camera
 local AGAIN = 1 -- seconds before the same one can hit again
+local CLOSE = 2.5 -- studs: past one by no more than this is a near miss
 local JET_SPEED, JET_TIME = 118, 1.6 -- what a geyser throws you to
 
 local folder = Instance.new("Folder")
@@ -69,6 +70,7 @@ type Thing = {
 	shade: Part?, -- under a stomper
 	level: number, -- the glow, jet or shade it shows now, in tenths
 	hitAt: number,
+	pass: number, -- on the way past it: 0 nothing yet, 1 it was close, 2 it hit
 	hopAt: { number }, -- when each bumper was last hit
 }
 local things: { Thing } = {}
@@ -252,7 +254,7 @@ local BUILD: { [string]: (Model, Hazards.Placed, Look, number, Move, Thing) -> (
 		local s = h.size
 		local r = Hazards.POST * s
 		for i, post in Hazards.POSTS do
-			local at = h.cf * CFrame.new(h.lane + post.X * s, 0, post.Z * s)
+			local at = Hazards.on(h, h.lane + post.X * s) * CFrame.new(0, 0, post.Z * s)
 			piece(m, Vector3.new(0.4, r * 3.2, r * 3.2), at * UPRIGHT, i % 2 == 0 and CREAM or RED, M.SmoothPlastic, CYL)
 			piece(m, Vector3.new(7, r * 1.7, r * 1.7), at * CFrame.new(0, 3.5, 0) * UPRIGHT, look.post.color, look.post.material, CYL)
 			piece(m, Vector3.new(1.4, r * 1.9, r * 1.9), at * CFrame.new(0, 1.2, 0) * UPRIGHT, CREAM, M.SmoothPlastic, CYL)
@@ -311,7 +313,7 @@ local function place(thing: Thing, t: number, parts: { BasePart }, cframes: { CF
 		for i, post in Hazards.POSTS do
 			local since = now - (thing.hopAt[i] or 0)
 			local hop = since < 1.5 and 2.4 * math.exp(-3 * since) * math.abs(math.sin(since * 11)) or 0
-			frames[i] = h.cf * CFrame.new(h.lane + post.X * h.size, 3.9 + 0.5 * math.sin(t * 2.4 + i) + hop, post.Z * h.size)
+			frames[i] = Hazards.on(h, h.lane + post.X * h.size) * CFrame.new(0, 3.9 + 0.5 * math.sin(t * 2.4 + i) + hop, post.Z * h.size)
 		end
 	end
 	thing.level = level
@@ -349,7 +351,7 @@ local function build()
 	for _, h in Hazards.of(track, line, id) do
 		local m = Instance.new("Model")
 		m.Name = h.kind
-		local thing: Thing = { h = h, movers = {}, jet = {}, vent = nil, light = nil, shade = nil, level = -1, hitAt = 0, hopAt = {} }
+		local thing: Thing = { h = h, movers = {}, jet = {}, vent = nil, light = nil, shade = nil, level = -1, hitAt = 0, pass = 0, hopAt = {} }
 		local function move(slot: number, size: Vector3, offset: CFrame, color: Color3, material: Enum.Material, shape: Enum.PartType?): Part
 			local p = piece(m, size, h.cf * offset, color, material, shape)
 			table.insert(thing.movers, { part = p, slot = slot, offset = offset })
@@ -377,7 +379,7 @@ player:GetAttributeChangedSignal("CourseId"):Connect(build)
 player:GetAttributeChangedSignal("ChallengeId"):Connect(build)
 Bus.on("reset", function()
 	for _, thing in things do
-		thing.hitAt = 0
+		thing.hitAt, thing.pass = 0, 0
 	end
 end)
 
@@ -403,7 +405,7 @@ local function hit(thing: Thing, way: number, at: Vector3, x: number, z: number)
 	local free = State.boost > 0 -- a boosting rig goes straight through
 	Bus.fire("smash", free)
 	if not free and (h.kind == "bumpers" or h.kind == "sweeper") then
-		local away = h.cf.RightVector * way
+		local away = Hazards.on(h, x).RightVector * way
 		Bus.fire("bump", away, at - away * 3)
 	end
 end
@@ -437,12 +439,22 @@ RunService.Heartbeat:Connect(function()
 	local pos = chassis.Position
 	for _, thing in things do
 		local h = thing.h
-		if now - thing.hitAt > AGAIN and (h.cf.Position - pos).Magnitude < h.half + h.depth + 30 then
+		if (h.cf.Position - pos).Magnitude < math.min(h.half, 34) + h.depth + 34 then
 			local x, y, z = Hazards.localOf(h, pos)
-			local way = Hazards.touch(h, t, x, y, z, 0)
+			local way = now - thing.hitAt > AGAIN and Hazards.touch(h, t, x, y, z, 0)
 			if way then
 				hit(thing, way, pos, x, z)
+				thing.pass = 2
+			elseif z < -h.depth - CLOSE then -- behind us
+				if thing.pass == 1 then
+					Bus.fire("nearMiss")
+				end
+				thing.pass = 0
+			elseif thing.pass == 0 and h.kind ~= "geyser" and State.speed > 40 and Hazards.touch(h, t, x, y, z, CLOSE) then
+				thing.pass = 1
 			end
+		else
+			thing.pass = 0
 		end
 	end
 end)

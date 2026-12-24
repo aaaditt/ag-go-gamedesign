@@ -387,3 +387,25 @@ centre-line dashes, or reduce `BOT_COUNT`.
   in flight on purpose); 41 to 47 fps while racing; three clients voting, racing e4t3 and
   starting a rematch. Loading a course is still choppy for its first seconds (about 30 fps).
   Not seen: horns and poses in play, the Duo paint being won, phone and gamepad.
+- 2026-12-24: **P26 (race tension): every race a fight.** `src/server/Pack.lua` replaces the
+  old squeeze: each rival runs an honest race that alone decides the order, and two or three
+  per racer fight (chase, attack, alongside, lead, slip up) by driving a little faster or
+  slower. Its knobs are at the top. Clean-run times come from `Challenges.GOLD`, so measure
+  those again after any speed change or the rivals drift. The course's own rival is the
+  nemesis from the first race. `Company` says who is near; `Slipstream` and `Suspense` use it.
+  Simulated only; not yet seen in Studio.
+- 2026-12-24: **P26 (the rest): sound, speed, driving, choices.** From the owner's notes and
+  three critics (first ten minutes, playing with a friend, driving feel).
+  - Sound: new action music for each world (two mixes of one piece, the fuller one when a
+    rival is close), engine and wind that follow speed, no one-shot louder than the music.
+    Measured on e1t3 and e3t2: the mix sits at 0.1 to 0.28 (was 0.02 to 0.05), never silent.
+  - Speed: launch to 150 for a second; wind ribbons down both sides; boosts of 105 to 124.
+  - Driving: speed comes back quickly after a mistake; a skid holds the side it began on;
+    tap SKID at the top of a loop for a big exit (`loopTops` in KartController); cannon
+    flights can be aimed a little; speed parts matter less, so races stay close.
+  - Courses: about twice the decisions per 10 s, stacks in funnels, hazards in pipes; a
+    landmark ahead at every start; the yard shows newcomers one thing to do.
+  - Groups: the count waits until everybody has the course; one member's unlock opens a
+    course for all; a restart no longer ends the race for the others; friends see each
+    other's tricks. Seven showpiece parts, 5,000 to 15,000 coins.
+  - `Workspace.StreamingEnabled` is now set to false in the project file, on purpose.

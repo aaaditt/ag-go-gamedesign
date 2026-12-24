@@ -14,6 +14,7 @@ export type Context = {
 	flush: () -> (), -- call after each set piece: it is shown and hidden as one thing
 	pause: () -> (), -- call often in long loops
 	at: (place: string, along: number?) -> CFrame, -- the road's surface there, looking down the course
+	start: CFrame, -- the middle of the start pad, level; the course sets off towards -Z
 	half: (place: string, along: number?) -> number, -- half the road's width there
 	level: (place: string, along: number?) -> CFrame, -- the same spot, standing upright
 	theme: Tracks.Theme,
@@ -41,6 +42,7 @@ function Runner.build(def: Tracks.TrackDef, track: Folder, shape: TrackShape.Sha
 	local ctx = {
 		folder = Instance.new("Folder"),
 		pause = LodChunks.pacer(SLICE),
+		start = CFrame.new((track:WaitForChild("StartPad") :: BasePart).Position),
 		theme = def.theme,
 		rng = Random.new(def.world * 10 + def.order),
 		kit = Kit,

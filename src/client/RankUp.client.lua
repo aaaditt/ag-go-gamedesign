@@ -94,4 +94,6 @@ rewardRemote.OnClientEvent:Connect(function(data: any)
 		show(data.rankUp, data.rankCoins or 0)
 	end
 end)
-Bus.on("launch", leave)
+for _, event in { "launch", "reset", "travel" } do -- in the yard it would cover the coins it brought
+	Bus.on(event, leave)
+end

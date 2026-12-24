@@ -51,6 +51,14 @@ local dull = Instance.new("EqualizerSoundEffect")
 dull.LowGain, dull.MidGain, dull.HighGain = 3, -10, -30
 dull.Parent = sounds.thud
 
+-- no louder than SoundController's ceiling, by how loud each recording has turned out to be
+local peaks: { [string]: number } = {}
+local asked: { [string]: number } = {} -- one-shots playing now
+local function held(name: string, volume: number): number
+	local ceiling = (effects:GetAttribute("Ceiling") :: number?) or 0.2
+	return math.min(volume, ceiling / math.max(peaks[name] or 0.6, 0.05))
+end
+
 local function racing(): boolean
 	return State.phase == "rolling" or State.phase == "over"
 end
@@ -59,8 +67,12 @@ local function shot(name: string, loudness: number?, pitch: number?)
 		return
 	end
 	local def, s = Config.ride[name], sounds[name]
-	s.Volume = def[2] * (loudness or 1)
-	s.PlaybackSpeed = (def[3] or 1) * (pitch or 1)
+	if s.IsPlaying and s.TimePosition < 0.12 then
+		return
+	end
+	asked[name] = def[2] * (loudness or 1)
+	s.Volume = held(name, asked[name])
+	s.PlaybackSpeed = (def[3] or 1) * (pitch or 1) * (0.98 + math.random() * 0.04)
 	s.TimePosition = 0
 	s:Play()
 end
@@ -163,7 +175,7 @@ Bus.on("cannon", function()
 	shot("boom")
 	shot("crack")
 	shot("steam")
-	Bus.fire("duckMusic", 0.35, 1.8)
+	Bus.fire("duckMusic", 0.65, 1)
 end)
 Bus.on("landed", function(impact: number?)
 	if firedAt == 0 then
@@ -173,7 +185,7 @@ Bus.on("landed", function(impact: number?)
 	local hard = math.clamp((impact or 50) / 70, 0.6, 1)
 	shot("slam", hard)
 	shot("slamBody", hard)
-	Bus.fire("duckMusic", 0.55, 0.8)
+	Bus.fire("duckMusic", 0.75, 0.5)
 end)
 
 Bus.on("trick", function(_name: string, count: number?)
@@ -191,14 +203,14 @@ Bus.on("trickLanded", function(count: number?)
 	local notes = n == 1 and { "chordLow", "chordHigh" } or { "chordLow", "chordMid", "chordHigh" }
 	shot("landAir", 0.5 + n * 0.17)
 	if n == 3 then
-		Bus.fire("duckMusic", 0.6, 1)
+		Bus.fire("duckMusic", 0.8, 0.6)
 	end
 	for _, name in notes do
 		if chordRun ~= mine then
 			return
 		end
 		shot(name, 0.7 + n * 0.1)
-		task.wait(0.06)
+		task.wait(0.12)
 	end
 end)
 Bus.on("trickBailed", function()
@@ -206,7 +218,7 @@ Bus.on("trickBailed", function()
 end)
 Bus.on("geyser", function()
 	shot("jet")
-	Bus.fire("duckMusic", 0.6, 0.9)
+	Bus.fire("duckMusic", 0.75, 0.6)
 end)
 Bus.on("bumperHit", function()
 	shot("pop")
@@ -235,6 +247,15 @@ local function follow(name: string, share: number, rise: number, fall: number, d
 end
 
 RunService.Heartbeat:Connect(function(dt)
+	for name, volume in asked do
+		local s = sounds[name]
+		if s.IsPlaying then
+			peaks[name] = math.max(peaks[name] or 0.6, s.PlaybackLoudness / 1000)
+			s.Volume = held(name, volume)
+		else
+			asked[name] = nil
+		end
+	end
 	local chassis = State.chassis
 	local live = playing and racing() and chassis ~= nil
 	if live then

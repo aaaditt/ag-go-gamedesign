@@ -22,7 +22,7 @@ local player = Players.LocalPlayer
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
 
 local METRES = 0.28 -- per stud
-local FINAL_STRETCH = 0.85 -- share of the course
+local FINAL_STRETCH = 0.8 -- share of the course
 local STEP = 0.1 -- seconds between redraws
 
 local racing = false
@@ -105,7 +105,7 @@ local function callout(text: string, color: Color3, kind: string?, key: string?)
 end
 
 -- ============ who is in this race ============
-type Racer = { name: string, color: Color3, dist: number, hint: number? }
+type Racer = { name: string, color: Color3, dist: number, hint: number?, nemesis: boolean? }
 local bots: { Racer } = {} -- in the server's order
 local heatId = 0
 local mates: { [Player]: Racer } = {}
@@ -114,11 +114,11 @@ local order: { Racer } = {} -- everyone, first to last; refilled each redraw
 local line: SplineUtil.Spline? = nil
 
 local gridRemote = remotes:WaitForChild("BotGrid") :: RemoteEvent
-gridRemote.OnClientEvent:Connect(function(id: number, _courseId: string, looks: { { name: string, color: Color3 } })
+gridRemote.OnClientEvent:Connect(function(id: number, _courseId: string, looks: { { name: string, color: Color3, nemesis: boolean? } })
 	heatId = id
 	table.clear(bots)
 	for i, look in looks do
-		bots[i] = { name = look.name, color = look.color, dist = 0 }
+		bots[i] = { name = look.name, color = look.color, dist = 0, nemesis = look.nemesis }
 	end
 end)
 local stateRemote = remotes:WaitForChild("BotState") :: UnreliableRemoteEvent
@@ -208,6 +208,7 @@ local function drawStandings(place: number)
 		row.rank.Text = tostring(rank)
 		row.chip.BackgroundColor3 = racer.color
 		row.name.Text = racer.name
+		row.name.TextColor3 = racer.nemesis and K.CORAL or K.CREAM
 		if mine then
 			row.gap.Text = ""
 		else -- how far ahead (+) or behind (-) of you
@@ -235,6 +236,8 @@ local function drawBar(total: number)
 			end
 			dot.Visible = true
 			dot.BackgroundColor3 = racer.color
+			dot.Size = UDim2.fromOffset(racer.nemesis and 16 or 12, racer.nemesis and 16 or 12)
+			dot.ZIndex = racer.nemesis and 4 or 3
 			dot.Position = UDim2.fromScale(math.clamp(racer.dist / total, 0, 1), 0.5)
 		end
 	end

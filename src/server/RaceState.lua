@@ -49,6 +49,7 @@ export type Heat = {
 	isGroup: boolean,
 	ended: boolean, -- a group race that is over; its racers move to heats of their own
 	startedAt: number,
+	resetAt: number?, -- when somebody last went back to the line in the middle of it
 	members: { [Player]: number }, -- place on the grid
 }
 
@@ -175,7 +176,8 @@ end
 -- It ends by itself, so a racer who never launches or wanders off can't hold it open.
 local function groupGoing(heat: Heat): boolean
 	local age = os.clock() - heat.startedAt
-	return age < GROUP_START_GRACE or (age < GROUP_MAX and RaceState.anyoneRacing(heat))
+	local lining = heat.resetAt and os.clock() - heat.resetAt < GROUP_START_GRACE -- about to go again
+	return age < GROUP_START_GRACE or (age < GROUP_MAX and (lining or RaceState.anyoneRacing(heat)))
 end
 
 function RaceState.inActiveGroup(player: Player): boolean
@@ -254,6 +256,10 @@ end
 
 -- back at the start line
 function RaceState.clear(player: Player)
+	local run, heat = runs[player], heats[player]
+	if run and run.racing and heat then
+		heat.resetAt = os.clock()
+	end
 	runs[player] = nil
 	for _, fn in clearListeners do
 		fn(player)

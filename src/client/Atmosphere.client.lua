@@ -29,6 +29,7 @@ local YARD: Tracks.Atmosphere = {
 	shadowSoftness = 0.25,
 	density = 0.24,
 	clearTo = 250,
+	blend = 0.2,
 	haze = 0.9,
 	glare = 0.2,
 	airColor = rgb(214, 228, 242),
@@ -73,7 +74,6 @@ local grade = Instance.new("ColorCorrectionEffect")
 grade.Name = "WorldGrade"
 grade.Parent = Lighting
 
-air.Offset = 0.2
 sky.CelestialBodiesShown = true
 bloom.Size = 26
 rays.Spread = 0.7
@@ -114,6 +114,7 @@ local function set(look: Tracks.Atmosphere, style: string)
 	Lighting.ShadowSoftness = look.shadowSoftness
 	air.Density = look.density
 	air.StartDistance = look.clearTo
+	air.Offset = look.blend
 	air.Haze = look.haze
 	air.Glare = look.glare
 	air.Color = look.airColor

@@ -88,9 +88,9 @@ Prompts.watch(function()
 	keyHint.Text = UserInputService.PreferredInput == Enum.PreferredInput.Gamepad and "X" or "Q"
 end)
 
--- its name beside it, for the first moments of a race; short enough to stay off the road
-local plate = K.frame(btn, UDim2.fromOffset(146, 40), UDim2.new(0, -14, 0.5, 0), K.INK, 10)
-plate.AnchorPoint = Vector2.new(1, 0.5)
+-- its name over it, for the first moments of a race; short enough to stay off the road
+local plate = K.frame(btn, UDim2.fromOffset(146, 40), UDim2.new(1, 0, 0, -16), K.INK, 10) -- above, clear of the dial
+plate.AnchorPoint = Vector2.new(1, 1)
 plate.BackgroundTransparency = 1
 local plateName = K.text(plate, "", 20, { Size = UDim2.new(1, -20, 1, 0), Position = UDim2.fromOffset(10, 0), FontFace = K.DISPLAY, TextColor3 = K.BRASS, TextXAlignment = CENTER, TextTruncate = Enum.TextTruncate.AtEnd, TextTransparency = 1 })
 local plateToken = 0

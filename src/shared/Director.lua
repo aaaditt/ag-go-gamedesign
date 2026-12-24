@@ -28,6 +28,7 @@ local KINDS: { [string]: Kind } = {
 	wrongWay = { rank = 6, stays = math.huge, wait = math.huge, size = 26, alert = true },
 	final = { rank = 4, stays = 1.7, wait = 4, size = 30 },
 	lead = { rank = 3.5, stays = 1.3, wait = 2, size = 28 },
+	gap = { rank = 2.8, stays = 1.4, wait = 0.8, size = 30, gap = 8 }, -- seconds to whoever is nearest
 	place = { rank = 3, stays = 1.1, wait = 1.2, size = 26, gap = 2.5 },
 	callout = { rank = 3, stays = 1.1, wait = 1.2, size = 28 },
 	tip = { rank = 2, stays = 6, wait = 1.5, size = 20 },

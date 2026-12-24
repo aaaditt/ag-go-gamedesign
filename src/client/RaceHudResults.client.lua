@@ -28,7 +28,7 @@ local player = Players.LocalPlayer
 
 local challenge: { [string]: any }? = nil
 local token = 0 -- changes whenever the card closes or a new result opens
-local PODIUM_STARTS, PODIUM_HOLD, PODIUM_LONGEST = 2.6, 1.8, 9 -- seconds: when it is under way by, how long the winner gets, and enough
+local PODIUM_STARTS, PODIUM_HOLD, PODIUM_LONGEST = 1.8, 1.4, 6 -- seconds: when it is under way by, how long the winner gets, and enough
 local open = false -- a result is on screen
 local finishedAt = 0
 local cardOut = false -- the podium has had its moment and the card is up

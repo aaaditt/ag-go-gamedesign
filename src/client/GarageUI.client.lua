@@ -14,6 +14,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local KartParts = require(Shared:WaitForChild("KartParts"))
 local KartModel = require(Shared:WaitForChild("KartModel"))
 local PartPicture = require(Shared:WaitForChild("PartPicture"))
+local Goals = require(Shared:WaitForChild("Goals"))
 local Rivals = require(Shared:WaitForChild("Rivals"))
 local Bus = require(Shared:WaitForChild("ClientBus"))
 local Prompts = require(Shared:WaitForChild("Prompts"))
@@ -208,7 +209,21 @@ UserInputService.InputEnded:Connect(function(input)
 		dragging = nil
 	end
 end)
+-- a band of light crosses each showpiece card now and then
+local glints: { [string]: { UIGradient } } = {} -- by slot
+local GLINT_EVERY, GLINT_TAKES = 4.5, 1.8
+local function shine()
+	local list = glints[slot]
+	if not list or GuiService.ReducedMotionEnabled then
+		return
+	end
+	for i, g in list do
+		local t = (os.clock() - i * 0.35) % GLINT_EVERY / GLINT_TAKES
+		g.Offset = Vector2.new(math.min(t, 1) * 2.4 - 1.2, 0)
+	end
+end
 local function turn(dt: number)
+	shine()
 	if stick ~= 0 then
 		spin = -stick * 2.6
 		idleAt = os.clock() + 2.5
@@ -228,6 +243,10 @@ local ratingPlate = K.frame(stage, UDim2.fromOffset(218, 40), UDim2.fromOffset(1
 K.edge(ratingPlate, 2)
 local ratingText = K.text(ratingPlate, "", 25, { Position = UDim2.fromOffset(12, 0), Size = UDim2.fromOffset(130, 38), FontFace = K.DISPLAY })
 local ratingDiff = K.text(ratingPlate, "", 25, { Position = UDim2.fromOffset(140, 0), Size = UDim2.fromOffset(68, 38), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Right })
+local showPlate = K.frame(stage, UDim2.fromOffset(170, 40), UDim2.new(1, -182, 0, 12), K.BRASS, 8)
+K.edge(showPlate, 2)
+K.text(showPlate, "SHOWPIECE", 25, { Size = UDim2.new(1, 0, 1, -2), FontFace = K.DISPLAY, TextColor3 = K.INK, TextXAlignment = Enum.TextXAlignment.Center })
+showPlate.Visible = false
 local turnHint = K.text(stage, "", 21, { AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -14, 1, -8), Size = UDim2.fromOffset(300, 28), TextXAlignment = Enum.TextXAlignment.Right, TextTransparency = 0.25 })
 Prompts.watch(function()
 	turnHint.Text = UserInputService.PreferredInput == Enum.PreferredInput.Gamepad and "Right stick turns it" or "Drag to turn it"
@@ -278,6 +297,31 @@ local TRAY_X, TRAY_W = 722, 518
 type Card = { button: TextButton, rim: UIStroke, name: TextLabel, holder: Frame, fancy: boolean?, foot: Frame, footKey: string, part: KartParts.Part?, tab: Frame }
 type Tray = { frame: Frame, cards: { [string]: Card }, order: { string } }
 local trays: { [string]: Tray } = {}
+
+-- a showpiece's card: velvet, a gold rim, its name in lights
+local VELVET = Color3.fromRGB(82, 30, 48)
+local GLINT = NumberSequence.new({
+	NumberSequenceKeypoint.new(0, 1),
+	NumberSequenceKeypoint.new(0.38, 1),
+	NumberSequenceKeypoint.new(0.5, 0.5),
+	NumberSequenceKeypoint.new(0.62, 1),
+	NumberSequenceKeypoint.new(1, 1),
+})
+local function gild(card: Card, part: KartParts.Part)
+	local b = card.button
+	b.BackgroundColor3 = VELVET
+	card.name.TextColor3 = K.BRASS
+	card.rim.Enabled = true
+	local band = K.frame(b, UDim2.fromScale(1, 1), UDim2.new(), Color3.fromRGB(255, 236, 190), 8)
+	band.ZIndex = 2
+	local glint = K.new("UIGradient", { Transparency = GLINT, Rotation = 20, Offset = Vector2.new(-1.2, 0) }, band) :: UIGradient
+	local list = glints[part.slot] or {}
+	glints[part.slot] = list
+	table.insert(list, glint)
+	local flag = K.frame(b, UDim2.fromOffset(84, 20), UDim2.fromOffset(6, 6), K.BRASS, 4)
+	flag.ZIndex = 3
+	K.text(flag, "SHOWPIECE", 16, { Size = UDim2.new(1, 0, 1, -1), FontFace = K.DISPLAY, TextColor3 = K.INK, TextXAlignment = Enum.TextXAlignment.Center })
+end
 
 local function makeCard(tray: Tray, id: string, name: string, w: number, h: number, cols: number, gap: number): Card
 	local i = #tray.order
@@ -350,7 +394,11 @@ local function trayFor(which: string): Tray
 		end
 	else
 		for _, part in KartParts.bySlot[which] do
-			makeCard(tray, part.id, part.name, 166, 119, 3, 10).part = part
+			local card = makeCard(tray, part.id, part.name, 166, 119, 3, 10)
+			card.part = part
+			if part.showpiece then
+				gild(card, part)
+			end
 		end
 	end
 	return tray
@@ -414,6 +462,10 @@ local function setButton(b: PriceButton, title: string?, price: number?, color: 
 end
 local stateNote = K.text(ticket, "", 25, { Position = UDim2.fromOffset(355, 14), Size = UDim2.fromOffset(150, 66), FontFace = K.DISPLAY, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Center, TextColor3 = K.GOOD_INK })
 local levelNote = K.text(ticket, "", 23, { Position = UDim2.fromOffset(355, 96), Size = UDim2.fromOffset(150, 66), FontFace = K.DISPLAY, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Center, TextColor3 = K.PAPER_INK })
+
+-- how much of a showpiece's price is saved already
+local savedTrack = K.frame(ticket, UDim2.fromOffset(134, 10), UDim2.fromOffset(363, 162), Color3.fromRGB(206, 184, 144), 5)
+local savedFill = K.frame(savedTrack, UDim2.fromScale(0, 1), UDim2.new(), K.CORAL, 5)
 
 local function shortBy(cost: number): boolean
 	local short = cost - coinsNow()
@@ -520,7 +572,8 @@ local function noticeNews(levels: { [string]: number })
 		local was = before[id]
 		if not was then
 			Bus.fire("bought")
-			celebrate("NEW PART!", id)
+			local part = KartParts.byId[id]
+			celebrate(part and part.showpiece and "SHOWPIECE!" or "NEW PART!", id)
 		elseif level > was then
 			Bus.fire("bought")
 			celebrate(level >= KartParts.MAX_LEVEL and "TOP LEVEL!" or ("LEVEL %d!"):format(level), id)
@@ -548,10 +601,28 @@ local function refreshParts(tray: Tray, card: any, levels: { [string]: number },
 		c.button.BackgroundColor3 = level and K.PAPER or afford and Color3.fromRGB(226, 206, 168) or K.INK2
 		c.name.TextColor3 = bright and K.INK or K.SAND
 		c.tab.Visible = card.loadout[part.slot] == id
-		c.rim.Enabled = pickedId() == id
+		local on = pickedId() == id
+		if part.showpiece then -- always gold; thicker when it is the one picked
+			c.button.BackgroundColor3 = on and VELVET:Lerp(K.CORAL, 0.35) or VELVET
+			c.name.TextColor3 = K.BRASS
+			c.rim.Thickness = on and 6 or 2
+		else
+			c.rim.Enabled = on
+		end
 		if level then
 			setFoot(c, "L" .. level, function(foot)
 				K.pips(foot, level, KartParts.MAX_LEVEL, 13, UDim2.new(0.5, -41, 0, 6), Color3.fromRGB(214, 194, 156))
+			end)
+		elseif part.showpiece then
+			local have = math.clamp(coins, 0, part.cost)
+			setFoot(c, "S" .. have, function(foot)
+				local track = K.frame(foot, UDim2.new(1, -16, 0, 22), UDim2.fromOffset(8, 1), Color3.fromRGB(36, 14, 24), 6)
+				if have > 0 then
+					K.frame(track, UDim2.fromScale(math.max(have / part.cost, 0.06), 1), UDim2.new(), afford and K.BRASS or Color3.fromRGB(176, 112, 40), 6)
+				end
+				local coin = K.icon(track, "coin", 18, UDim2.fromOffset(4, 2))
+				coin.ZIndex = 2
+				K.text(track, afford and K.comma(part.cost) or ("%s / %s"):format(K.comma(have), K.comma(part.cost)), 18, { Position = UDim2.fromOffset(20, 0), Size = UDim2.new(1, -24, 1, -1), ZIndex = 2, FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center, TextColor3 = afford and K.INK or K.CREAM })
 			end)
 		else
 			setFoot(c, afford and "yes" or "no", function(foot)
@@ -608,6 +679,7 @@ end
 
 local function refreshTicket(id: string, card: any, levels: { [string]: number }, coins: number)
 	stateNote.Text, levelNote.Text = "", ""
+	savedTrack.Visible, showPlate.Visible = false, false
 	if slot == "paint" then
 		local name, note, open = paintInfo(id)
 		tName.Text, tMods.Text, tBlurb.Text = name, "", note
@@ -624,10 +696,13 @@ local function refreshTicket(id: string, card: any, levels: { [string]: number }
 	tName.Text, tMods.Text, tBlurb.Text = part.name, modLine(part), part.blurb
 	tBlurb.Position = UDim2.fromOffset(22, 108)
 	stateNote.TextColor3 = K.GOOD_INK
+	showPlate.Visible = part.showpiece == true
 	if not level then
 		local can = coins >= part.cost
 		setButton(main, "BUY", part.cost, can and K.CORAL or K.INK3)
 		setButton(upgrade, nil, nil, K.INK)
+		savedTrack.Visible = part.showpiece == true and not can
+		savedFill.Size = UDim2.fromScale(math.clamp(coins / part.cost, 0, 1), 1)
 		levelNote.Text = can and "" or ("%s coins short"):format(K.comma(part.cost - coins))
 		return
 	end
@@ -760,9 +835,21 @@ Bus.on("openGarage", function()
 		return
 	end
 	picked = nil
+	-- something worth buying within reach: land on it. (No save yet looks like owning nothing.)
+	local best: KartParts.Part? = nil
+	if player:GetAttribute("OwnedJson") ~= nil then
+		best = Goals.nextPart(player)
+	end
+	local land = best ~= nil and best.cost > 0 and best.cost <= coinsNow()
+	if best and land then
+		slot, picked = best.slot, best.id
+	end
 	K.open(shade, panel, slotTabs[slot].button, closed)
 	turning = RunService.RenderStepped:Connect(turn)
 	refresh()
+	if land then
+		K.select(main.button) -- a gamepad starts on BUY
+	end
 end)
 Bus.on("launch", close)
 Quality.watch(queueDraw)

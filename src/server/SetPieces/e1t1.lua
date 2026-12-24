@@ -44,21 +44,22 @@ return function(ctx: any)
 		kit.spinner(ctx.folder, hub, parts, Vector3.zAxis, speed)
 	end
 
-	-- the loft: a barn over the road, open at both ends, with the floor falling away behind it
+	-- the loft: a barn over the road, open at both ends, with the floor falling away behind it.
+	-- Its walls are only waist high: through it you see the hopper, the mills and the great windmill
 	local loft = ctx.level("loft", -34)
 	for _, side in { -1, 1 } do
-		decor(ctx.folder, Vector3.new(6, 64, 70), loft * CFrame.new(side * 41, 14, 0), CORAL, M.WoodPlanks)
+		decor(ctx.folder, Vector3.new(6, 20, 70), loft * CFrame.new(side * 41, -8, 0), CORAL, M.WoodPlanks)
 		for _, z in { -34, 0, 34 } do
-			decor(ctx.folder, Vector3.new(7, 390, 7), loft * CFrame.new(side * 47, -148, z), CREAM, M.Wood)
+			decor(ctx.folder, Vector3.new(7, 415, 7), loft * CFrame.new(side * 47, -135, z), CREAM, M.Wood)
 		end
-		decor(ctx.folder, Vector3.new(2, 26, 24), loft * CFrame.new(side * 45, 14, 17), CREAM, M.WoodPlanks)
+		decor(ctx.folder, Vector3.new(7, 4, 76), loft * CFrame.new(side * 41, 4, 0), CREAM, M.Wood)
 	end
-	kit.gable(ctx.folder, loft * CFrame.new(0, 45, 0) * CFrame.Angles(0, math.pi / 2, 0), 84, 104, 34, SLATE, M.WoodPlanks)
-	decor(ctx.folder, Vector3.new(94, 5, 5), loft * CFrame.new(0, 43, -36), CREAM, M.Wood)
-	beam(loft * Vector3.new(0, 56, -30), loft * Vector3.new(0, 56, -66), 5, WOOD, M.Wood) -- the hoist
-	for i, x in { -26, -13, 13, 26 } do
-		decor(ctx.folder, Vector3.new(0.8, 12, 0.8), loft * CFrame.new(x, 38, -30 + i * 12), STRAW, M.Fabric)
-		kit.ellipsoid(ctx.folder, Vector3.new(8, 9, 8), loft * CFrame.new(x, 30, -30 + i * 12), rgb(214, 186, 140), M.Fabric)
+	kit.gable(ctx.folder, loft * CFrame.new(0, 72, 0) * CFrame.Angles(0, math.pi / 2, 0), 84, 104, 34, SLATE, M.WoodPlanks)
+	decor(ctx.folder, Vector3.new(94, 5, 5), loft * CFrame.new(0, 70, -36), CREAM, M.Wood)
+	beam(loft * Vector3.new(0, 83, -30), loft * Vector3.new(0, 83, -66), 5, WOOD, M.Wood) -- the hoist
+	for i, x in { -32, 32 } do
+		decor(ctx.folder, Vector3.new(0.8, 6, 0.8), loft * CFrame.new(x, 68, -30 + i * 20), STRAW, M.Fabric)
+		kit.ellipsoid(ctx.folder, Vector3.new(8, 9, 8), loft * CFrame.new(x, 62, -30 + i * 20), rgb(214, 186, 140), M.Fabric)
 	end
 	-- grain runs down beside you
 	for i = 0, 13 do

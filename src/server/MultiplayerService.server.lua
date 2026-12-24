@@ -69,16 +69,17 @@ local function mayRace(player: Player, id: string): boolean
 	return player:GetAttribute("AdminUnlockAll") == true or Tracks.openTo(id, stars)
 end
 
-local function openToAll(gate: Gate, id: string): boolean
+-- one member who has it open brings the others along
+local function openToGate(gate: Gate, id: string): boolean
 	for _, p in gate.order do
-		if not mayRace(p, id) then
-			return false
+		if mayRace(p, id) then
+			return true
 		end
 	end
-	return true
+	return false
 end
 
--- Keeps the choices everybody can race and fills up with new ones, from different worlds
+-- Keeps the choices they can race and fills up with new ones, from different worlds
 -- where possible. The course they have just raced only comes back when nothing else is
 -- left; the first world is open to everyone, so with it there are always three.
 local function fillOptions(gate: Gate)
@@ -86,14 +87,14 @@ local function fillOptions(gate: Gate)
 	local kept: { [string]: boolean } = {}
 	local worlds: { [number]: boolean } = {}
 	for _, id in old do
-		if openToAll(gate, id) then
+		if openToGate(gate, id) then
 			kept[id] = true
 			worlds[Tracks.byId[id].world] = true
 		end
 	end
 	local pool: { string } = {}
 	for _, t in Tracks.list do
-		if not kept[t.id] and t.id ~= gate.last and openToAll(gate, t.id) then
+		if not kept[t.id] and t.id ~= gate.last and openToGate(gate, t.id) then
 			table.insert(pool, t.id)
 		end
 	end
@@ -103,7 +104,7 @@ local function fillOptions(gate: Gate)
 	if at then
 		table.insert(pool, 1, table.remove(pool, at) :: string)
 	end
-	if gate.last and not kept[gate.last] and openToAll(gate, gate.last) then
+	if gate.last and not kept[gate.last] and openToGate(gate, gate.last) then
 		table.insert(pool, gate.last)
 	end
 	local function draw(): string?
@@ -240,6 +241,9 @@ local function dropFromGate(gate: Gate, player: Player, why: string?)
 end
 
 local function hurry(gate: Gate)
+	if #gate.order == 1 and #Players:GetPlayers() > 1 then
+		return -- a friend may be on the way over
+	end
 	for _, member in gate.members do
 		if not member.choice then
 			return
@@ -305,12 +309,23 @@ local function pick(gate: Gate)
 end
 
 -- ============ the race ============
+local ready: { [Player]: Heat } = {}
+groupRaceRemote.OnServerEvent:Connect(function(player)
+	local heat = RaceState.currentHeat(player)
+	if heat then
+		ready[player] = heat
+	end
+end)
+Players.PlayerRemoving:Connect(function(player)
+	ready[player] = nil
+end)
+
 local function start(gate: Gate)
 	local id = gate.picked :: string
 	local racers: { Player } = {}
 	for _, p in gate.order do
 		local humanoid = p.Character and p.Character:FindFirstChildOfClass("Humanoid")
-		if humanoid and humanoid.Health > 0 and mayRace(p, id) then
+		if humanoid and humanoid.Health > 0 then
 			table.insert(racers, p)
 			close(p, "start") -- the client locks its launcher until the countdown is over
 		else
@@ -328,8 +343,24 @@ local function start(gate: Gate)
 		spawnKartBus:Fire(p)
 		lobbyUiRemote:FireClient(p, { action = "enteredPlay" })
 	end
-	-- synchronized countdown: clients hold the launcher until GO
-	task.wait(0.5)
+	-- synchronized countdown: clients hold the launcher until GO, and it starts once
+	-- everybody has the course
+	heat.startedAt = os.clock() + 60 -- nobody may launch yet
+	task.wait(0.4)
+	for _, p in racers do
+		if heat.members[p] then
+			groupRaceRemote:FireClient(p, { action = "ready?", course = id })
+		end
+	end
+	local latest = os.clock() + 8
+	repeat
+		task.wait(0.1)
+		local waiting = false
+		for _, p in racers do
+			waiting = waiting or (heat.members[p] ~= nil and ready[p] ~= heat)
+		end
+	until not waiting or os.clock() > latest
+	heat.startedAt = os.clock() - 0.5
 	for _, p in racers do
 		if heat.members[p] then
 			groupRaceRemote:FireClient(p, { action = "countdown", seconds = 3 })

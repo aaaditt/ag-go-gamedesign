@@ -23,6 +23,9 @@ export type Placed = {
 	depth: number, -- studs before and after `cf` where it can touch a rig
 	framed: boolean, -- one before it already has a gantry here
 }
+-- a boost strip the route asks for (kind = "strip"): it stands among the hazards in the route,
+-- but nothing about it moves or hurts, so it is kept apart from them. Roadblocks draws it.
+export type Strip = { cf: CFrame, curl: number, d: number, fork: number, lane: number }
 
 local Hazards = {}
 
@@ -33,7 +36,8 @@ local MARGIN = 1.6 -- extra room when choosing a way past
 
 -- seconds for one round when the route doesn't say
 local KINDS: { [string]: number } = { pendulum = 3.6, roller = 4.5, stomper = 3.5, sweeper = 5, doors = 4, geyser = 4, bumpers = 4 }
-local IN_PIPES = { roller = true, geyser = true } -- the others need a flat road
+local IN_PIPES = { roller = true, geyser = true, bumpers = true, strip = true } -- the others need a flat road
+local PIPE_REACH = 24 -- a drum in a pipe rocks about its lane; wall to wall would be far too fast
 
 function Hazards.bob(h: Placed): (number, number) -- radius, length of the rod
 	local r = 5.5 * h.size
@@ -247,8 +251,9 @@ local function downLine(line: SplineUtil.Spline, at: Vector3, about: number, win
 	return math.clamp(best + (at - line:PosAt(best)):Dot(line:TangentAt(best)), 0, line.total)
 end
 
-local function lay(track: Instance, line: SplineUtil.Spline, start: CFrame, def: Tracks.TrackDef): ({ Placed }, boolean)
+local function lay(track: Instance, line: SplineUtil.Spline, start: CFrame, def: Tracks.TrackDef): ({ Placed }, { Strip }, boolean)
 	local out: { Placed } = {}
+	local strips: { Strip } = {}
 	local shape = TrackShape.walk(def.route.segments, start)
 	local forks = RaceLine.forksOf(track, line)
 	-- a new road every day: what stands at each place may swap sides and keeps another time
@@ -264,7 +269,7 @@ local function lay(track: Instance, line: SplineUtil.Spline, start: CFrame, def:
 			warn(("%s: hazard %d (%s at %s) left out: %s"):format(def.id, n, tostring(want.kind), tostring(want.at), why))
 		end
 		local spot = want.at and shape.places[want.at]
-		if not KINDS[want.kind] then
+		if not KINDS[want.kind] and want.kind ~= "strip" then
 			skip("no such kind")
 			continue
 		elseif not spot then
@@ -305,6 +310,13 @@ local function lay(track: Instance, line: SplineUtil.Spline, start: CFrame, def:
 			skip("it needs a flat road")
 			continue
 		end
+		local d = downLine(on, cf * Vector3.new(0, RaceLine.HEIGHT - 1.5, 0), about, 220)
+		if want.kind == "strip" then
+			local most = math.max(step.arc - 8, 0)
+			local lane = math.clamp((want.lane or 0) * today[want.at].side, -most, most)
+			table.insert(strips, { cf = cf, curl = step.curl, d = d, fork = which, lane = lane })
+			continue
+		end
 		local size = math.clamp(want.size or 1, 0.4, 2)
 		local period = want.period or 0
 		local h: Placed = {
@@ -312,7 +324,7 @@ local function lay(track: Instance, line: SplineUtil.Spline, start: CFrame, def:
 			cf = cf,
 			half = step.arc,
 			curl = step.curl,
-			d = downLine(on, cf * Vector3.new(0, RaceLine.HEIGHT - 1.5, 0), about, 220),
+			d = d,
 			fork = which,
 			lane = (want.lane or 0) * today[want.at].side,
 			period = period > 0 and period or KINDS[want.kind],
@@ -333,6 +345,9 @@ local function lay(track: Instance, line: SplineUtil.Spline, start: CFrame, def:
 			room -= r + 6
 			h.lane = math.clamp(h.lane, -math.max(room, 0), math.max(room, 0))
 			h.reach = math.max(h.half - r - 0.5 - math.abs(h.lane), 3)
+			if h.curl > 0.004 then
+				h.reach = math.min(h.reach, PIPE_REACH)
+			end
 			h.depth = long / 2 + RIG_Z
 		elseif h.kind == "stomper" then
 			local w, deep = Hazards.block(h)
@@ -363,10 +378,11 @@ local function lay(track: Instance, line: SplineUtil.Spline, start: CFrame, def:
 	table.sort(out, function(a, b)
 		return a.d < b.d
 	end)
-	return out, #forks >= #shape.forks
+	return out, strips, #forks >= #shape.forks
 end
 
 local known: { [Instance]: { Placed } } = setmetatable({}, { __mode = "k" }) :: any
+local knownStrips: { [Instance]: { Strip } } = setmetatable({}, { __mode = "k" }) :: any
 
 -- every hazard of a course that has arrived, in the order you meet them
 function Hazards.of(track: Instance, line: SplineUtil.Spline, courseId: string): { Placed }
@@ -385,15 +401,21 @@ function Hazards.of(track: Instance, line: SplineUtil.Spline, courseId: string):
 	if not (source and mark and mark:IsA("Attachment")) or #source:GetChildren() < marks then
 		return {} -- still arriving
 	end
-	local ok, got, whole = pcall(lay, track, line, mark.WorldCFrame * CFrame.new(0, -RaceLine.HEIGHT, 5), def)
+	local ok, got, strips, whole = pcall(lay, track, line, mark.WorldCFrame * CFrame.new(0, -RaceLine.HEIGHT, 5), def)
 	if not ok then
 		warn(("%s: no hazards: %s"):format(courseId, tostring(got)))
-		got, whole = {}, true
+		got, strips, whole = {}, {}, true
 	end
 	if whole then
-		known[track] = got
+		known[track], knownStrips[track] = got, strips
 	end
 	return got
+end
+
+-- the route's own boost strips, once the course has arrived
+function Hazards.stripsOf(track: Instance, line: SplineUtil.Spline, courseId: string): { Strip }
+	Hazards.of(track, line, courseId)
+	return knownStrips[track] or {}
 end
 
 return Hazards

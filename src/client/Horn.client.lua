@@ -37,9 +37,9 @@ honkRemote.OnClientEvent:Connect(function(who: Player)
 	local s = Instance.new("Sound")
 	s.Name = "Horn"
 	s.SoundId = "rbxassetid://" .. tostring(special and special.id or Config.horn[1])
-	s.Volume = special and special.volume or Config.horn[2]
+	s.Volume = special and special.volume * 0.6 or Config.horn[2]
 	s.RollOffMinDistance, s.RollOffMaxDistance = 30, 260
-	s.SoundGroup = SoundService:FindFirstChild("Effects") :: SoundGroup?
+	s.SoundGroup = SoundService:FindFirstChild("Hits", true) :: SoundGroup? -- the limited group
 	s.Parent = chassis
 	Debris:AddItem(s, 5)
 	if not special then

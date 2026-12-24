@@ -30,6 +30,17 @@ local route: Kit.Route = {
 		{ kind = "stomper", at = "belt", along = 60, lane = 22, period = 3, phase = 0.66 },
 		{ kind = "sweeper", at = "belt", along = 180, lane = 0, period = 4 },
 		{ kind = "geyser", at = "sluice", along = 390, lane = -12, period = 3, phase = 0.5 },
+		-- between the big moments
+		{ kind = "roller", at = "trough", along = 230, period = 4.5 },
+		{ kind = "roller", at = "jars", along = 90, period = 4 },
+		{ kind = "bumpers", at = "jars", along = 300, lane = -26 },
+		{ kind = "roller", at = "wheel", along = 690, period = 4 },
+		{ kind = "roller", at = "wheel", along = 730, period = 4, phase = 0.15 },
+		{ kind = "strip", at = "belt", along = 300, lane = 12 },
+		{ kind = "bumpers", at = "longpipe", along = 130, lane = 24 },
+		{ kind = "roller", at = "longpipe", along = 330, lane = -20, period = 4 },
+		{ kind = "roller", at = "longpipe", along = 370, lane = 20, period = 4 },
+		{ kind = "geyser", at = "longpipe", along = 570, lane = 28, period = 3 },
 	},
 }
 

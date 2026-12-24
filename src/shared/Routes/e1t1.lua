@@ -16,7 +16,7 @@ local route: Kit.Route = {
 		run(60, -6), sweep(150, -7, -75), sweep(230, -7, 150), sweep(150, -7, -75), run(70, -6),
 		Kit.merge("sack", { lane = 38, pads = { 0.45 } }),
 		run(60, -8), place("bend"), Kit.wallRide(290, -9, 110, 44), run(100, -6),
-		place("eye"), Kit.cannon(330, 130), run(60, -8),
+		place("eye"), Kit.cannon(330, 130), place("landed"), run(60, -8),
 		Kit.finishRun(),
 	}),
 	hazards = {
@@ -24,6 +24,14 @@ local route: Kit.Route = {
 		{ kind = "geyser", at = "sack", along = 200, lane = -10, period = 4 },
 		{ kind = "geyser", at = "sack", along = 330, lane = 10, period = 4, phase = 0.5 },
 		{ kind = "bumpers", at = "sack", along = 480, lane = 14 },
+		-- between the big moments
+		{ kind = "strip", at = "loft", along = 445, lane = 14 },
+		{ kind = "bumpers", at = "hopper", along = 330, lane = -14 },
+		{ kind = "roller", at = "hopper", along = 900, period = 5.5 },
+		{ kind = "geyser", at = "chute", along = 150, lane = -22, period = 4.5 },
+		{ kind = "strip", at = "bend", along = 130, lane = -12 },
+		{ kind = "bumpers", at = "bend", along = 276, lane = 10, size = 0.8 },
+		{ kind = "bumpers", at = "landed", along = 50, lane = 14 },
 	},
 }
 

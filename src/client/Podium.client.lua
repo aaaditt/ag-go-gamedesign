@@ -29,17 +29,17 @@ local player = Players.LocalPlayer
 local M = Enum.Material
 local BRASS, WOOD, CREAM = K.BRASS, Color3.fromRGB(150, 108, 68), K.CREAM
 
-local BREATH = 1.7 -- seconds with your own rig first
-local FLY = 1.8
+local BREATH = 0.9 -- seconds with your own rig first
+local FLY = 1.3
 local DROP_TIME, FALL = 0.7, 26
 -- left to right as the camera sees them: second, first, third
 type Block = { x: number, height: number, color: Color3, turn: number, drop: number, mood: string }
 local BLOCKS: { Block } = {
-	{ x = 0, height = 7.5, color = BRASS, turn = 0.3, drop = 2.7, mood = "cheer" },
-	{ x = -12.4, height = 5.2, color = Color3.fromRGB(176, 188, 204), turn = 0.55, drop = 2, mood = "calm" },
-	{ x = 12.4, height = 3.6, color = Color3.fromRGB(198, 124, 78), turn = -0.45, drop = 1.4, mood = "cheer" },
+	{ x = 0, height = 7.5, color = BRASS, turn = 0.3, drop = 1.65, mood = "cheer" },
+	{ x = -12.4, height = 5.2, color = Color3.fromRGB(176, 188, 204), turn = 0.55, drop = 1.25, mood = "calm" },
+	{ x = 12.4, height = 3.6, color = Color3.fromRGB(198, 124, 78), turn = -0.45, drop = 0.85, mood = "cheer" },
 }
-local WINNER_AT = 3.15 -- when the winner has landed
+local WINNER_AT = 2.1 -- when the winner has landed
 
 type Scene = { folder: Folder, stage: CFrame, rigs: { Model }, trophy: Model, lights: { Attachment } }
 

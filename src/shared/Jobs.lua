@@ -7,8 +7,8 @@ export type Job = { id: string, text: string, kind: string, goal: number, coins:
 local POOL: { Job } = {
 	{ id = "podium", text = "Finish on the podium twice", kind = "podium", goal = 2, coins = 200 },
 	{ id = "win", text = "Win a Grand Race", kind = "win", goal = 1, coins = 200 },
-	{ id = "cogs", text = "Collect 30 brass cogs", kind = "cogs", goal = 30, coins = 200 },
-	{ id = "gates", text = "Drive through 15 gates", kind = "gates", goal = 15, coins = 200 },
+	{ id = "cogs", text = "Collect 30 cogs in Cog Rush", kind = "cogs", goal = 30, coins = 200 },
+	{ id = "gates", text = "Pass 15 gates in Gate Runs", kind = "gates", goal = 15, coins = 200 },
 	{ id = "gadgets", text = "Use 6 gadgets", kind = "gadget", goal = 6, coins = 150 },
 	{ id = "clock", text = "Beat the Clock once", kind = "clock", goal = 1, coins = 150 },
 	{ id = "courses", text = "Finish on 2 different courses", kind = "courses", goal = 2, coins = 150 },

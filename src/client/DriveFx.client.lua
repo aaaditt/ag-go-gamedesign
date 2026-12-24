@@ -1,6 +1,6 @@
 --!strict
 -- Everything a rig kicks up: road dust, tyre marks, skid smoke and sparks, boost flames,
--- launch steam, landing dust, wind. Reads DriveState and never touches the driving.
+-- launch steam, landing dust, wind (the air itself is in SpeedWind). Reads DriveState and never touches the driving.
 --
 -- All of it hangs on one invisible part that we slide along the road under the rig, made
 -- once. Nothing is created while driving; effects are only switched on, off or emitted.
@@ -9,6 +9,7 @@
 -- through it and fill the screen, so they travel with the rig, stay small and low, and
 -- are gone within about ten studs.
 
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -21,6 +22,8 @@ local Quality = require(Shared:WaitForChild("Quality"))
 local State = require(Shared:WaitForChild("DriveState"))
 local Tracks = require(Shared:WaitForChild("Tracks"))
 local Tuning = require(Shared:WaitForChild("Tuning"))
+local HitStop = require(script.Parent:WaitForChild("HitStop"))
+local SpeedWind = require(script.Parent:WaitForChild("SpeedWind"))
 
 local player = Players.LocalPlayer
 local fancy = true
@@ -250,24 +253,58 @@ for i = 0, 7 do
 	}))
 end
 
--- streaks of wind that come at you out of the distance
-local windBox = carrier("DriveWind", Vector3.new(70, 34, 1))
-local wind = emitter(windBox, {
-	Texture = SPARK,
-	EmissionDirection = Enum.NormalId.Back,
-	Orientation = Enum.ParticleOrientation.VelocityParallel,
-	Rotation = NumberRange.new(0),
-	Squash = NumberSequence.new(3),
-	Size = NumberSequence.new(0.9),
-	Speed = NumberRange.new(30, 60),
-	Lifetime = NumberRange.new(0.5, 0.9),
-	Transparency = fadeFrom(0.55),
-	LightEmission = 0.4,
-	LightInfluence = 0.5,
-	Color = ColorSequence.new(WHITE),
-})
+-- and a hard one a bigger, faster ring outside that
+local slamRing: { ParticleEmitter } = {}
+for _, e in ring do
+	table.insert(slamRing, puffs(e.Parent :: Instance, {
+		EmissionDirection = Enum.NormalId.Back,
+		Speed = NumberRange.new(30, 40),
+		SpreadAngle = Vector2.new(22, 5),
+		Lifetime = NumberRange.new(0.4, 0.6),
+		Size = NumberSequence.new(1.2, 3.4),
+		Transparency = fadeFrom(0.5),
+		LockedToPart = true,
+	}))
+end
 
-local winds = { wind }
+-- wind peeling off the bodywork: the back corners first, the front wheels too when really fast
+local TIP_FROM, TIP_ALL = 70, 92 -- studs/s
+local TIP_LONG = 13 -- studs; the camera is at 18
+local function tip(parent: Instance, x: number, y: number, z: number): Trail
+	local a = K.new("Attachment", { Position = Vector3.new(x, y - 0.14, z) }, parent)
+	local b = K.new("Attachment", { Position = Vector3.new(x, y + 0.14, z) }, parent)
+	return K.new("Trail", {
+		Attachment0 = a,
+		Attachment1 = b,
+		Enabled = false,
+		FaceCamera = true,
+		LightEmission = 0.5,
+		LightInfluence = 0,
+		Brightness = 1.5,
+		Color = ColorSequence.new(WHITE),
+		Transparency = NumberSequence.new(0.35, 1),
+		WidthScale = NumberSequence.new(1, 0.2),
+		Lifetime = 0.16,
+	}, parent)
+end
+local tips: { Trail } = { tip(rig, -3.3, 4.6, 4), tip(rig, 3.3, 4.6, 4) }
+local wheelTips: { Trail } = { tip(rig, -4.4, 1.8, -3), tip(rig, 4.4, 1.8, -3) }
+local tipLife = 0
+local allTips: { Trail } = { tips[1], tips[2], wheelTips[1], wheelTips[2] }
+
+-- a boost leaves two bands of its colour glowing on the road behind
+local afterglow: { Trail } = {}
+for _, side in { -1, 1 } do
+	table.insert(afterglow, trail(point(side * 3.4 - 0.9, 0.42, 3.6), point(side * 3.4 + 0.9, 0.42, 3.6), {
+		LightEmission = 0.7,
+		LightInfluence = 0,
+		Brightness = 1.6,
+		Transparency = NumberSequence.new(0.35, 1),
+		WidthScale = NumberSequence.new(1, 0.35),
+		Lifetime = 0.32,
+		MinLength = 0.8,
+	}))
+end
 
 -- ============ colours ============
 -- setting a colour builds a new sequence, so only do it when the colour really changes
@@ -286,7 +323,14 @@ local flameAt: { [ParticleEmitter]: NumberSequence } = {}
 for _, e in flames do
 	flameAt[e] = e.Size
 end
-local function flameSize(times: number)
+local flameStep = 0
+local function flameSize(surge: number)
+	local step = math.ceil(surge * 5) -- in steps: each new size builds new sequences
+	if step == flameStep then
+		return
+	end
+	flameStep = step
+	local times = 1 + 0.32 * step
 	for e, size in flameAt do
 		local points: { NumberSequenceKeypoint } = {}
 		for i, k in size.Keypoints do
@@ -370,6 +414,21 @@ Bus.on("surge", function(strength: number)
 	windy, surging = 1, strength -- the lines are there at once
 end)
 local fireUntil = 0
+Bus.on("cannon", function()
+	emitAll(ring, 5)
+	emitAll(flames, 14)
+	windy, surging = 1, 1
+	fireUntil = os.clock() + 0.9
+end)
+local function gust(strength: number)
+	windy = math.max(windy, 0.6 + 0.4 * strength)
+	surging = math.max(surging, strength)
+end
+for event, strength in { boostPad = 0.55, powerBoost = 0.65, loopDone = 0.55 } do
+	Bus.on(event, function()
+		gust(strength)
+	end)
+end
 Bus.on("perfectLaunch", function()
 	fireUntil = os.clock() + 0.9
 	paint(skidSparks, Tuning.DriftColors[1])
@@ -386,26 +445,23 @@ local function boostSparks(stage: number)
 	emitAll(skidSparks, 12 * stage)
 	emitAll(ring, stage)
 	emitAll(flames, 6)
+	gust(0.3 + 0.12 * stage)
 end
 Bus.on("skidBoost", boostSparks)
 Bus.on("trickLanded", function(count: number)
 	boostSparks(math.min(count, 3))
 end)
-Bus.on("crash", function(impact: number)
-	paint(skidSparks, Tuning.DriftColors[1])
-	emitAll(skidSparks, math.clamp(impact * 0.7, 10, 30))
+Bus.on("crash", function() -- its sparks, and a bump's, are in HitFx
 	paint(ring, dustColor)
 	emitAll(ring, 3)
-end)
-Bus.on("bump", function()
-	paint(skidSparks, Tuning.DriftColors[1])
-	emitAll(skidSparks, 14)
 end)
 Bus.on("landed", function(impact: number)
 	paint(ring, dustColor)
 	emitAll(ring, math.clamp(impact / 14, 2, 7))
 	if impact > 60 then
 		emitAll(skidSparks, 8)
+		paint(slamRing, dustColor)
+		emitAll(slamRing, 5)
 	end
 end)
 
@@ -415,7 +471,13 @@ lineGui.IgnoreGuiInset = true
 lineGui.Enabled = false
 type Line = { bar: Frame, angle: number, at: number, pace: number }
 local lines: { Line } = {}
-for i = 1, 18 do
+local LINES, LINES_LIGHT = 26, 13
+-- only at the two sides: up and down they would cross the road or miss the screen
+local function lineAngle(i: number): number
+	return (i % 2 == 0 and 0 or math.pi) + (math.random() - 0.5) * 1.5
+end
+local lineColor = WHITE
+for i = 1, LINES do
 	local bar = K.frame(lineGui, UDim2.new(), UDim2.new(), WHITE)
 	bar.AnchorPoint = Vector2.new(0.5, 0.5)
 	bar.BackgroundTransparency = 1
@@ -424,9 +486,12 @@ for i = 1, 18 do
 		NumberSequenceKeypoint.new(0.7, 0),
 		NumberSequenceKeypoint.new(1, 0.6),
 	}) }, bar)
-	lines[i] = { bar = bar, angle = math.random() * math.pi * 2, at = math.random(), pace = 2 + math.random() * 1.5 }
+	lines[i] = { bar = bar, angle = lineAngle(i), at = math.random(), pace = 2 + math.random() * 1.5 }
 end
 local function drawLines(strength: number, dt: number)
+	if GuiService.ReducedMotionEnabled then
+		strength *= 0.35
+	end
 	local on = strength > 0.02
 	if lineGui.Enabled ~= on then
 		lineGui.Enabled = on
@@ -438,7 +503,7 @@ local function drawLines(strength: number, dt: number)
 	local view = cam.ViewportSize
 	local reach = view.Magnitude / 2
 	for i, line in lines do
-		local used = i <= 8 or fancy
+		local used = i <= LINES_LIGHT or fancy
 		put(line.bar, "Visible", used)
 		if not used then
 			continue
@@ -446,27 +511,30 @@ local function drawLines(strength: number, dt: number)
 		line.at += line.pace * (1 + 0.6 * surging) * dt
 		if line.at > 1 then
 			line.at = 0
-			line.angle = math.random() * math.pi * 2
+			line.angle = lineAngle(i)
 		end
 		-- from outside the middle of the view to past the corner; the road stays clear
 		local r = reach * (0.62 - 0.14 * surging + 0.45 * line.at)
 		line.bar.Position = UDim2.fromOffset(view.X / 2 + math.cos(line.angle) * r, view.Y / 2 + math.sin(line.angle) * r)
+		put(line.bar, "BackgroundColor3", i % 3 == 0 and WHITE or lineColor)
 		line.bar.Rotation = math.deg(line.angle)
-		line.bar.Size = UDim2.fromOffset(reach * (0.1 + 0.16 * line.at) * (1 + 0.8 * surging), (1.5 + 2 * line.at) * (1 + surging))
-		line.bar.BackgroundTransparency = 1 - (0.5 + 0.35 * surging) * strength * math.sin(math.pi * line.at)
+		line.bar.Size = UDim2.fromOffset(reach * (0.12 + 0.2 * line.at) * (1 + 0.8 * surging), (1.5 + 2.5 * line.at) * (1 + 0.8 * surging))
+		line.bar.BackgroundTransparency = 1 - (0.6 + 0.25 * surging) * strength * math.sin(math.pi * line.at)
 	end
 end
 
 -- ============ rigs around us ============
--- Bots and the racers in our heat just raise dust. A handful of emitters is shared out to
+-- Bots and the racers in our heat raise dust, and trail wind when they come past us. A handful of emitters is shared out to
 -- whoever is nearest, looked up a few times a second.
-local crowd = carrier("CrowdFx", Vector3.one)
-type Follower = { at: Attachment, puff: ParticleEmitter, root: BasePart?, last: Vector3, speed: number }
+type Follower = { part: Part, puff: ParticleEmitter, tips: { Trail }, quiet: number, root: BasePart?, last: Vector3, speed: number }
 local followers: { Follower } = {}
 for i = 1, 5 do
-	local at = K.new("Attachment", {}, crowd) :: Attachment
+	local part = carrier("CrowdFx", Vector3.one) -- rides on the rig's root
+	local at = K.new("Attachment", { CFrame = CFrame.new(0, -3.1, 3.4) * BACK_UP }, part)
 	followers[i] = {
-		at = at,
+		part = part,
+		tips = { tip(part, -3.3, 1.1, 4), tip(part, 3.3, 1.1, 4) },
+		quiet = 0, -- seconds until its trails may show: they'd draw a line from the last rig
 		puff = puffs(at, {
 			EmissionDirection = Enum.NormalId.Back,
 			Speed = NumberRange.new(8, 15),
@@ -523,12 +591,13 @@ local function shareOut()
 		else
 			f.root = nil
 			put(f.puff, "Enabled", false)
+			switch(f.tips, false)
 		end
 	end
 	for root in wanted do
 		for _, f in followers do
 			if not f.root then
-				f.root, f.last, f.speed = root, root.Position, 0
+				f.root, f.last, f.speed, f.quiet = root, root.Position, 0, 0.2
 				break
 			end
 		end
@@ -553,12 +622,17 @@ local function followCrowd(dt: number)
 		f.last = cf.Position
 		if moved < 30 then -- further is a respawn
 			f.speed += (moved / dt - f.speed) * (1 - math.exp(-6 * dt))
+			f.quiet = math.max(f.quiet - dt, 0)
+		else
+			f.quiet = 0.2
 		end
-		f.at.WorldCFrame = cf * CFrame.new(0, -3.1, 3.4) * BACK_UP
+		f.part.CFrame = cf
 		-- none in our face: a rival right by the camera would blind us
-		local clear = cam ~= nil and (cam.CFrame.Position - cf.Position).Magnitude > 24
+		local away = cam and (cam.CFrame.Position - cf.Position).Magnitude or 0
+		local clear = away > 24
 		put(f.puff, "Enabled", clear and f.speed > 14 and dustAmount > 0)
 		put(f.puff, "Rate", math.min(math.floor(f.speed / 16) * 4, 16))
+		switch(f.tips, f.quiet == 0 and away > 12 and away < 110 and f.speed > 55 and (f.speed > State.speed + 3 or f.speed > 95))
 	end
 end
 
@@ -576,8 +650,12 @@ local function rest()
 	switch(frontMarks, false)
 	switch(leaks, false)
 	put(railSparks, "Enabled", false)
-	put(wind, "Enabled", false)
 	put(glow, "Enabled", false)
+	switch(allTips, false)
+	switch(afterglow, false)
+	SpeedWind.rest()
+	windy, surging = 0, 0
+	flameSize(0)
 end
 
 RunService.RenderStepped:Connect(function(dt)
@@ -593,7 +671,7 @@ RunService.RenderStepped:Connect(function(dt)
 	end
 
 	-- stand on the road under the rig, square to it (the body leans; the marks must not)
-	local cf = chassis.CFrame
+	local cf = HitStop.drawn(chassis.CFrame) or chassis.CFrame
 	local up = State.grounded and State.normal or cf.UpVector
 	local foot = cf.Position - up * (State.grounded and State.groundDist or 3.5)
 	local look = cf.LookVector - up * cf.LookVector:Dot(up)
@@ -666,21 +744,37 @@ RunService.RenderStepped:Connect(function(dt)
 		put(glow, "Color", color)
 	end
 
-	-- wind and speed lines come in over the last third of the speed range
-	local rush = math.clamp((speed - 44) / 40, 0, 1) + (burning and speed > 40 and 0.35 or 0)
+	-- the wind picks up with speed; see the ladder in SpeedWind
 	if surging > 0 then
 		surging = surging * math.exp(-1.6 * dt)
 		if surging < 0.05 then
 			surging = 0
 		end
-		flameSize(1 + 1.6 * surging)
+		flameSize(surging)
 	end
-	windy += (math.min(rush, 1) - windy) * (1 - math.exp(-5 * dt))
+	local rush = SpeedWind.ladder(speed) + (burning and speed > 40 and 0.06 or 0)
+	windy += (math.min(rush, 1) - windy) * (1 - math.exp(-(rush < windy and 2.5 or 6) * dt))
+	local tint = burning and boostColor() or nil
+	lineColor = tint or WHITE
+	SpeedWind.color(tint)
+	SpeedWind.step(chassis, windy, dt)
 	drawLines(windy, dt)
-	local blowing = fancy and windy > 0.05
-	put(wind, "Enabled", blowing)
-	if blowing then
-		setRate(winds, 40 * windy, 40)
-		windBox.CFrame = rig.CFrame * CFrame.new(0, 12, -75)
+
+	switch(afterglow, burning and settle == 0 and grounded)
+	local peeling = settle == 0 and speed > TIP_FROM
+	switch(tips, peeling)
+	switch(wheelTips, peeling and fancy and speed > TIP_ALL)
+	if peeling then
+		paint(allTips, tint or WHITE)
+		local life = math.floor(TIP_LONG / speed * 50) / 50 -- as long at any speed, short of the camera
+		if life ~= tipLife then
+			tipLife = life
+			for _, t in allTips do
+				t.Lifetime = life
+			end
+		end
+	end
+	if burning then
+		paint(afterglow, tint or AMBER)
 	end
 end)

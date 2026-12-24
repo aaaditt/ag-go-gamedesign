@@ -11,7 +11,7 @@ local PLASTIC = Enum.Material.SmoothPlastic
 
 local FLOOR_Y = -200 -- the "Ocean" part's height
 local TILE = 2048 -- the largest a part can be
-local RIDGES = 28
+local RIDGES = 21
 local CRAFTS = 5
 local CRAFT_APART = 420 -- so two circles never meet
 local CRAFT_ROAD_CLEAR = 170 -- a drifting craft never comes nearer to the road
@@ -93,19 +93,22 @@ end
 -- `cf` looks at the course from outside, at the height of the road nearby
 local function ridge(folder: Folder, cf: CFrame, rng: Random, look: Look)
 	local color = Kit.tint(rng, look.far:Lerp(look.haze, rng:NextNumber(0, 0.3)), 0.04)
-	local wide = rng:NextNumber(560, 940)
+	local wide = rng:NextNumber(780, 1220)
 	local rise = rng:NextNumber(280, 560) -- how far it stands above the road
 	local foot = FLOOR_Y - cf.Y
-	if look.style == "kiln" then -- table mountains in two steps
-		local step = rise * rng:NextNumber(0.35, 0.65)
-		decor(folder, Vector3.new(wide, step - foot, 320), cf * CFrame.new(0, (step + foot) / 2, 0), color, PLASTIC)
-		-- layers of rock, standing out a little, and a skirt of fallen stone
-		for k, part in { 0.9, 0.66, 0.36 } do
-			local deep = k == 2 and color:Lerp(rgb(255, 226, 190), 0.4) or color:Lerp(rgb(120, 58, 56), 0.34)
-			decor(folder, Vector3.new(wide + 14, step * rng:NextNumber(0.07, 0.14), 334), cf * CFrame.new(0, step * part, 0), deep, PLASTIC)
+	if look.style == "kiln" then -- buttes: a stout one, a tall one and a needle, never one long wall
+		local first = rng:NextInteger(0, 1) * 2 - 1
+		local warm = color:Lerp(rgb(214, 126, 82), 0.35)
+		for k, b in { { 0, 0.62, 0.42 }, { 0.36, 1, 0.24 }, { -0.4, 0.8, 0.11 } } do
+			local top, w = rise * b[2] * rng:NextNumber(0.85, 1.1), wide * b[3]
+			local butte = cf * CFrame.new(first * b[1] * wide, 0, k * 40 - 60)
+			decor(folder, Vector3.new(top - foot, w, w), butte * CFrame.new(0, (top + foot) / 2, 0) * Kit.UP, k == 2 and warm or color, PLASTIC, Kit.CYL)
+			if k < 3 then -- a paler layer of rock round it
+				decor(folder, Vector3.new(top * 0.16, w + 10, w + 10), butte * CFrame.new(0, top * 0.7, 0) * Kit.UP, color:Lerp(rgb(255, 214, 168), 0.4), PLASTIC, Kit.CYL)
+			end
 		end
-		ellipsoid(folder, Vector3.new(wide * 1.35, step * 1.1, 520), cf * CFrame.new(0, -step * 0.12, 0), color:Lerp(rgb(150, 78, 60), 0.25), PLASTIC)
-		decor(folder, Vector3.new(wide * 0.62, rise - step, 250), cf * CFrame.new(rng:NextNumber(-0.15, 0.15) * wide, (rise + step) / 2, 0), color:Lerp(look.haze, 0.18), PLASTIC)
+		-- fallen stone round the foot of all three
+		ellipsoid(folder, Vector3.new(wide * 1.3, rise * 0.7, 560), cf * CFrame.new(0, -rise * 0.05, 0), color:Lerp(rgb(150, 78, 60), 0.25), PLASTIC)
 	elseif look.style == "lantern" then -- sharp peaks with snow on top
 		massif(folder, cf, rng, wide * 1.15, rise * 1.2, math.max(foot, -900), color, color:Lerp(rgb(214, 226, 250), 0.62))
 	elseif look.style == "reef" then -- sea stacks

@@ -113,6 +113,7 @@ type Profile = {
 	dailyStreak: number, -- days visited; a missed day takes nothing away
 	lastDailyDay: number,
 	bestStyle: { [string]: number }, -- by course
+	lastCourse: string, -- where RACE takes them next time
 	duos: { [string]: number }, -- group races finished with a friend, by their user id
 }
 
@@ -152,6 +153,7 @@ local function defaultProfile(): Profile
 		dailyStreak = 0,
 		lastDailyDay = 0,
 		bestStyle = {},
+		lastCourse = "",
 		duos = {},
 	}
 end
@@ -448,6 +450,10 @@ local function load(player: Player)
 	canSave[player] = opened or nil
 	publish(player)
 	publishJobs(player, profile)
+	local last = profile.lastCourse
+	if Tracks.byId[last] and Tracks.openTo(last, totalStars(profile)) and not RaceState.currentHeat(player) then
+		player:SetAttribute("CourseId", last) -- carry on where they stopped
+	end
 	if not saved and (opened or not store) then
 		milestoneBus:Fire(player, "visit")
 	end
@@ -747,9 +753,9 @@ local function countDuos(player: Player)
 end
 
 -- Stunts happen on the player's machine, so their score is only a claim: held to what a run
--- this long could earn, and worth next to nothing.
+-- this long could earn, and worth less than half a win.
 local STYLE_RATE, STYLE_MOST = 45, 6000 -- points a second, and in one race
-local STYLE_PER_COIN, STYLE_COINS = 100, 10
+local STYLE_PER_COIN, STYLE_COINS = 10, 150
 local function believedStyle(claim: any, seconds: number): number
 	if type(claim) ~= "number" or claim ~= claim then
 		return 0
@@ -811,7 +817,7 @@ reportFinishRemote.OnServerEvent:Connect(function(player, success, styleClaim)
 		stars = starsFor(def, success, timeTaken, place, cogs)
 		coins += stars * 50
 		if (p.stars[def.id] or 0) == 0 and (stars > 0 or def.mode == "Showdown" and place == 1) then
-			coins += 300
+			coins += 150 -- Goals.FIRST_CLEAR
 			firstClear = true
 			milestoneBus:Fire(player, "clear")
 		end
@@ -874,6 +880,7 @@ reportFinishRemote.OnServerEvent:Connect(function(player, success, styleClaim)
 		end
 	end
 	p.coins += coins
+	p.lastCourse = def.trackId
 	local races = def.mode == "GrandRace" or def.mode == "Duel" or def.mode == "Showdown"
 	local newCourse = success and not p.jobs.courses[def.trackId]
 	local jobNews = workOn(player, p, {

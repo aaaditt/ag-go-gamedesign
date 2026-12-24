@@ -19,6 +19,7 @@ local Horizon = require(script.Parent:WaitForChild("SceneryHorizon"))
 local Kit = require(script.Parent:WaitForChild("SceneryKit"))
 local LodChunks = require(script.Parent:WaitForChild("LodChunks"))
 local Trackside = require(script.Parent:WaitForChild("SceneryTrackside"))
+local Vistas = require(script.Parent:WaitForChild("Vistas"))
 
 local SceneryGen = {}
 
@@ -42,9 +43,17 @@ local PROP_CELL = 480 -- props this near each other are shown and hidden togethe
 local SPOTS_PER_CHUNK = 5 -- the same for the things beside the road
 local FINE, BROAD = 4, 14 -- studs: what counts as detail and as big (LodChunks.split)
 local SHADOW_NEAR = 320 -- only props this near the road, and this broad, cast shadows
-local PROP_SHADOW_GIRTH, SPOT_SHADOW_GIRTH = 9, 5
-local PROP_MIN_DIST, PROP_MAX_DIST = 150, 1000
-local MAX_PROPS = 420
+local PROP_SHADOW_GIRTH, SPOT_SHADOW_GIRTH = 12, 8
+local PROP_MIN_DIST, PROP_MAX_DIST = 150, 900
+local MAX_PROPS = 340
+local FAR_PROP = 400 -- studs from every road: nobody passes any nearer...
+local FAR_LONG, FAR_GIRTH = 9, 2.4 -- ...so parts shorter or thinner than this are left out
+-- The view from the start line: a valley, SIGHT_NEAR wide each way at the start and widening,
+-- where hills stay under a line that falls away from the start. It fades out sideways and
+-- beyond SIGHT_END, so no hill is cut off sharply.
+local SIGHT_END, SIGHT_FADE = 1450, 450
+local SIGHT_NEAR, SIGHT_WIDEN, SIGHT_SIDE = 90, 0.55, 220
+local SIGHT_DROP, SIGHT_FALL = 110, 0.12
 local TERRACE = 90 -- height of one canyon step
 local PATCH = 240 -- size of one field in a patchwork valley
 local LEG_LENGTH = 116 -- trackside things reach about this far down by themselves
@@ -198,6 +207,34 @@ local function groundMaterial(palette: Palette, rise: number, x: number, z: numb
 	return palette.slope
 end
 
+-- the highest ground that leaves the view from the start line clear at x, z
+local function sightCap(start: Vector3, x: number, z: number, h: number): number
+	local ahead = start.Z - z -- every course sets off towards -Z
+	if ahead <= 0 or ahead >= SIGHT_END + SIGHT_FADE then
+		return h
+	end
+	local out = (math.abs(x - start.X) - SIGHT_NEAR - ahead * SIGHT_WIDEN) / SIGHT_SIDE
+	local clear = (1 - smoothstep(out)) * (1 - smoothstep((ahead - SIGHT_END) / SIGHT_FADE))
+	local line = start.Y - SIGHT_DROP - ahead * SIGHT_FALL
+	return h > line and h + (line - h) * clear or h
+end
+
+-- Far from the road only what shows from there is kept: no small parts, no see-through ones
+local function thinOut(prop: Folder)
+	for _, p in prop:GetDescendants() do
+		if p:IsA("BasePart") then
+			local s = p.Size
+			if p.Material ~= Enum.Material.Neon and (math.max(s.X, s.Y, s.Z) < FAR_LONG or LodChunks.girth(p) < FAR_GIRTH) then
+				if not p.Parent or not p.Parent:IsA("Model") then -- leave what turns whole
+					p:Destroy()
+				end
+			elseif p.Material == Enum.Material.Glass and p.Transparency == 0 then
+				p.Material = Enum.Material.SmoothPlastic -- glass is drawn the dear way even when solid
+			end
+		end
+	end
+end
+
 local function trimShadows(folder: Folder, girth: number)
 	for _, p in folder:GetDescendants() do
 		if p:IsA("BasePart") then
@@ -278,6 +315,17 @@ function SceneryGen.Build(def: TracksConfig.TrackDef, track: Instance)
 		local pause = LodChunks.pacer(SLICE)
 		local pad = track:FindFirstChild("StartPad")
 		local start = pad and pad:IsA("BasePart") and pad.Position or middle
+
+		-- the landmark straight ahead comes before the ground: it is the view while that is laid
+		local vista = Vistas.at(def.id, start)
+		if vista then
+			local _, floorY = sampleCell(vista.X, vista.Z, samples)
+			local ok, why = pcall(Vistas.build, def.id, root, start, floorY - GROUND_DEPTH)
+			if not ok then
+				warn(("[Vistas] %s: %s"):format(def.id, tostring(why)))
+			end
+		end
+
 		local z = minZ
 		while z <= maxZ do
 			local x = minX
@@ -298,6 +346,10 @@ function SceneryGen.Build(def: TracksConfig.TrackDef, track: Instance)
 					local cap = LOBBY_POS.Y - LOBBY_CLEAR
 					h = math.min(h, cap + (h - cap) * smoothstep((dl - 250) / (LOBBY_RADIUS - 250)))
 				end
+
+				local open = sightCap(start, x, z, h)
+				rise = math.max(rise - (h - open), 0) -- lowered hills take the valley's colours
+				h = open
 
 				local away = math.sqrt((x - start.X) ^ 2 + (z - start.Z) ^ 2)
 				table.insert(cells, { x = x, z = z, d = d, rise = rise, h = h, away = away })
@@ -427,6 +479,9 @@ function SceneryGen.Build(def: TracksConfig.TrackDef, track: Instance)
 					else
 						world.prop(one, hit.Position, rng)
 					end
+					if c.d > FAR_PROP then
+						thinOut(one)
+					end
 					trimShadows(one, c.d < SHADOW_NEAR and PROP_SHADOW_GIRTH or math.huge)
 					for _, piece in one:GetChildren() do
 						piece.Parent = plot
@@ -450,7 +505,8 @@ function SceneryGen.Build(def: TracksConfig.TrackDef, track: Instance)
 
 		local perches: { { x: number, z: number, d: number } } = {}
 		for _, c in cells do
-			if c.d > 240 and c.d < 520 then
+			local shy = not vista or (Vector3.new(c.x, 0, c.z) - vista * Vector3.new(1, 0, 1)).Magnitude > Vistas.ROOM
+			if shy and c.d > 240 and c.d < 520 then
 				table.insert(perches, { x = c.x, z = c.z, d = c.d })
 			end
 		end

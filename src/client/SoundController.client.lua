@@ -1,6 +1,6 @@
 --!strict
 -- Everything you hear of the race. Effects answer ClientBus events; engine, wind and tyres
--- follow the rig; music follows where you are and steps back when something matters. The
+-- follow the rig; music follows where you are and how close the race is. The
 -- sound of the place itself is in Ambience, cannons, drops, pipes and tricks in RideSounds,
 -- the moving things on the road in HazardSounds. Ids and levels live in GameConfig, the
 -- player's own volumes in the SettingsJson attribute.
@@ -20,6 +20,8 @@ local DriveState = require(Shared:WaitForChild("DriveState"))
 local InputState = require(Shared:WaitForChild("InputState"))
 local KartParts = require(Shared:WaitForChild("KartParts"))
 local Tracks = require(Shared:WaitForChild("Tracks"))
+local RaceLine = require(Shared:WaitForChild("RaceLine"))
+local SplineUtil = require(Shared:WaitForChild("SplineUtil"))
 local K = require(Shared:WaitForChild("UIKit"))
 
 local player = Players.LocalPlayer
@@ -31,12 +33,23 @@ local function group(name: string): SoundGroup
 	g.Parent = SoundService
 	return g
 end
+local MUSIC_SLIDER, SFX_SLIDER = 0.6, 0.8 -- where the sliders in Settings start
 local musicGroup, sfxGroup = group("Music"), group("Effects")
+local hits = group("Hits") -- every one-shot of ours, held down together
+hits.Parent = sfxGroup
 local function refreshVolumes()
 	local t = K.json(player:GetAttribute("SettingsJson"))
-	musicGroup.Volume = type(t.music) == "number" and t.music or 0.6
-	sfxGroup.Volume = type(t.sfx) == "number" and t.sfx or 0.8
+	musicGroup.Volume = type(t.music) == "number" and t.music or MUSIC_SLIDER
+	sfxGroup.Volume = type(t.sfx) == "number" and t.sfx or SFX_SLIDER
 end
+local function limiter(into: SoundGroup, threshold: number, ratio: number)
+	local c = Instance.new("CompressorSoundEffect")
+	c.Threshold, c.Ratio, c.Attack, c.Release, c.GainMakeup = threshold, ratio, 0.005, 0.15, 0
+	c.Priority = 10 -- after any equalizer
+	c.Parent = into
+end
+limiter(hits, -12, 12)
+limiter(sfxGroup, -6, 6)
 refreshVolumes()
 player:GetAttributeChangedSignal("SettingsJson"):Connect(refreshVolumes)
 
@@ -50,10 +63,53 @@ local function make(id: number, volume: number, looped: boolean, into: SoundGrou
 	return s
 end
 
+-- ============ how loud things really are ============
+-- Recordings differ a lot, so each one is measured while it plays (PlaybackLoudness, before
+-- volume). Loops and music are set to a level that is heard; one-shots are held to a ceiling
+-- that follows the bed of engine and music. Levels are what is heard with the sliders where
+-- they start, so moving a slider still does exactly what it says.
+local OVER_BED = 2 -- a one-shot is at most this much louder than the bed
+local LEAST_CEILING, MOST_CEILING = 0.12, 0.28
+type Heard = { mean: number, weight: number, peak: number, known: boolean }
+local heard: { [string]: Heard } = {}
+local ceiling = LEAST_CEILING / SFX_SLIDER
+
+local function heardOf(s: Sound, guess: number): Heard
+	local h = heard[s.SoundId]
+	if not h then
+		h = { mean = guess, weight = 1, peak = 0, known = false }
+		heard[s.SoundId] = h
+	end
+	return h
+end
+local function listen(s: Sound, guess: number, dt: number): Heard
+	local h = heardOf(s, guess)
+	local loud = s.PlaybackLoudness / 1000
+	h.peak = math.max(h.peak, loud)
+	if loud > 0.01 then
+		h.weight = math.min(h.weight + dt, 20)
+		h.mean += (loud - h.mean) * math.min(dt / h.weight, 1)
+	end
+	return h
+end
+-- the volume that makes a sound heard at `level`
+local function volumeFor(level: number, h: Heard, slider: number, most: number): number
+	return math.min(level / slider / math.max(h.mean, 0.02), most)
+end
+local wanted: { [Sound]: number } = {} -- one-shots playing now, and the volume each asked for
+local function held(s: Sound, volume: number): number
+	local h = heardOf(s, 0.3)
+	local peak = h.known and h.peak or math.max(h.peak, 0.5) -- not heard to the end yet: be careful
+	return math.min(volume, ceiling / math.max(peak, 0.05))
+end
+
 -- ============ one-shots ============
--- Each effect keeps up to three voices and won't restart within 60 ms, so a burst of
+-- Each effect keeps up to three voices and won't restart within 0.12 s, so a burst of
 -- events stays a burst of sounds, not a buzz.
-local VOICES, MIN_GAP = 3, 0.06
+local VOICES, MIN_GAP = 3, 0.12
+local AT_ONCE = 6 -- one-shots together; past that only these still sound
+local ALWAYS = { countTick = true, countGo = true, finishWin = true, stingFirst = true, stingGood = true, leadTaken = true, leadLost = true, uiClick = true }
+local DULLED = { crate = -14, incoming = -9, bump = -5 } :: { [string]: number } -- highs taken off, dB
 type Effect = { id: number, volume: number, pitch: number, voices: { Sound }, next: number, last: number }
 local effects: { [string]: Effect } = {}
 local firstVoices: { Instance } = {}
@@ -84,10 +140,19 @@ local function keep(s: Sound) -- it is wanted again: call the fade off
 	end
 end
 
+local function voiceOf(key: string, id: number, volume: number): Sound
+	local s = make(id, volume, false, hits)
+	if DULLED[key] then
+		local eq = Instance.new("EqualizerSoundEffect")
+		eq.LowGain, eq.MidGain, eq.HighGain = 0, DULLED[key] / 4, DULLED[key]
+		eq.Parent = s
+	end
+	return s
+end
 for key, def in Config.sounds do
 	if def[1] ~= 0 then
 		local volume = def[2] or 0.6
-		local voice = make(def[1], volume, false, sfxGroup)
+		local voice = voiceOf(key, def[1], volume)
 		effects[key] = { id = def[1], volume = volume, pitch = def[3] or 1, voices = { voice }, next = 1, last = 0 }
 		table.insert(firstVoices, voice)
 	end
@@ -98,15 +163,25 @@ local function play(key: string, pitch: number?, loudness: number?)
 	if not fx or now - fx.last < MIN_GAP then
 		return
 	end
+	if not ALWAYS[key] then
+		local busy = 0
+		for s in wanted do
+			busy += s.IsPlaying and 1 or 0
+		end
+		if busy >= AT_ONCE then
+			return
+		end
+	end
 	fx.last = now
 	local s = fx.voices[fx.next]
 	if not s then
-		s = make(fx.id, fx.volume, false, sfxGroup)
+		s = voiceOf(key, fx.id, fx.volume)
 		fx.voices[fx.next] = s
 	end
 	fx.next = fx.next % VOICES + 1
 	keep(s)
-	s.Volume = fx.volume * (loudness or 1)
+	wanted[s] = fx.volume * (loudness or 1)
+	s.Volume = held(s, wanted[s])
 	s.PlaybackSpeed = fx.pitch * (pitch or 1) * (0.97 + math.random() * 0.06)
 	s.TimePosition = 0
 	s:Play()
@@ -115,6 +190,21 @@ local function silence(key: string)
 	local fx = effects[key]
 	for _, s in fx and fx.voices or {} do
 		fadeOut(s, 0.3)
+	end
+end
+
+local function holdDown(dt: number)
+	for s, volume in wanted do
+		if s.IsPlaying then
+			listen(s, 0.3, dt)
+			if not fades[s] then
+				s.Volume = held(s, volume)
+			end
+		elseif s.IsLoaded then
+			local h = heardOf(s, 0.3)
+			h.known = h.peak > 0
+			wanted[s] = nil
+		end
 	end
 end
 
@@ -128,7 +218,7 @@ for i = 1, SPOTS do
 	at.Name = "PassingSound"
 	at.Parent = workspace.Terrain
 	local s = Instance.new("Sound")
-	s.SoundGroup = sfxGroup
+	s.SoundGroup = hits
 	s.RollOffMode = Enum.RollOffMode.InverseTapered
 	s.RollOffMinDistance, s.RollOffMaxDistance = 25, 260
 	s.Parent = at
@@ -139,7 +229,8 @@ local function playAt(id: number, volume: number, where: Vector3)
 	nextSpot = nextSpot % SPOTS + 1
 	s:Stop()
 	s.SoundId = "rbxassetid://" .. tostring(id)
-	s.Volume = volume
+	wanted[s] = volume
+	s.Volume = held(s, volume)
 	s.PlaybackSpeed = 0.95 + math.random() * 0.1
 	local at = s.Parent :: Attachment
 	at.WorldPosition = where
@@ -150,43 +241,157 @@ local function anyTake(name: string): number
 	return ids[math.random(#ids)]
 end
 
+-- ============ how close the race is ============
+-- 0 is a lonely road, 1 is wheel to wheel at the end. Worked out here from who is near, your
+-- place, how far there is to go and your speed; a "tension" event can push it higher.
+local REACH = 90 -- studs within which a rival is felt
+local FINAL_FROM = 0.85 -- share of the course
+local playing = false
+local tension = 0
+local told, toldAt = 0, -math.huge
+local rush = 0 -- dies away: somebody just got close, or the lead changed
+local progress = 0
+local final = false
+local launchedAt = 0
+local rivalBody: BasePart? = nil
+local rivalNear = 0 -- 0 out of reach, 1 alongside
+local road: SplineUtil.Spline? = nil
+local roadHint: number? = nil
+local roadRun = 0
+
+local function loadRoad()
+	roadRun += 1
+	local mine = roadRun
+	road, roadHint, progress = nil, nil, 0
+	if not playing then
+		return
+	end
+	local track = Course.waitFor(Course.idOf(player), 40)
+	if track and roadRun == mine then
+		road = RaceLine.fromTrack(track)
+	end
+end
+Bus.on("tension", function(t: number?)
+	if type(t) == "number" then
+		told, toldAt = math.clamp(t, 0, 1), os.clock()
+	end
+end)
+Bus.on("rivalClose", function()
+	rush = math.max(rush, 0.3)
+end)
+
+local function findRival(here: Vector3)
+	local nearest = REACH
+	rivalBody = nil
+	local function look(model: Instance?)
+		local body = model and model:FindFirstChild("Chassis")
+		if body and body:IsA("BasePart") then
+			local d = (body.Position - here).Magnitude
+			if d < nearest then
+				nearest, rivalBody = d, body
+			end
+		end
+	end
+	local bots = workspace:FindFirstChild("Bots")
+	for _, bot in bots and bots:GetChildren() or {} do
+		look(bot)
+	end
+	local heat = player:GetAttribute("HeatId")
+	for _, other in heat and Players:GetPlayers() or {} do
+		if other ~= player and other:GetAttribute("HeatId") == heat then
+			look(workspace:FindFirstChild(other.Name .. "_Kart"))
+		end
+	end
+	rivalNear = 1 - nearest / REACH
+end
+local lookAt = 0
+local function feelRace(dt: number)
+	local chassis = DriveState.chassis
+	rush = math.max(rush - dt * 0.12, 0)
+	if not (playing and chassis and chassis.Parent and DriveState.phase == "rolling") then
+		rivalBody, rivalNear = nil, 0
+		tension += (0 - tension) * (1 - math.exp(-1.5 * dt))
+		return
+	end
+	local now = os.clock()
+	if now >= lookAt then
+		lookAt = now + 0.15
+		local here = chassis.Position
+		findRival(here)
+		local l = road
+		if l then
+			local d, hint = l:NearestDist(here, roadHint)
+			if (l.samples[hint] - here).Magnitude > 150 then
+				d, hint = l:NearestDist(here)
+			end
+			roadHint = hint
+			progress = math.clamp(d / math.max(l.total, 1), 0, 1)
+		end
+	end
+	local place = (player:GetAttribute("RacePosition") :: number?) or 1
+	local racers = (player:GetAttribute("RacersTotal") :: number?) or 1
+	local want = 0.1 + 0.5 * math.sqrt(math.max(rivalNear, 0)) + 0.15 * math.clamp(DriveState.speed / 110, 0, 1) + 0.2 * progress * progress + rush
+	if racers > 1 and place <= 2 then
+		want += 0.1 -- the win is in reach
+	end
+	if now - toldAt < 1.5 then
+		want = math.max(want, told)
+	end
+	want = math.clamp(want, 0, 1)
+	-- up quickly, down slowly: a chase doesn't end the moment they drop back
+	tension += (want - tension) * (1 - math.exp(-(want > tension and 2.2 or 0.45) * dt))
+end
+
 -- ============ music ============
-local MUSIC_LEVEL = 0.4
-local FINAL_LIFT = 1.3 -- the last stretch is a little louder
-local tracks: { [any]: Sound } = {}
-local current: Sound? = nil
-local duckTo, duckUntil, lift = 1, 0, 1
+local RACE_LEVEL, YARD_LEVEL = 0.11, 0.085 -- as heard
+local CROSSFADE = 3.5 -- seconds one piece lies over the next
+local GET_READY = 14 -- seconds before the end to load the next one
+local GIVE_UP = 8 -- seconds to wait for one that won't load
+local LEAST_DUCK = 0.6 -- the music never steps back further than this
+type Deck = { key: any, pick: number, base: Sound, top: Sound?, gain: number, born: number, synced: number }
+local onAir: Deck? = nil
+local waiting: Deck? = nil
+local leaving: { Deck } = {}
+local bad: { [number]: boolean } = {} -- pieces that didn't load
+local retryAt = 0
+local place: any = "lobby"
+local fuller, fullerUntil, blend = false, 0, 0 -- the fuller mix of the same piece
+local duckTo, duckUntil = 1, 0
 local swell = 0 -- extra loudness that dies away: the start, a win
 local ending = "" -- "won" or "lost" once over the line
 local muffled = 0 -- until when (caught by a gadget: the world goes dull)
-local playing = false
--- how bright the music is, so a mood can change without changing the tune
+local musicLevel, musicNow = 0, 0
+-- how bright and heavy the music is, so a mood can change without changing the tune
 local tone = Instance.new("EqualizerSoundEffect")
 tone.LowGain, tone.MidGain, tone.HighGain = 0, 0, 0
 tone.Parent = musicGroup
 
--- the shape of a race in the music: held back on the launcher, open on the road, a touch
--- quicker and brighter on the last stretch, then up for a win or low and slow for a loss
-local function mood(): (number, number, number) -- loudness, treble (dB), speed
+-- the shape of a race in the music: held back on the launcher, open from the green light,
+-- fuller as it gets close, louder, brighter and quicker on the last stretch
+local function mood(): (number, number, number, number) -- loudness, treble, bass (dB), speed
 	if not playing then
-		return 1, 0, 1
+		return 1, 0, 0, 1
 	elseif ending == "won" then
-		return 1.1, 1, 1
+		return 1.1, 1, 1, 1
 	elseif ending == "lost" then
-		return 0.6, -14, 0.95
+		return 0.8, -8, 0, 0.98
 	elseif os.clock() < muffled then
-		return 0.8, -20, 0.97
+		return 0.85, -12, 2, 0.98
 	elseif DriveState.phase == "ready" then
-		return 0.7 + math.clamp(DriveState.charge, 0, 1) * 0.2, -9 + math.clamp(DriveState.charge, 0, 1) * 7, 1
-	elseif lift > 1 then
-		return lift, 1.5, 1.035
+		local charge = math.clamp(DriveState.charge, 0, 1)
+		return 0.75 + charge * 0.2, -8 + charge * 6, charge * 2, 1
+	elseif final then
+		return 1.3 + tension * 0.1, 2, 2, 1.05 + tension * 0.01
+	elseif DriveState.phase == "rolling" then
+		return 0.95 + tension * 0.3, -1.5 + tension * 3, tension * 1.5, 1 + tension * 0.02
 	end
-	return 1, 0, 1
+	return 0.9, -2, 0, 1
 end
 
 -- the music steps back for a moment; a deeper or longer one already running wins
 local function duck(to: number, seconds: number)
 	local now = os.clock()
+	to = math.max(to, LEAST_DUCK)
 	if now >= duckUntil then
 		duckTo = to
 	else
@@ -195,103 +400,151 @@ local function duck(to: number, seconds: number)
 	duckUntil = math.max(duckUntil, now + seconds)
 end
 Bus.on("duckMusic", duck)
-local function setMusic(key: any)
-	local id = Config.music[key]
-	if not id or id == 0 then
-		return
-	end
-	local s = tracks[key]
-	if not s then
-		s = make(id, 0, true, musicGroup)
-		tracks[key] = s
-	end
-	if s == current then
-		return
-	end
-	current = s
-	if s.TimePosition > 0 then
-		s:Resume()
-	else
-		s:Play()
+
+local function scrap(deck: Deck)
+	deck.base:Destroy()
+	if deck.top then
+		deck.top:Destroy()
 	end
 end
+-- loads the next piece for this place; it goes on air once it is ready
+local function cue(key: any, after: number)
+	local list = Config.music[key]
+	local piece: { number }? = nil
+	local pick = 0
+	for i = 1, #list do
+		local n = (after + i - 1) % #list + 1
+		if not bad[list[n][1]] then
+			piece, pick = list[n], n
+			break
+		end
+	end
+	if not piece then
+		piece = Config.music.spare[1]
+		if bad[(piece :: { number })[1]] then
+			table.clear(bad) -- nothing loads: start over in a while
+			retryAt = os.clock() + 5
+			return
+		end
+	end
+	local ids = piece :: { number }
+	local base = make(ids[1], 0, false, musicGroup)
+	local top = ids[2] and make(ids[2], 0, false, musicGroup) or nil
+	waiting = { key = key, pick = pick, base = base, top = top, gain = 0, born = os.clock(), synced = 0 }
+	task.spawn(function()
+		ContentProvider:PreloadAsync({ base, top } :: { Instance })
+	end)
+end
+
+local function playDeck(deck: Deck, gain: number, speed: number, level: number, dt: number)
+	deck.gain = math.clamp(deck.gain + gain * dt, 0, 1)
+	local base, top = deck.base, deck.top
+	local h = listen(base, 0.25, dt)
+	local rise = math.sin(deck.gain * math.pi / 2)
+	local over = 0
+	base.PlaybackSpeed = speed
+	if top and top.IsLoaded and base.IsLoaded and math.abs(top.TimeLength - base.TimeLength) < 0.3 then
+		if base.IsPlaying and not top.IsPlaying and base.TimeLength - base.TimePosition > 1 then
+			top:Play()
+			top.TimePosition = base.TimePosition
+		end
+		top.PlaybackSpeed = speed
+		-- put back in step only while it can't be heard
+		if blend == 0 and os.clock() - deck.synced > 2 and math.abs(top.TimePosition - base.TimePosition) > 0.02 then
+			deck.synced = os.clock()
+			top.TimePosition = base.TimePosition
+		end
+		over = top.IsPlaying and blend or 0
+		top.Volume = volumeFor(level, listen(top, 0.25, dt), MUSIC_SLIDER, 1.6) * rise * math.sin(over * math.pi / 2)
+	end
+	base.Volume = volumeFor(level, h, MUSIC_SLIDER, 1.6) * rise * math.cos(over * math.pi / 2)
+end
+
 local function mixMusic(dt: number)
-	local loud, treble, speed = mood()
+	local now = os.clock()
+	-- which piece
+	local deck = onAir
+	local left = math.huge
+	if deck then
+		left = deck.base.IsPlaying and (deck.base.TimeLength - deck.base.TimePosition) / math.max(deck.base.PlaybackSpeed, 0.1) or 0
+	end
+	local stale = not deck or deck.key ~= place
+	local need = stale or left < GET_READY
+	local coming = waiting
+	if coming and (coming.key ~= place or not need) then
+		scrap(coming)
+		waiting, coming = nil, nil
+	end
+	if coming and not coming.base.IsLoaded and now - coming.born > GIVE_UP then
+		bad[Config.music[coming.pick > 0 and coming.key or "spare"][math.max(coming.pick, 1)][1]] = true
+		scrap(coming)
+		waiting, coming = nil, nil
+	end
+	if need and not coming and now >= retryAt then
+		cue(place, deck and not stale and deck.pick or 0)
+		coming = waiting
+	end
+	if coming and coming.base.IsLoaded and coming.base.TimeLength > 0 and (stale or left <= CROSSFADE) then
+		coming.base:Play()
+		if deck then
+			table.insert(leaving, deck)
+		end
+		onAir, waiting = coming, nil
+		deck = coming
+	elseif deck and left == 0 then -- the next one is late: round again rather than silence
+		deck.base.TimePosition = 0
+		deck.base:Play()
+	end
+
+	-- how it sounds
+	local loud, treble, bass, speed = mood()
 	swell *= math.exp(-0.7 * dt)
-	local level = MUSIC_LEVEL * (loud + swell)
+	local level = (playing and RACE_LEVEL or YARD_LEVEL) * (loud + swell)
+	if now < duckUntil then
+		level *= duckTo
+	end
+	musicLevel += (level - musicLevel) * (1 - math.exp(-(level < musicLevel and 5 or 3) * dt))
 	-- on its head: the highs drop out until we are the right way up again
 	local over = playing and DriveState.phase == "rolling" and DriveState.grounded and DriveState.normal.Y < -0.3
 	if over then
-		treble = math.min(treble, -16)
+		treble = math.min(treble, -9)
 	end
-	tone.HighGain += (treble - tone.HighGain) * (1 - math.exp((over and -9 or -3) * dt))
-	if current then
-		current.PlaybackSpeed += (speed - current.PlaybackSpeed) * (1 - math.exp(-0.9 * dt))
+	local ease = 1 - math.exp((over and -9 or -3) * dt)
+	tone.HighGain += (treble - tone.HighGain) * ease
+	tone.LowGain += (bass - tone.LowGain) * ease
+	musicNow += (speed - musicNow) * (1 - math.exp(-0.9 * dt))
+
+	local close = playing and (ending == "won" or final or DriveState.phase == "rolling" and tension > (fuller and 0.35 or 0.55))
+	if close then
+		fuller, fullerUntil = true, now + 5
+	elseif now > fullerUntil or DriveState.phase == "ready" then
+		fuller = false
 	end
-	if os.clock() < duckUntil then
-		level *= duckTo
+	blend = math.clamp(blend + (fuller and 1 or -0.6) * dt, 0, 1)
+
+	if deck then
+		playDeck(deck, 1 / 1.2, musicNow, musicLevel, dt)
 	end
-	for _, s in tracks do
-		local target = 0
-		if s == current then
-			target = level
-		end
-		if s.Volume ~= target then
-			-- down quickly, back up gently
-			local rate = target < s.Volume and 4 or 1.3
-			local volume = s.Volume + (target - s.Volume) * (1 - math.exp(-rate * dt))
-			if math.abs(volume - target) < 0.002 then
-				volume = target
-			end
-			s.Volume = volume
-		end
-		if s ~= current and s.Volume == 0 and s.IsPlaying then
-			s:Pause()
+	for i = #leaving, 1, -1 do
+		local old = leaving[i]
+		playDeck(old, -1 / 2.2, musicNow, musicLevel, dt)
+		if old.gain == 0 or not old.base.IsPlaying then
+			scrap(old)
+			table.remove(leaving, i)
 		end
 	end
 end
--- a call from the world you have come to, once per visit, while the music rises under it
-local intro = make(Config.intro[1][1], 0, false, sfxGroup)
-local welcomedTo = ""
-local function welcome(id: string, world: number)
-	local def = Config.intro[world]
-	if welcomedTo == id or not def then
-		return
-	end
-	welcomedTo = id
-	task.wait(0.6)
-	local patience = os.clock() + 8
-	while player:GetAttribute("Covered") and os.clock() < patience do
-		task.wait(0.1) -- let the picture change first
-	end
-	if welcomedTo ~= id or not playing or DriveState.phase == "rolling" or player:GetAttribute("InGroupRace") then
-		return -- a group race has its own countdown
-	end
-	keep(intro)
-	intro:Stop()
-	intro.SoundId = "rbxassetid://" .. tostring(def[1])
-	intro.Volume = def[2]
-	intro:Play()
-	duck(0.4, 2.2)
-	task.wait(3.6)
-	if welcomedTo == id then -- some of these calls run on for a long time
-		fadeOut(intro, 1.4)
-	end
-end
+musicNow = 1
+
 local function chooseMusic()
 	local def = Tracks.byId[Course.idOf(player)]
-	setMusic(playing and def and def.world or "lobby")
-	if playing and def then
-		task.spawn(welcome, def.id, def.world)
-	end
+	local key: any = playing and def and def.world or "lobby"
+	place = Config.music[key] and key or "lobby"
+	task.spawn(loadRoad)
 end
 Bus.on("playMode", function(on: boolean)
 	playing = on
 	ending = ""
-	if not on then
-		welcomedTo = ""
-		fadeOut(intro, 0.4)
-	end
 	chooseMusic()
 end)
 player:GetAttributeChangedSignal("CourseId"):Connect(chooseMusic)
@@ -361,48 +614,71 @@ Bus.on("playerFrozen", function(seconds: number?)
 	duck(0.5, seconds or 1)
 	muffled = os.clock() + (seconds or 1)
 end)
-Bus.on("finalStretch", function()
+-- RaceHud says when; if it doesn't, the road does
+local function lastStretch()
+	if final or not playing or DriveState.phase ~= "rolling" then
+		return
+	end
+	final = true
 	play("finalStretch")
-	duck(0.6, 1.2) -- let the bell ring, then come back stronger
-	lift = FINAL_LIFT
-end)
+	swell = math.max(swell, 0.2)
+end
+Bus.on("finalStretch", lastStretch)
 for _, event in { "launch", "reset", "finished" } do
 	Bus.on(event, function()
-		lift, ending, muffled = 1, "", 0
+		final, ending, muffled, rush = false, "", 0, 0
+		progress, roadHint = 0, nil
 	end)
 end
+local kick = 0 -- dies away: the engine lets go at the launch
 Bus.on("launch", function()
-	fadeOut(intro, 0.4)
+	launchedAt = os.clock()
 	swell = 0.35 -- the brakes are off, and so is the lid on the music
+	kick = 1
+end)
+-- into the lead, or out of it
+local placeWas, leadAt = 0, 0
+player:GetAttributeChangedSignal("RacePosition"):Connect(function()
+	local now, at = os.clock(), (player:GetAttribute("RacePosition") :: number?) or 0
+	local was = placeWas
+	placeWas = at
+	if not playing or DriveState.phase ~= "rolling" or now - launchedAt < 4 or now - leadAt < 2.5 or was == at then
+		return
+	end
+	if at == 1 and was > 1 then
+		leadAt = now
+		play("leadTaken")
+		swell = math.max(swell, 0.3)
+		rush = math.max(rush, 0.35)
+	elseif was == 1 and at > 1 then
+		leadAt = now
+		play("leadLost")
+		duck(0.7, 0.4)
+		rush = math.max(rush, 0.45)
+	end
 end)
 Bus.on("reset", function() -- racing again already: no fanfare over the start line
 	for _, key in { "stingFirst", "stingGood", "finalStretch", "finishWin" } do
 		silence(key)
 	end
 end)
-Bus.on("finished", function(_t: number, place: number?, good: boolean)
+Bus.on("finished", function(_t: number, at: number?, good: boolean)
 	silence("finalStretch")
 	if not good then
 		ending = "lost"
-		duck(0.4, 1.6)
 		play("finishLose")
 		return
 	end
 	ending = "won"
-	duck(0.3, 3.2)
-	swell = 0
-	task.delay(3.2, function() -- back in on the end of the fanfare
-		if ending == "won" then
-			swell = 0.35
-		end
-	end)
+	duck(0.7, 1.8)
+	swell = 0.25
 	play("finishWin")
-	play(place == 1 and "stingFirst" or "stingGood")
+	play(at == 1 and "stingFirst" or "stingGood")
 end)
 Bus.on("rankUp", function()
 	silence("stingFirst")
 	silence("stingGood")
-	duck(0.35, 3.5)
+	duck(0.7, 2)
 	play("rankBell")
 	play("finishWin", 1, 0.6)
 	task.delay(0.25, play, "rankUp")
@@ -440,7 +716,7 @@ Bus.on("crowdLevel", function(near: number, thrill: number)
 	crowdAt = os.clock()
 	murmur.target = murmur.loudest * near * (0.35 + 0.65 * thrill)
 	-- heard over a calm stand, lost in a roar
-	children.target = children.loudest * math.clamp(near * 1.4 - 0.4, 0, 1) * (1 - thrill)
+	children.target = playing and 0 or children.loudest * math.clamp(near * 1.4 - 0.4, 0, 1) * (1 - thrill)
 end)
 local function runCrowd(dt: number)
 	if os.clock() - crowdAt > 0.6 then
@@ -496,12 +772,13 @@ local function cheer(level: number, where: Vector3)
 	s:Play()
 end
 Bus.on("crowdCheer", cheer)
-local function runCheers()
+local function runCheers(dt: number)
 	for _, c in cheers do
 		local s = c.sound
 		if s.IsPlaying then
 			local left = s.TimeLength > 0 and s.TimeLength - s.TimePosition or 1
-			s.Volume = c.peak * math.clamp((os.clock() - c.startAt) / 0.22, 0, 1) * math.clamp(left / 1.1, 0, 1)
+			listen(s, 0.3, dt)
+			s.Volume = held(s, c.peak) * math.clamp((os.clock() - c.startAt) / 0.22, 0, 1) * math.clamp(left / 1.1, 0, 1)
 		end
 	end
 end
@@ -518,15 +795,13 @@ Bus.on("confetti", function()
 	local cam = workspace.CurrentCamera
 	if cam then
 		play("popper", 0.97, 0.45) -- the cannons
-		partyHorns(2, cam.CFrame.Position + cam.CFrame.LookVector * 40)
+		partyHorns(playing and 0 or 2, cam.CFrame.Position + cam.CFrame.LookVector * 40)
 	end
 end)
 Bus.on("finished", function(_t: number, _place: number?, good: boolean)
 	local cam = workspace.CurrentCamera
 	if good and cam then
 		play("popper", 0.97, 0.45)
-		task.wait(0.5)
-		partyHorns(3, cam.CFrame.Position)
 	end
 end)
 Bus.on("podiumDrop", function()
@@ -567,6 +842,16 @@ local loops: { [string]: Loop } = {}
 for name, def in Config.loops do
 	loops[name] = { sound = make(def[1], 0, true, rigGroup), level = def[2], target = 0 }
 end
+-- the closest rival's engine, from where they are: heard before they are seen
+local rivalAt = Instance.new("Attachment")
+rivalAt.Name = "RivalEngine"
+rivalAt.Parent = workspace.Terrain
+do
+	local s = loops.rival.sound
+	s.RollOffMode = Enum.RollOffMode.InverseTapered
+	s.RollOffMinDistance, s.RollOffMaxDistance = 35, 170
+	s.Parent = rivalAt
+end
 
 local voice = { 1, 1 }
 local function readVoice()
@@ -581,7 +866,7 @@ player:GetAttributeChangedSignal("ActiveCard"):Connect(readVoice)
 
 local SURFACES = Config.surfaces
 local surface = SURFACES.Slate
-local fast, load, airborneFor = 0, 0, 0
+local fast, flat, load, airborneFor = 0, 0, 0, 0 -- flat: beyond what the hill gives, up to 150
 local lastSpeed = 0
 
 local function want(name: string, share: number)
@@ -592,13 +877,15 @@ local function driveSounds(dt: number)
 	for _, l in loops do
 		l.target = 0
 	end
+	kick = math.max(kick - dt * 0.8, 0)
 	local chassis = DriveState.chassis
 	if not (playing and chassis and chassis.Parent) or DriveState.phase == "none" then
-		fast, load, airborneFor, lastSpeed = 0, 0, 0, 0
+		fast, flat, load, airborneFor, lastSpeed = 0, 0, 0, 0, 0
 		return
 	end
 	local speed = chassis.AssemblyLinearVelocity.Magnitude
 	fast += (math.clamp(speed / 90, 0, 1) - fast) * (1 - math.exp(-6 * dt))
+	flat += (math.clamp((speed - 80) / 70, 0, 1) - flat) * (1 - math.exp(-6 * dt))
 	-- working hard: gaining speed or on a boost. Coasting and braking let it relax.
 	local pull = math.clamp((speed - lastSpeed) / math.max(dt, 1 / 240) / 40, 0, 1)
 	lastSpeed = speed
@@ -610,18 +897,25 @@ local function driveSounds(dt: number)
 	load += (pull - load) * (1 - math.exp(-3 * dt))
 
 	-- the engine: a purr that hands over to the motor, and a whir on top at speed.
-	-- A narrow pitch range: it should strain, not squeal.
+	-- Pitch and loudness both climb all the way up to a full launch.
 	local pitch, loud = voice[1], voice[2]
-	loops.purr.sound.PlaybackSpeed = pitch * (0.92 + fast * 0.16)
-	loops.engine.sound.PlaybackSpeed = pitch * (0.84 + fast * 0.24 + load * 0.05)
-	loops.whir.sound.PlaybackSpeed = 0.9 + fast * 0.15
+	loops.purr.sound.PlaybackSpeed = pitch * (0.9 + fast * 0.25)
+	loops.engine.sound.PlaybackSpeed = pitch * (0.75 + fast * 0.35 + flat * 0.2 + load * 0.06 + kick * 0.06)
+	loops.whir.sound.PlaybackSpeed = 0.85 + fast * 0.2 + flat * 0.2
 	want("purr", loud * (1 - fast * 0.7))
-	want("engine", loud * (0.2 + fast * 0.55 + load * 0.25))
-	want("whir", loud * math.clamp((fast - 0.55) / 0.45, 0, 1) * (0.5 + load * 0.5))
+	want("engine", loud * (0.3 + fast * 0.4 + load * 0.2 + flat * 0.4 + kick * 0.25))
+	want("whir", loud * (math.clamp((fast - 0.55) / 0.45, 0, 1) * (0.5 + load * 0.4) + flat * 0.5))
+
+	local rival = rivalBody
+	if rival and rival.Parent then
+		rivalAt.WorldPosition = rival.Position
+		loops.rival.sound.PlaybackSpeed = 1.12 + fast * 0.2
+		want("rival", math.clamp(rivalNear * 1.6, 0, 1))
+	end
 
 	if DriveState.phase == "ready" then
 		if DriveState.charging then
-			want("boiler", math.clamp(DriveState.charge, 0, 1.2))
+			want("boiler", 0.3 + math.clamp(DriveState.charge, 0, 1.2))
 			want("purr", loud * (1 + math.clamp(DriveState.charge, 0, 1) * 0.4))
 		end
 		return
@@ -634,16 +928,16 @@ local function driveSounds(dt: number)
 			surface = SURFACES.Ice
 		end
 	end
-	want("wind", fast * fast)
-	loops.wind.sound.PlaybackSpeed = 0.92 + fast * 0.12
+	want("wind", fast * fast * 0.75 + flat * 0.6)
+	loops.wind.sound.PlaybackSpeed = 0.85 + fast * 0.2 + flat * 0.2
 	if DriveState.grounded then
 		airborneFor = 0
-		local roll = math.min(fast * 1.3, 1)
+		local roll = math.min(fast * 1.3, 1) + flat * 0.4
 		want("rollRough", surface.rough * roll)
 		want("rollGrit", surface.grit * roll)
 		want("rollIce", surface.ice * roll)
-		loops.rollRough.sound.PlaybackSpeed = 0.88 + fast * 0.18
-		loops.rollGrit.sound.PlaybackSpeed = 0.9 + fast * 0.15
+		loops.rollRough.sound.PlaybackSpeed = 0.82 + fast * 0.25 + flat * 0.15
+		loops.rollGrit.sound.PlaybackSpeed = 0.85 + fast * 0.2 + flat * 0.15
 		if InputState.skidding then
 			want(surface.skid, 0.4 + fast * 0.6)
 		end
@@ -657,11 +951,17 @@ local function driveSounds(dt: number)
 end
 
 RunService.Heartbeat:Connect(function(dt)
+	feelRace(dt)
+	if progress >= FINAL_FROM + 0.02 and ending == "" and os.clock() - launchedAt > 15 then
+		lastStretch()
+	end
 	mixMusic(dt)
 	driveSounds(dt)
 	runCrowd(dt)
-	runCheers()
+	runCheers(dt)
+	holdDown(dt)
 	local ease = 1 - math.exp(-8 * dt)
+	local power = onAir and (musicLevel * onAir.gain) ^ 2 or 0
 	for _, l in loops do
 		local s = l.sound
 		if l.target > 0 and not s.IsPlaying then
@@ -671,12 +971,20 @@ RunService.Heartbeat:Connect(function(dt)
 			s:Play()
 		end
 		if s.IsPlaying then
-			s.Volume += (l.target - s.Volume) * ease
+			local h = listen(s, 0.1, dt)
+			s.Volume += (volumeFor(l.target, h, SFX_SLIDER, 4) - s.Volume) * ease
+			power += (s.Volume * h.mean * SFX_SLIDER) ^ 2
 			if l.target == 0 and s.Volume < 0.004 then
 				s.Volume = 0
 				s:Stop()
 			end
 		end
+	end
+	-- the ceiling for one-shots follows the bed; RideSounds and HazardSounds read it too
+	local top = math.clamp(math.sqrt(power) * OVER_BED, LEAST_CEILING, MOST_CEILING) / SFX_SLIDER
+	ceiling += (top - ceiling) * (1 - math.exp(-6 * dt))
+	if math.abs(((sfxGroup:GetAttribute("Ceiling") :: number?) or 0) - ceiling) > 0.01 then
+		sfxGroup:SetAttribute("Ceiling", ceiling)
 	end
 end)
 
@@ -840,4 +1148,11 @@ end)
 -- so the first honk, pop or bell isn't late
 task.spawn(function()
 	ContentProvider:PreloadAsync(firstVoices)
+	local pieces: { any } = {}
+	for _, list in Config.music do
+		for _, id in list[1] do
+			table.insert(pieces, "rbxassetid://" .. tostring(id))
+		end
+	end
+	ContentProvider:PreloadAsync(pieces)
 end)

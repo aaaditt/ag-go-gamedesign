@@ -10,16 +10,17 @@ return {
 	-- (steer deg/s, grip /s, drift seconds) are deliberately NOT halved.
 	EngineTopSpeed = 50, -- studs/s, what W alone can reach
 	EngineAccel = 18, -- studs/s^2 while holding W
+	CatchUpAccel = 16, -- at least this below the hill's own limit while holding W: a mistake stings, then you surge back
 	CoastDecel = 4, -- studs/s^2 bleed when not holding W on flat/uphill
 	BrakeDecel = 30, -- studs/s^2 while holding S
 	FinishDecel = 150, -- after the finish line: stops a 72-speed rig in ~17 studs
 	DownhillMaxSpeed = 80, -- absolute ceiling from gravity alone
-	DownhillStatShare = 0.7, -- how much of a rig's top-speed stat lifts that ceiling
+	DownhillStatShare = 0.45, -- how much of a rig's top-speed stat lifts that ceiling
 	-- How steep the road is moves that ceiling: gentle stretches settle lower, steep ones run away
 	SlopeCeiling = { 0.95, 1.13 }, -- times it, on gentle road and on steep
 	PlungeLift = 0.55, -- added to that where the road drops straight down
 	SlopeRange = { 0.06, 0.26 }, -- what counts as gentle and steep (how far the nose points down)
-	BoostFade = 16, -- studs/s^2: how a spent boost runs out, instead of hitting a wall
+	BoostFade = 22, -- studs/s^2: how a spent boost runs out, instead of hitting a wall
 	RegainRate = 45, -- studs/s^2 back up to speed after a stall
 	ExcessDecay = 5, -- studs/s^2 bleed when above your current cap (kept momentum)
 	SlopeAccelFactor = 1.3, -- multiplier on g·sin(slope): gentler downhill pull
@@ -44,13 +45,14 @@ return {
 	CrestFollow = 0.65, -- how much of the road's own bending carries the rig at once; the rest is grip's
 
 	-- Skid/drift (Mario-Kart mini-turbo, 3 stages)
-	DriftSteerMult = 1.6,
+	-- deg/s in a skid, which holds its side: stick let go, stick into the corner, stick against it
+	DriftTurn = { 45, 78, 22 },
 	DriftBodyYawDeg = 16, -- how far the body swings into a skid; looks only
 	DriftGrip = 3.2,
-	DriftStageTimes = { 0.6, 1.4, 2.5 }, -- s held to reach stage 1/2/3
-	DriftBoostSpeeds = { 74, 82, 90 }, -- cap during release boost per stage
-	DriftBoostKick = { 9, 14, 20 }, -- studs/s added to whatever speed you carry
-	DriftBoostCeiling = 102,
+	DriftStageTimes = { 0.55, 1.2, 2.1 }, -- s held to reach stage 1/2/3
+	DriftBoostSpeeds = { 88, 104, 120 }, -- cap during release boost per stage; faster rigs get more, in proportion
+	DriftBoostKick = { 12, 22, 34 }, -- studs/s added to whatever speed you carry
+	DriftBoostCeiling = 124,
 	DriftBoostDurations = { 1.0, 1.5, 2.2 }, -- s of boost per stage
 	DriftChargeSteerBonus = 1.6, -- charge rate multiplier at full steering input
 	DriftColors = { -- smoke, sparks, flames and the meter all agree on these
@@ -60,7 +62,7 @@ return {
 	},
 
 	-- Boost pads
-	BoostPadLift = 1.22, -- times the rig's own downhill ceiling, so a pad is felt in any rig
+	BoostPadLift = 1.42, -- times the rig's own downhill ceiling, so a pad is felt in any rig
 	BoostPadDuration = 1.5,
 
 	-- Loops: what you carry in is what you keep, and you are thrown out of the far side
@@ -68,12 +70,17 @@ return {
 	LoopPull = 80, -- studs/s^2 up to it
 	LoopExitLift = 1.12, -- times the downhill ceiling
 	LoopExitDuration = 1.1,
+	-- tap skid at the very top and the exit is worth far more
+	LoopWindow = 0.17, -- s either side of the top
+	LoopWarn = 0.9, -- s ahead of it that the ring appears
+	LoopPerfectLift = 1.45,
+	LoopPerfectDuration = 1.8,
 
 	-- Contact with rivals, walls and the stacks on the road
 	SmashCost = 0.8, -- speed kept after ploughing through a stack; tougher rigs keep more
 	BumpPush = 26, -- studs/s sideways, dying away
 	BumpFade = 5, -- /s
-	BumpCost = 0.94, -- speed kept
+	BumpCost = 0.98, -- speed kept
 	CrashFrom = 13, -- studs/s into a wall before it counts as a hit
 
 	-- Glide (airborne, hold Space)
@@ -90,6 +97,8 @@ return {
 	-- Airborne (not gliding)
 	AirControlDeg = 25,
 	LevelOutRate = 2.5,
+	CannonAside = 16, -- studs/s you can drift sideways while fired from a cannon
+	CannonReach = 20, -- and how far off its middle
 	-- Jumps (docs/15 P12). The kart flies on its OWN gravity, not workspace's
 	-- 196 studs/s² (which made every gap unclearable). Values picked by sweeping
 	-- the generator geometry in tools/tracklint.py: every gap clears at every speed.
@@ -122,5 +131,5 @@ return {
 
 	-- Respawn
 	FallY = -120,
-	RespawnSpeedFraction = 0.5,
+	RespawnSpeedFraction = 0.6,
 }
