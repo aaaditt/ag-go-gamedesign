@@ -36,6 +36,8 @@ local LOBBY_POS = Vector3.new(0, 1300, 700) -- keep in sync with LobbyGen.LOBBY_
 local LOBBY_RADIUS, LOBBY_CLEAR = 380, 140
 local SAMPLE_EVERY = 3 -- use every Nth road piece as a height sample
 local FILLS_PER_FRAME = 18 -- when taking ground away for somebody who is waiting
+local TILE = 480 -- ground is laid in squares this wide: each square of terrain a player sees is redrawn whenever it changes, so it should change in one go
+local STEEP = 40 -- a neighbour this much lower would show a gap under a cell's ball
 local FILL_SLICE = 0.006 -- seconds of a frame for laying ground: one ball takes about 0.002
 local NEAR_START = 1000 -- this much is finished first, with all that stands on it
 local SLICE = 0.004 -- seconds of a frame that building may take
@@ -310,7 +312,7 @@ function SceneryGen.Build(def: TracksConfig.TrackDef, track: Instance)
 		ocean.Name = "Ocean"
 		ocean.CanCollide, ocean.CanQuery = true, true
 
-		type Cell = { x: number, z: number, d: number, rise: number, h: number, away: number }
+		type Cell = { x: number, z: number, d: number, rise: number, h: number, away: number, steep: boolean }
 		local cells: { Cell } = {}
 		local pause = LodChunks.pacer(SLICE)
 		local pad = track:FindFirstChild("StartPad")
@@ -327,6 +329,7 @@ function SceneryGen.Build(def: TracksConfig.TrackDef, track: Instance)
 		end
 
 		local z = minZ
+		local across = 0 -- cells in a row
 		while z <= maxZ do
 			local x = minX
 			while x <= maxX do
@@ -352,39 +355,66 @@ function SceneryGen.Build(def: TracksConfig.TrackDef, track: Instance)
 				h = open
 
 				local away = math.sqrt((x - start.X) ^ 2 + (z - start.Z) ^ 2)
-				table.insert(cells, { x = x, z = z, d = d, rise = rise, h = h, away = away })
+				table.insert(cells, { x = x, z = z, d = d, rise = rise, h = h, away = away, steep = false })
 				x += CELL
 			end
+			across = if across == 0 then #cells else across
 			z += CELL
 			pause()
+		end
+		for i, c in cells do -- row by row still, so neighbours are easy to find
+			local column = (i - 1) % across
+			for dz = -1, 1 do
+				for dx = math.max(-1, -column), math.min(1, across - 1 - column) do
+					local beside = cells[i + dz * across + dx]
+					if beside and c.rise > 60 and c.h - beside.h > STEEP then
+						c.steep = true
+					end
+				end
+			end
 		end
 
 		-- from the start line outwards: whoever is waiting there sees finished ground first
 		table.sort(cells, function(a, b)
 			return a.away < b.away
 		end)
+		type Tile = { away: number, cells: { Cell } }
+		local tiles: { Tile } = {}
+		local tileAt: { [number]: Tile } = {}
+		for _, c in cells do
+			local key = (c.x // TILE) * 4096 + c.z // TILE
+			local tile = tileAt[key]
+			if not tile then
+				tile = { away = c.away, cells = {} } -- its nearest cell, as those come first
+				tileAt[key] = tile
+				table.insert(tiles, tile)
+			end
+			table.insert(tile.cells, c)
+		end
+		pause()
 		local groundPause = LodChunks.pacer(FILL_SLICE)
-		local function layGround(from: number, reach: number): number -- returns the next cell to do
-			for i = from, #cells do
-				local c = cells[i]
-				if c.away > reach then
+		local function layGround(from: number, reach: number): number -- returns the next tile to do
+			for i = from, #tiles do
+				if tiles[i].away > reach then
 					return i
 				end
-				local material = groundMaterial(palette, c.rise, c.x, c.z, seed)
-				local center = Vector3.new(c.x, c.h - BALL_SINK * BALL_R, c.z)
-				ball(center, BALL_R, material)
-				if c.rise > 60 then
-					-- a wider ball underneath closes gaps between steep neighbours
-					ball(center - Vector3.new(0, 80, 0), BALL_R * 1.3, material)
-				end
-				groundPause()
-				if not alive() then
-					return #cells + 1
+				for _, c in tiles[i].cells do
+					local material = groundMaterial(palette, c.rise, c.x, c.z, seed)
+					local center = Vector3.new(c.x, c.h - BALL_SINK * BALL_R, c.z)
+					ball(center, BALL_R, material)
+					if c.steep then
+						-- a wider ball underneath closes the gap down to the neighbour
+						ball(center - Vector3.new(0, 80, 0), BALL_R * 1.3, material)
+					end
+					groundPause()
+					if not alive() then
+						return #tiles + 1
+					end
 				end
 			end
-			return #cells + 1
+			return #tiles + 1
 		end
-		local nextCell = layGround(1, NEAR_START + 300) -- a little beyond, as hills are wide
+		local nextTile = layGround(1, NEAR_START + 300) -- a little beyond, as hills are wide
 		if not alive() then
 			return
 		end
@@ -408,7 +438,7 @@ function SceneryGen.Build(def: TracksConfig.TrackDef, track: Instance)
 			end
 			for round, spots in { near, rest } do
 				if round == 2 then
-					nextCell = layGround(nextCell, math.huge)
+					nextTile = layGround(nextTile, math.huge)
 					if not alive() then
 						return
 					end
@@ -443,7 +473,7 @@ function SceneryGen.Build(def: TracksConfig.TrackDef, track: Instance)
 				end
 			end
 		end
-		layGround(nextCell, math.huge)
+		layGround(nextTile, math.huge)
 		if not alive() then
 			return
 		end

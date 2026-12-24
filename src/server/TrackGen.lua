@@ -2,7 +2,8 @@
 -- Builds a course from its route. TrackShape works out where every piece goes; here they
 -- become parts: what rigs drive on, lean against and are measured by. RoadArt decorates it
 -- and SetPieces/<id> adds what only this course has; the road surface and the start are
--- there at once, the rest follows within a second. Returns the Track folder (unparented).
+-- laid first, the rest follows within a second. Takes a few frames: in one go it would hold up
+-- everybody else's race. Returns the Track folder.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -10,6 +11,7 @@ local TracksConfig = require(Shared:WaitForChild("Tracks"))
 local RaceLine = require(Shared:WaitForChild("RaceLine"))
 local TrackShape = require(Shared:WaitForChild("TrackShape"))
 local Kit = require(script.Parent:WaitForChild("RoadArtKit"))
+local LodChunks = require(script.Parent:WaitForChild("LodChunks"))
 local RoadArt = require(script.Parent:WaitForChild("RoadArt"))
 local SetPieces = require(script.Parent:WaitForChild("SetPieceRunner"))
 
@@ -17,19 +19,23 @@ local WIDTH, THICKNESS = TrackShape.WIDTH, TrackShape.THICKNESS
 local RAIL_HEIGHT = 4
 local OVERLAP = 2.5
 local PANELS = 16 -- pieces round a pipe
+local SLICE = 0.006 -- seconds of a frame that laying road may take
 -- high enough that even the longest descent stays above Tuning.FallY
 local START_HEIGHT = 1100
 local WHITE = Color3.fromRGB(245, 245, 240)
 
 local TrackGen = {}
 
-function TrackGen.Build(def: TracksConfig.TrackDef, origin: Vector3): Folder
+function TrackGen.Build(def: TracksConfig.TrackDef, origin: Vector3, parent: Instance): Folder
+	local pause = LodChunks.pacer(SLICE)
 	local start = CFrame.new(origin + Vector3.new(0, START_HEIGHT, 0))
 	local shape = TrackShape.walk(def.route.segments, start)
 	local theme = def.theme
 	local trackFolder = Instance.new("Folder")
 	trackFolder.Name = "Track"
 	trackFolder:SetAttribute("TrackId", def.id)
+	trackFolder.Parent = parent -- the pieces go straight in: thousands at once stall a frame
+	pause()
 
 	local function makePart(size: Vector3, cf: CFrame, color: Color3, name: string): Part
 		local p = Instance.new("Part")
@@ -83,6 +89,7 @@ function TrackGen.Build(def: TracksConfig.TrackDef, origin: Vector3): Folder
 			if m.curl and m.curl > 0 then
 				a:SetAttribute("Curl", m.curl)
 			end
+			pause()
 		end
 	end
 	layLine(carrier("DrivingLine", trackFolder), shape.marks)
@@ -142,6 +149,7 @@ function TrackGen.Build(def: TracksConfig.TrackDef, origin: Vector3): Folder
 
 	local laid: { Kit.Step } = {}
 	for i, step in shape.steps do
+		pause()
 		local s = step :: any
 		if step.curl > 0.0005 then
 			s.road, s.rails, s.stripe, s.open = layRing(step, i), {}, i % 2 == 1, { true, true }

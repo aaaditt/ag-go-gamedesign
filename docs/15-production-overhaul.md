@@ -418,3 +418,9 @@ centre-line dashes, or reduce `BOT_COUNT`.
   live game, so the owner plays the real progression; the admin panel still has the switch.
   Not yet in the live game: publish again to send it. Open: servers allow 50 players, only three
   tested together; four more thumbnails wait in `release/store`.
+- 2026-12-25: **Smoother course loading.** The road is laid over several frames instead of one
+  (`Courses.ensure` now waits the first time; a course gets its id as its name only when whole),
+  and ground goes down in 480-stud squares, with the second ball only under steep cells.
+  Measured in Studio: longest stall 335 ms (was two of 410) on the first course and 146 ms
+  (was 228) on the next; scenery done about 2 s sooner. Still 40 to 50 fps while ground is laid.
+  Tested: autopilot on e1t1, e4t3, e2t2 without a fall; three clients voting, racing, rematch.

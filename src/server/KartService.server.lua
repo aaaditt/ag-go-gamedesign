@@ -239,7 +239,15 @@ local function seatRider(player: Player, kart: Model, character: Model)
 	warn(("[KartService] could not seat %s"):format(player.Name))
 end
 
+local spawnTurn: { [Player]: number } = {} -- goes up with every rig given or taken away
+
 local function spawnKartFor(player: Player, character: Model)
+	local turn = (spawnTurn[player] or 0) + 1
+	spawnTurn[player] = turn
+	Courses.ensure(RaceState.heatOf(player).courseId) -- a new course takes a moment
+	if spawnTurn[player] ~= turn or player.Character ~= character then
+		return -- they left, or asked again, meanwhile
+	end
 	RaceState.clear(player)
 	local old = kartsByPlayer[player]
 	if old then
@@ -260,6 +268,7 @@ end
 
 -- Lobby-first flow (docs/14): karts spawn only when LobbyService says so.
 local function despawnKart(player: Player)
+	spawnTurn[player] = (spawnTurn[player] or 0) + 1
 	RaceState.leave(player)
 	local kart = kartsByPlayer[player]
 	if kart then
@@ -293,6 +302,7 @@ Players.PlayerAdded:Connect(function(player)
 end)
 
 Players.PlayerRemoving:Connect(function(player)
+	spawnTurn[player] = nil
 	local kart = kartsByPlayer[player]
 	if kart then
 		kart:Destroy()

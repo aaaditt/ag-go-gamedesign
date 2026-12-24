@@ -24,6 +24,7 @@ type Loaded = { track: Instance, line: SplineUtil.Spline?, nodes: { CFrame }, al
 local Courses = {}
 
 local loaded: { [string]: Loaded } = {}
+local building: { [string]: boolean } = {}
 
 local folder = Instance.new("Folder")
 folder.Name = "Courses"
@@ -49,7 +50,7 @@ end
 local function build(def: Tracks.TrackDef): Instance
 	local custom = customTracks:FindFirstChild(def.id)
 	if not custom then
-		return TrackGen.Build(def, originOf(def))
+		return TrackGen.Build(def, originOf(def), folder)
 	end
 	local track = custom:Clone()
 	for _, part in track:GetDescendants() do
@@ -101,11 +102,22 @@ local function placesOf(nodes: { CFrame }): { Vector3 }
 	return out
 end
 
+-- Waits a few frames the first time, while the road is laid. The course has its id for a
+-- name only once that is done, so nobody finds half of one.
 function Courses.ensure(id: string): Loaded
+	while building[id] do
+		task.wait()
+	end
 	local entry = loaded[id]
 	if not entry then
+		building[id] = true
 		local def = Tracks.byId[id]
-		local track = build(def)
+		local ok, result = pcall(build, def)
+		building[id] = nil -- nothing below waits, so nobody can start a second one
+		if not ok then
+			error(("[Courses] %s: %s"):format(id, tostring(result)))
+		end
+		local track = result :: Instance
 		track.Name = id
 		track.Parent = folder
 		local line, nodes = RaceLine.fromTrack(track), nodesOf(track)
