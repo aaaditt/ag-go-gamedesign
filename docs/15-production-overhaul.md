@@ -409,3 +409,7 @@ centre-line dashes, or reduce `BOT_COUNT`.
     course for all; a restart no longer ends the race for the others; friends see each
     other's tricks. Seven showpiece parts, 5,000 to 15,000 coins.
   - `Workspace.StreamingEnabled` is now set to false in the project file, on purpose.
+  - Tested in Studio: Autopilot finishes all 12 courses (places 1 to 6); every cannon course
+    at 8 fps without a fall; three clients voting, racing e4t3 and starting a rematch; skids
+    with real keys. Frame rate on the owner's PC 30 to 58, depending on what else runs. Not
+    seen: a real phone, a gamepad, saves, the Workshop showpieces. Nobody has listened to it.
