@@ -424,3 +424,5 @@ centre-line dashes, or reduce `BOT_COUNT`.
   Measured in Studio: longest stall 335 ms (was two of 410) on the first course and 146 ms
   (was 228) on the next; scenery done about 2 s sooner. Still 40 to 50 fps while ground is laid.
   Tested: autopilot on e1t1, e4t3, e2t2 without a fall; three clients voting, racing, rematch.
+- 2026-12-25: 1d64f55 published over the live place. Still open there: server size (50, wanted 12)
+  and four thumbnails, both in the Creator Hub.
