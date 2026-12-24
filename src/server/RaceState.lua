@@ -18,12 +18,13 @@ local RunService = game:GetService("RunService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Challenges = require(Shared:WaitForChild("Challenges"))
 local Course = require(Shared:WaitForChild("Course"))
+local RaceLine = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("RaceLine"))
 local Courses = require(script.Parent:WaitForChild("Courses"))
 
 local RaceState = {}
 
 local GROUP_COUNTDOWN = 3.2 -- a group sees 3-2-1 first; a changed client must not skip it
-local MAX_AVERAGE_SPEED = 120 -- studs/s; above any boost, so no honest run averages it
+local MAX_AVERAGE_SPEED = 135 -- studs/s; above any boost, so no honest run averages it
 local NODE_REACH = 80 -- studs from a checkpoint that count as reaching it
 local NODE_WINDOW = 14 -- checkpoints a laggy rig may jump between two samples
 local GROUP_START_GRACE = 20 -- countdown plus time to launch
@@ -34,6 +35,7 @@ export type Run = {
 	startedAt: number,
 	challengeId: string,
 	maxNode: number,
+	nodeAt: number, -- when they were last seen at it
 	nodes: { CFrame },
 	alts: { [number]: Vector3 },
 	nodeDists: { number },
@@ -221,6 +223,7 @@ function RaceState.begin(player: Player): (boolean, string?)
 		startedAt = os.clock(),
 		challengeId = def.id,
 		maxNode = 1,
+		nodeAt = os.clock(),
 		nodes = course.nodes,
 		alts = course.alts,
 		nodeDists = course.nodeDists,
@@ -263,8 +266,13 @@ local function sample(player: Player, run: Run)
 	if not chassis then
 		return
 	end
+	local now = os.clock()
+	local furthest = (run.nodeDists[run.maxNode] or 0) + RaceLine.couldDrive(now - run.nodeAt)
 	local best, bestDist = run.maxNode, NODE_REACH
 	for i = run.maxNode, math.min(run.maxNode + NODE_WINDOW, #run.nodes) do
+		if i > run.maxNode and run.nodeDists[i] > furthest then
+			break
+		end
 		local d = (run.nodes[i].Position - chassis.Position).Magnitude
 		local alt = run.alts[i]
 		if alt then -- they may have taken the shortcut
@@ -274,7 +282,9 @@ local function sample(player: Player, run: Run)
 			best, bestDist = i, d
 		end
 	end
-	run.maxNode = best
+	if bestDist < NODE_REACH then
+		run.maxNode, run.nodeAt = best, now
+	end
 end
 
 -- The furthest checkpoint this player may respawn at: only ones the server has seen.

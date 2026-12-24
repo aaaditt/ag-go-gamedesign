@@ -8,12 +8,12 @@ return {
 	-- original twitchy tuning. Half speed ⇒ tracks last ~2× longer; the feel is
 	-- preserved because caps AND accels scaled together. Angular/time rates below
 	-- (steer deg/s, grip /s, drift seconds) are deliberately NOT halved.
-	EngineTopSpeed = 45, -- studs/s, what W alone can reach
+	EngineTopSpeed = 50, -- studs/s, what W alone can reach
 	EngineAccel = 18, -- studs/s^2 while holding W
 	CoastDecel = 4, -- studs/s^2 bleed when not holding W on flat/uphill
 	BrakeDecel = 30, -- studs/s^2 while holding S
 	FinishDecel = 150, -- after the finish line: stops a 72-speed rig in ~17 studs
-	DownhillMaxSpeed = 72, -- absolute ceiling from gravity alone
+	DownhillMaxSpeed = 80, -- absolute ceiling from gravity alone
 	DownhillStatShare = 0.7, -- how much of a rig's top-speed stat lifts that ceiling
 	-- How steep the road is moves that ceiling: gentle stretches settle lower, steep ones run away
 	SlopeCeiling = { 0.95, 1.13 }, -- times it, on gentle road and on steep
@@ -27,25 +27,30 @@ return {
 
 	-- Steam launch
 	LaunchChargeTime = 1.5,
-	LaunchMaxSpeed = 68,
+	LaunchMaxSpeed = 90, -- off the launcher at once, with a full boiler
+	-- and then the surge: far past anything the hill gives, for a moment
+	LaunchSurge = 150, -- studs/s, let go in the green
+	LaunchOverSurge = 112, -- boiled over
+	LaunchPull = 260, -- studs/s^2 up to it
+	LaunchSurgeTime = 1,
+	LaunchSettle = 60, -- studs/s^2 back down to racing speed
 	LaunchSweetZone = { 0.85, 1.0 },
-	LaunchPerfectBonus = 1.1,
 	LaunchOverSteam = 1.25, -- the bar runs on past the green to here
-	LaunchOverSteamPenalty = 0.75, -- and holding that long costs speed
 
 	-- Steering
 	SteerRateDeg = 95, -- deg/s baseline
 	SteerHighSpeedPenalty = 0.35, -- fraction lost at high speed
 	Grip = 9, -- /s, velocity direction chases heading
+	CrestFollow = 0.65, -- how much of the road's own bending carries the rig at once; the rest is grip's
 
 	-- Skid/drift (Mario-Kart mini-turbo, 3 stages)
 	DriftSteerMult = 1.6,
 	DriftBodyYawDeg = 16, -- how far the body swings into a skid; looks only
 	DriftGrip = 3.2,
 	DriftStageTimes = { 0.6, 1.4, 2.5 }, -- s held to reach stage 1/2/3
-	DriftBoostSpeeds = { 66, 74, 82 }, -- cap during release boost per stage
+	DriftBoostSpeeds = { 74, 82, 90 }, -- cap during release boost per stage
 	DriftBoostKick = { 9, 14, 20 }, -- studs/s added to whatever speed you carry
-	DriftBoostCeiling = 92,
+	DriftBoostCeiling = 102,
 	DriftBoostDurations = { 1.0, 1.5, 2.2 }, -- s of boost per stage
 	DriftChargeSteerBonus = 1.6, -- charge rate multiplier at full steering input
 	DriftColors = { -- smoke, sparks, flames and the meter all agree on these
@@ -59,7 +64,7 @@ return {
 	BoostPadDuration = 1.5,
 
 	-- Loops: what you carry in is what you keep, and you are thrown out of the far side
-	LoopSpeed = 64, -- never slower than this on the climb, unless braking
+	LoopSpeed = 70, -- never slower than this on the climb, unless braking
 	LoopPull = 80, -- studs/s^2 up to it
 	LoopExitLift = 1.12, -- times the downhill ceiling
 	LoopExitDuration = 1.1,
@@ -90,7 +95,7 @@ return {
 	-- the generator geometry in tools/tracklint.py: every gap clears at every speed.
 	AirGravity = 80, -- studs/s² while airborne
 	AirMaxFallSpeed = 160, -- terminal fall speed
-	JumpLaunchSpeed = 70, -- leaving a ramp (Kicker road) you always carry at least this
+	JumpLaunchSpeed = 76, -- leaving a ramp (Kicker road) you always carry at least this
 	JumpLift = 0, -- extra upward kick off ramps (the 16° ramp angle does the work)
 
 	-- Recovery (docs/15 P12)
@@ -110,8 +115,8 @@ return {
 	CameraHeight = 10.5,
 	CameraSlope = 0.75, -- how far the shot tilts with the hill: 0 stays level, 1 follows it
 	CameraFOVBase = 66,
-	CameraFOVMax = 84, -- at DownhillMaxSpeed; boosts go past it
-	CameraFOVLimit = 98, -- however many boosts pile up
+	CameraFOVMax = 88, -- at DownhillMaxSpeed; boosts go past it
+	CameraFOVLimit = 106, -- however many boosts pile up
 	CameraRollDeg = 2.4, -- tilt into a corner at full speed (more in a skid)
 	CameraLead = 3, -- studs the shot looks into a corner
 

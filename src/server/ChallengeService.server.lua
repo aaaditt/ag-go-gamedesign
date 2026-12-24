@@ -77,10 +77,34 @@ local function addCrates(layout: Layout, line: SplineUtil.Spline)
 	end
 end
 
-local function addGates(layout: Layout, line: SplineUtil.Spline, count: number)
+-- where a cannon has the rig: nobody can steer there
+local function flightsOf(track: Instance, line: SplineUtil.Spline): { NumberRange }
+	local out: { NumberRange } = {}
+	for _, part in track:GetDescendants() do
+		local flat = part:GetAttribute("CannonFlat")
+		if flat and part:IsA("BasePart") then
+			local from = line:NearestDist(part.Position)
+			table.insert(out, NumberRange.new(from - 20, from + (flat :: number) * (part:GetAttribute("CannonTime") :: number) + 60))
+		end
+	end
+	return out
+end
+
+local GATE_APART = 120 -- studs: they alternate sides, and crossing the road takes that long
+local function addGates(layout: Layout, line: SplineUtil.Spline, count: number, flights: { NumberRange })
 	local span = line.total - 220
+	local d = -GATE_APART
 	for i = 1, count do
-		local d = upright(line, 100 + span * (i - 1) / math.max(count - 1, 1))
+		d = math.max(100 + span * (i - 1) / math.max(count - 1, 1), d + GATE_APART)
+		for _ = 1, 3 do -- past one may be the start of the other
+			d = upright(line, d)
+			for _, flight in flights do
+				if d > flight.Min and d < flight.Max then
+					d = flight.Max
+				end
+			end
+		end
+		d = math.min(d, line.total - 60)
 		local frame = RaceLine.frameAt(line, d)
 		local lateral = (i % 2 == 0 and 1 or -1) * math.min(15, line:HalfAt(d) - 9) -- alternate sides, clear of the centre line
 		local pos = line:PosAt(d) + frame.RightVector * lateral + Vector3.new(0, 1, 0)
@@ -90,7 +114,8 @@ end
 
 -- a fresh layout for a heat: props back, bots on the grid
 local function layOut(heat: RaceState.Heat, def: Challenges.ChallengeDef, botCount: number): boolean
-	local line = Courses.ensure(heat.courseId).line
+	local course = Courses.ensure(heat.courseId)
+	local line = course.line
 	if not line then
 		return false
 	end
@@ -98,7 +123,7 @@ local function layOut(heat: RaceState.Heat, def: Challenges.ChallengeDef, botCou
 	if def.mode == "CogRush" then
 		addCogs(layout, line, def.cogCount or 28)
 	elseif def.mode == "GateRun" then
-		addGates(layout, line, def.gates or 0)
+		addGates(layout, line, def.gates or 0, flightsOf(course.track, line))
 	end
 	if def.mode == "GrandRace" or def.mode == "Duel" or def.mode == "Showdown" then
 		addCrates(layout, line)

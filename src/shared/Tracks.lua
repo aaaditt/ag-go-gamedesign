@@ -51,6 +51,7 @@ export type Theme = {
 export type TrackDef = {
 	id: string,
 	name: string,
+	hook: string, -- the course in one line; 62 letters fit
 	world: number,
 	order: number,
 	theme: Theme,
@@ -219,53 +220,65 @@ local Tracks: { TrackDef } = {
 	-- ============ World 1: Windmill Vale ============
 	{
 		id = "e1t1", name = "First Spill", world = 1, order = 1, theme = VALE, rivalId = "odette", rivalCruise = 44, timeLimit = 95,
+		hook = "Swirl down a grain funnel, then fly through a windmill!",
 		route = routeOf("e1t1"),
 	},
 	{
 		id = "e1t2", name = "Millrace Coil", world = 1, order = 2, theme = VALE, rivalId = "bram", rivalCruise = 45, timeLimit = 110,
+		hook = "Flip down a waterfall, then loop three giant water wheels!",
 		route = routeOf("e1t2"),
 	},
 	{
 		id = "e1t3", name = "The Big Wheel", world = 1, order = 3, theme = VALE, rivalId = "junia", rivalCruise = 46, timeLimit = 130,
+		hook = "Every ride at the fair is a road, even the giant wheel!",
 		route = routeOf("e1t3"),
 	},
 	-- ============ World 2: Kiln Canyon ============
 	{
 		id = "e2t1", name = "Clay Chute", world = 2, order = 1, theme = KILN, rivalId = "corvin", rivalCruise = 48, timeLimit = 120,
+		hook = "You are the clay! Get poured, spun, rolled and piped.",
 		route = routeOf("e2t1"),
 	},
 	{
 		id = "e2t2", name = "Chimney Stack", world = 2, order = 2, theme = KILN, rivalId = "sabela", rivalCruise = 49, timeLimit = 115,
+		hook = "Fall down three chimneys, and get shot out of one!",
 		route = routeOf("e2t2"),
 	},
 	{
 		id = "e2t3", name = "Double Glaze", world = 2, order = 3, theme = KILN, rivalId = "dunstan", rivalCruise = 50, timeLimit = 140,
+		hook = "Spin down two fiery kilns, then loop twice in a row!",
 		route = routeOf("e2t3"),
 	},
 	-- ============ World 3: Lantern Glacier (icy, night) ============
 	{
 		id = "e3t1", name = "Lamplighter Lane", world = 3, order = 1, theme = LANTERN, rivalId = "ingrid", rivalCruise = 51, timeLimit = 125,
+		hook = "Circle a giant lantern, flip over, then drive through it!",
 		route = routeOf("e3t1"),
 	},
 	{
 		id = "e3t2", name = "Icebreaker", world = 3, order = 2, theme = LANTERN, rivalId = "tobias", rivalCruise = 53, timeLimit = 130,
+		hook = "Drive upside down under a ship, then get shot off another!",
 		route = routeOf("e3t2"),
 	},
 	{
 		id = "e3t3", name = "The Long Dark", world = 3, order = 3, theme = LANTERN, rivalId = "maren", rivalCruise = 54, timeLimit = 155,
+		hook = "Drop into a dark ice canyon, then blast back into the sky!",
 		route = routeOf("e3t3"),
 	},
 	-- ============ World 4: Stormglass Reef ============
 	{
 		id = "e4t1", name = "Tidepool Tumble", world = 4, order = 1, theme = REEF, rivalId = "calla", rivalCruise = 54, timeLimit = 130,
+		hook = "Get swallowed by a giant fish and shot out of its blowhole!",
 		route = routeOf("e4t1"),
 	},
 	{
 		id = "e4t2", name = "Lightning Ladder", world = 4, order = 2, theme = REEF, rivalId = "ferro", rivalCruise = 55, timeLimit = 140,
+		hook = "Be the lightning! Flip three times around a storm mast.",
 		route = routeOf("e4t2"),
 	},
 	{
 		id = "e4t3", name = "Founders' Fall", world = 4, order = 3, theme = REEF, rivalId = "wren", rivalCruise = 57, timeLimit = 175,
+		hook = "Wind round a giant clock, fly through it, then fall and fall!",
 		route = routeOf("e4t3"),
 	},
 }
@@ -276,10 +289,10 @@ for _, t in Tracks do
 end
 
 local WORLDS = {
-	{ name = "Windmill Vale", blurb = "Harvest hills and creaking sails", stars = 0, color = Color3.fromRGB(224, 172, 66) },
-	{ name = "Kiln Canyon", blurb = "Brick chutes between smoking chimneys", stars = 12, color = Color3.fromRGB(206, 96, 64) },
-	{ name = "Lantern Glacier", blurb = "Slippery ice under the northern lights", stars = 30, color = Color3.fromRGB(96, 136, 214) },
-	{ name = "Stormglass Reef", blurb = "Glowing crystal on a violet coast", stars = 54, color = Color3.fromRGB(198, 100, 168) },
+	{ name = "Windmill Vale", blurb = "Grain chutes, water wheels and a fair", stars = 0, color = Color3.fromRGB(224, 172, 66) },
+	{ name = "Kiln Canyon", blurb = "Down chimneys and round hot kilns", stars = 12, color = Color3.fromRGB(206, 96, 64) },
+	{ name = "Lantern Glacier", blurb = "Slippery ice, frozen ships, dark caves", stars = 30, color = Color3.fromRGB(96, 136, 214) },
+	{ name = "Stormglass Reef", blurb = "A giant fish, a storm, floating islands", stars = 54, color = Color3.fromRGB(198, 100, 168) },
 }
 
 local function worldUnlocked(world: number, totalStars: number): boolean

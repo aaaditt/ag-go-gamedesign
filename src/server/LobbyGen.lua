@@ -7,7 +7,8 @@
 -- or listed in NAMED: the rest goes into chunks that clients put away while racing.
 --
 -- This file lays the ground, the edge and the gates. LobbyWorks is the building behind
--- them, LobbyFair is what stands on the plaza. Budget: 1,400 parts, 10 PointLights.
+-- them, LobbyFair is what stands on the plaza, LobbyDeck is the lookout deck beside it and
+-- LobbyRun the marble run over that. Budget: 1,400 parts and 10 PointLights, and 900 and 4 for the last two.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -16,6 +17,8 @@ local Kit = require(script.Parent:WaitForChild("LobbyKit"))
 local LodChunks = require(script.Parent:WaitForChild("LodChunks"))
 local Works = require(script.Parent:WaitForChild("LobbyWorks"))
 local Fair = require(script.Parent:WaitForChild("LobbyFair"))
+local Deck = require(script.Parent:WaitForChild("LobbyDeck"))
+local Run = require(script.Parent:WaitForChild("LobbyRun"))
 
 local part, solid, drum = Kit.part, Kit.solid, Kit.drum
 local M = Enum.Material
@@ -64,7 +67,8 @@ local function edge(lobby: Folder, anchor: BasePart)
 	end
 	for k = 0, 31 do
 		local a = CFrame.Angles(0, math.rad(k * 11.25), 0)
-		if k < 15 or k > 17 then -- the gap leads through the Works to the balcony
+		-- 15 to 17 lead through the Works to the balcony, 11 down to the lookout deck
+		if (k < 15 or k > 17) and k ~= Deck.DOOR then
 			solid(lobby, "Rail", v(14.6, 0.8, 1), a * at(0, 4.4, 73), Kit.BRASS, M.Metal)
 			part(lobby, "Kerb", v(14.6, 1, 1.4), a * at(0, 0.5, 73), Kit.STONE, M.Limestone)
 			local guard = part(lobby, "Guard", v(14.6, 3.4, 0.3), a * at(0, 2.6, 73), Kit.CREAM, M.Glass)
@@ -166,6 +170,8 @@ function LobbyGen.Build(): Folder
 
 	Works.build(lobby, Tracks.byId[Tracks.DEFAULT].name)
 	Fair.build(lobby, anchor)
+	Run.build(lobby)
+	Deck.build(lobby)
 
 	local trim = Instance.new("Folder")
 	for _, thing in lobby:GetChildren() do

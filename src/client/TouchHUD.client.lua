@@ -4,9 +4,12 @@
 
 local GuiService = game:GetService("GuiService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local InputState = require(Shared:WaitForChild("InputState"))
+local State = require(Shared:WaitForChild("DriveState"))
+local Tuning = require(Shared:WaitForChild("Tuning"))
 local Prompts = require(Shared:WaitForChild("Prompts"))
 local Bus = require(Shared:WaitForChild("ClientBus"))
 local HudKit = require(Shared:WaitForChild("HudKit"))
@@ -117,10 +120,30 @@ end, function()
 	InputState.brake = false
 	InputState.throttle = true
 end)
-control("skid", "SKID", 0.79, false, 1, K.BRASS, function()
+local skid = control("skid", "SKID", 0.79, false, 1, K.BRASS, function()
 	InputState.drift = true
 end, function()
 	InputState.drift = false
+end)
+-- the same button does tricks in the air: say so while it does
+local offRoadAt: number? = nil
+local flying = false
+RunService.Heartbeat:Connect(function()
+	if not skid.out or not skid.label then
+		return
+	end
+	local air = State.phase == "rolling" and not State.grounded
+	offRoadAt = air and (offRoadAt or os.clock()) or nil
+	local now = offRoadAt ~= nil and os.clock() - offRoadAt > Tuning.TrickAfter
+	if now ~= flying then
+		flying = now
+		skid.label.Text = now and "FLIP" or "SKID"
+		skid.button.BackgroundColor3 = now and K.TEAL or K.INK
+		if now then
+			skid.scale.Scale = 1.15
+			HudKit.ease(skid.scale, HudKit.T.enter, Enum.EasingStyle.Back, Enum.EasingDirection.Out, { Scale = 1 })
+		end
+	end
 end)
 local function liftDown()
 	InputState.launchHeld = true

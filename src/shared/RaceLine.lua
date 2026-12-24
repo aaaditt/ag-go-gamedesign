@@ -112,4 +112,24 @@ function RaceLine.forkAt(forks: { Fork }, d: number): (Fork?, number, number)
 	return nil, 0, 0
 end
 
+-- how far along the driving line each checkpoint is
+function RaceLine.distsOf(places: { Vector3 }, line: SplineUtil.Spline?): { number }
+	local out: { number } = {}
+	local hint = 1
+	for i, at in places do
+		if line then
+			out[i], hint = line:NearestDist(at, hint, #line.samples)
+		else
+			out[i] = math.huge
+		end
+	end
+	return out
+end
+
+-- The most road anybody covers in that time, with room to spare. Roads pass over and under
+-- themselves, so the nearest checkpoint may be one that is a whole coil further on.
+function RaceLine.couldDrive(seconds: number): number
+	return 130 + 170 * seconds
+end
+
 return RaceLine

@@ -11,6 +11,9 @@ Everything in it is original: name, characters, courses, look. The game design i
 ## What's in it
 
 - **12 courses in 4 worlds**: Windmill Vale, Kiln Canyon, Lantern Glacier, Stormglass Reef.
+  Each is built on one wild idea (fall down three chimneys, get swallowed by a giant fish) out of
+  coils, funnels, pipes, flips, plunges, cannons and shortcuts, with moving hazards on the road.
+  The map draws each course's real shape. How they are made: [docs/18](docs/18-course-kit.md).
 - **Rigs**: 33 parts over 6 slots (frame, engine, wheels, nose, wing, block). Any mix fits,
   and every part trades one thing for another. Three rig cards to save different builds.
 - **10 gadgets**, unlocked with stars; crates on the course refill them.
@@ -44,7 +47,7 @@ Or build a place file: `bin\rojo.exe build default.project.json -o game.rbxl`.
 ## Checks
 
 ```
-python tools/tracklint.py     jumps clear, road doesn't cross itself, course length
+python tools/tracklint.py     jumps clear, roads don't collide, shortcuts, hazards, course length
 python tools/luacheck.py      block structure
 python tools/globalcheck.py   names used before they are declared
 ```
@@ -55,7 +58,7 @@ and switch on **Autopilot**, which drives a full lap by itself.
 ## Layout
 
 ```
-src/shared/   Tuning (every feel number), Tracks, KartParts, KartModel, Gadgets,
+src/shared/   Tuning (every feel number), Tracks, Routes (the courses), TrackShape, KartParts, KartModel, Gadgets,
               Rivals, Challenges, RaceLine (the line bots and positions use), UIKit
 src/server/   TrackGen, SceneryGen, LobbyGen, KartService, RaceState, Courses, Bots, DataService...
 src/client/   KartController (driving), CameraRig, RaceFlow, GarageUI (Workshop)...

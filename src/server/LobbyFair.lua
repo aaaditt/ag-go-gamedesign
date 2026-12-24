@@ -352,7 +352,8 @@ function Fair.build(lobby: Folder, anchor: BasePart)
 			planter(lobby, s * 9.6, z)
 		end
 	end
-	for _, a in { -58, 58, -82.5, 82.5, -103.5, 103.5, -124.5, 124.5 } do
+	-- none at 58: the way down to the lookout deck
+	for _, a in { -58, -82.5, 82.5, -103.5, 103.5, -124.5, 124.5 } do
 		clutter(lobby, a, 68)
 	end
 	toys(lobby)

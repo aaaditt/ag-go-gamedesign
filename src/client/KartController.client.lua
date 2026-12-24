@@ -337,7 +337,9 @@ Bus.on("bump", function(away: Vector3)
 		return -- fired from a cannon: nobody can knock you short of the far side
 	end
 	shove = away * Tuning.BumpPush
-	speed *= Tuning.BumpCost
+	if boostTimer <= 0 or os.clock() - launchedAt > 2 then -- bursting out of the grid costs nothing
+		speed *= Tuning.BumpCost
+	end
 end)
 
 -- through a stack on the road: a boosting rig doesn't feel it
@@ -404,6 +406,14 @@ end
 local prevLaunchHeld = false
 local prevDriftHeld = false
 local launchLocked = false
+local surgeTo, surgeUntil = 0, 0 -- the shove off the launcher
+local nodeDists: { number } = {} -- how far down the course each checkpoint is
+local nodeAt = 0 -- when we last were at one
+local function nodeAnchor(): Instance?
+	local track = Course.of(player)
+	local holder = track and track:FindFirstChild("RespawnNodes")
+	return holder and holder:FindFirstChild("NodeAnchor")
+end
 Bus.on("launchLock", function(locked: boolean)
 	launchLocked = locked
 end)
@@ -412,18 +422,22 @@ local function doLaunch()
 	charging = false
 	launched = true
 	unsquat()
-	local power = charge
-	local mult = 1
+	local power = math.min(charge, 1)
+	local surge = Tuning.DownhillMaxSpeed + (Tuning.LaunchSurge - Tuning.DownhillMaxSpeed) * power * power
 	local perfect = false
-	if power >= Tuning.LaunchSweetZone[1] and power <= Tuning.LaunchSweetZone[2] then
-		mult = Tuning.LaunchPerfectBonus
+	if charge >= Tuning.LaunchSweetZone[1] and charge <= Tuning.LaunchSweetZone[2] then
+		surge = Tuning.LaunchSurge
 		perfect = true
 		Hud.flash("PERFECT LAUNCH!", 1.5)
-	elseif power > Tuning.LaunchSweetZone[2] then
-		power, mult = 1, Tuning.LaunchOverSteamPenalty -- boiled over
+	elseif charge > Tuning.LaunchSweetZone[2] then
+		surge = Tuning.LaunchOverSurge -- boiled over
 		Hud.flash("Too much steam!", 1.5)
 	end
-	speed = Tuning.LaunchMaxSpeed * power * mult
+	speed = Tuning.LaunchMaxSpeed * power
+	if power > 0.3 then -- a tap of steam just rolls off
+		boostCap, boostTimer = surge, Tuning.LaunchSurgeTime * (0.5 + 0.5 * power)
+		surgeTo, surgeUntil = surge, os.clock() + boostTimer
+	end
 	lurch = power * (perfect and 1.3 or 1)
 	State.phase, State.charging, State.boostStage = "rolling", false, 0
 	launchRemote:FireServer()
@@ -437,7 +451,22 @@ local function doLaunch()
 	forks = RaceLine.forksOf(Course.of(player), road)
 	lastPos, covered, blockedFor, wrongWayFor = nil, speed, 0, 0
 	launchedAt = os.clock()
+	nodeDists, nodeAt = {}, launchedAt
+	local anchor = road and nodeAnchor()
+	if anchor then
+		local at: { Vector3 } = {}
+		for _, node in anchor:GetChildren() do
+			local i = tonumber(node.Name:match("%d+"))
+			if i and node:IsA("Attachment") then
+				at[i] = node.WorldPosition
+			end
+		end
+		nodeDists = RaceLine.distsOf(at, road)
+	end
 	Bus.fire("launch")
+	if surgeUntil > launchedAt then
+		Bus.fire("surge", math.clamp((surge - Tuning.DownhillMaxSpeed) / (Tuning.LaunchSurge - Tuning.DownhillMaxSpeed), 0, 1))
+	end
 	if perfect then
 		Bus.fire("perfectLaunch")
 	end
@@ -656,15 +685,15 @@ local function landTricks()
 end
 
 local function updateLastNode()
-	local track = Course.of(player)
-	local anchor = track and track:FindFirstChild("RespawnNodes")
-	anchor = anchor and anchor:FindFirstChild("NodeAnchor")
+	local anchor = nodeAnchor()
 	if not anchor or not chassis then
 		return
 	end
 	local bestDist, bestIdx, bestY = math.huge, lastNodeIdx, 0
+	-- on a coil the nearest checkpoint can be one from the next turn down
+	local furthest = (nodeDists[lastNodeIdx] or 0) + RaceLine.couldDrive(os.clock() - nodeAt)
 	for _, node in anchor:GetChildren() do
-		if node:IsA("Attachment") then
+		if node:IsA("Attachment") and (nodeDists[tonumber(node.Name:match("%d+")) or 1] or 0) <= furthest then
 			local d = (node.WorldPosition - chassis.Position).Magnitude
 			if d < bestDist then
 				bestDist, bestIdx, bestY = d, tonumber(node.Name:match("%d+")) or 1, node.WorldPosition.Y
@@ -672,7 +701,7 @@ local function updateLastNode()
 		end
 	end
 	if bestDist < 60 and bestIdx >= lastNodeIdx then
-		lastNodeIdx = bestIdx
+		lastNodeIdx, nodeAt = bestIdx, os.clock()
 		lastNodeY = bestY -- height of the checkpoint we'd respawn at (fall detection)
 	end
 end
@@ -966,6 +995,11 @@ RunService.Heartbeat:Connect(function(dt)
 		end
 		local before = speed
 		speed += accel * dt
+		local launching = os.clock() < surgeUntil and boostTimer > 0 and not braking and os.clock() >= frozenUntil
+		if launching and speed < surgeTo then
+			speed = math.min(speed + Tuning.LaunchPull * dt, surgeTo)
+			before = speed
+		end
 		if raceOver then -- the road ends soon after the line, so stop well before it
 			speed = math.max(0, speed - Tuning.FinishDecel * dt)
 		end
@@ -993,7 +1027,7 @@ RunService.Heartbeat:Connect(function(dt)
 		local downhillMax = ceiling() * slopeLift
 		local cap = math.max(boostTimer > 0 and boostCap or 0, downhillMax)
 		if speed > cap then -- a boost that has run out fades; nothing else gets past the cap
-			speed = math.max(cap, math.min(speed, before) - Tuning.BoostFade * dt)
+			speed = math.max(cap, math.min(speed, before) - (os.clock() - launchedAt < 3.5 and Tuning.LaunchSettle or Tuning.BoostFade) * dt)
 		end
 		-- a boost may only ever raise the limit: a small one mid-descent must not brake
 		local softCap = math.max(boostTimer > 0 and boostCap or 0, slopeAccel > 0.5 and downhillMax or engineTop)
@@ -1027,6 +1061,7 @@ RunService.Heartbeat:Connect(function(dt)
 		if onIce then
 			grip *= 0.5
 		end
+		velDir -= normal * (velDir:Dot(normal) * Tuning.CrestFollow) -- or a fast rig leaves the road at a crest
 		velDir = velDir:Lerp(fwdOnSlope, math.clamp(grip * dt, 0, 1))
 		if railOut then
 			velDir -= railOut * math.max(velDir:Dot(railOut), 0)
@@ -1085,7 +1120,14 @@ RunService.Heartbeat:Connect(function(dt)
 		-- flight on the kart's OWN gravity (docs/15 P12) — workspace gravity (196)
 		-- dropped karts like stones. Feeding back the real velocity lets collisions
 		-- (a rail, the landing lip) stop the fall instead of driving through them.
-		airVy = math.max(airVy - Tuning.AirGravity * dt, chassis.AssemblyLinearVelocity.Y - 5, -Tuning.AirMaxFallSpeed)
+		if cannon and os.clock() < flyingUntil then
+			-- worked out from the clock: adding it up drifts, and on a slow machine misses the far side
+			local t = (cannon:GetAttribute("CannonTime") :: number) - (flyingUntil - os.clock())
+			airVy = (cannon:GetAttribute("CannonUp") :: number) - Tuning.AirGravity * (t + dt / 2)
+		else
+			local most = math.max(5, 2 * Tuning.AirGravity * dt)
+			airVy = math.max(airVy - Tuning.AirGravity * dt, chassis.AssemblyLinearVelocity.Y - most, -Tuning.AirMaxFallSpeed)
+		end
 		if gliding then
 			airVy = math.max(airVy, -Tuning.GlideFallSpeed / statAir)
 		end

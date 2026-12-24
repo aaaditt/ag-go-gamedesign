@@ -93,16 +93,10 @@ local function altsOf(track: Instance): { [number]: Vector3 }
 	return out
 end
 
--- how far along the driving line each checkpoint is
-local function distsOf(nodes: { CFrame }, line: SplineUtil.Spline?): { number }
-	local out: { number } = {}
-	local hint = 1
+local function placesOf(nodes: { CFrame }): { Vector3 }
+	local out: { Vector3 } = {}
 	for i, node in nodes do
-		if line then
-			out[i], hint = line:NearestDist(node.Position, hint, #line.samples)
-		else
-			out[i] = math.huge
-		end
+		out[i] = node.Position
 	end
 	return out
 end
@@ -115,7 +109,7 @@ function Courses.ensure(id: string): Loaded
 		track.Name = id
 		track.Parent = folder
 		local line, nodes = RaceLine.fromTrack(track), nodesOf(track)
-		entry = { track = track, line = line, nodes = nodes, alts = altsOf(track), nodeDists = distsOf(nodes, line), lastUsed = 0 }
+		entry = { track = track, line = line, nodes = nodes, alts = altsOf(track), nodeDists = RaceLine.distsOf(placesOf(nodes), line), lastUsed = 0 }
 		loaded[id] = entry
 		SceneryGen.Build(def, track) -- terrain and props around it (async)
 	end

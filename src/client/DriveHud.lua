@@ -79,7 +79,7 @@ end
 -- ============ speedometer ============
 -- It hangs to the left of the gadget button. On a phone the right corner belongs to the
 -- buttons, so there it moves to the middle.
-local DIAL, DIAL_MAX, SWEEP = 164, 100, 125
+local DIAL, DIAL_MAX, SWEEP = 164, 160, 125
 local corner = K.frame(gui, UDim2.fromOffset(DIAL, DIAL), UDim2.new(), nil)
 corner.AnchorPoint = Vector2.new(1, 1)
 K.fit(corner)
@@ -90,7 +90,7 @@ local mid = Vector2.new(DIAL / 2, DIAL / 2)
 local function speedAngle(v: number): number
 	return -SWEEP + 2 * SWEEP * math.clamp(v / DIAL_MAX, 0, 1.04)
 end
-band(dial, mid, 72, speedAngle(80), speedAngle(100), 7, RED)
+band(dial, mid, 72, speedAngle(110), speedAngle(DIAL_MAX), 7, RED)
 for v = 0, DIAL_MAX, 10 do
 	local major = v % 20 == 0
 	tick(dial, mid, major and 69 or 71, speedAngle(v), Vector2.new(major and 3 or 2, major and 13 or 8), K.CREAM)

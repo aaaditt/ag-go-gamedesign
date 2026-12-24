@@ -1,7 +1,8 @@
 --!strict
 -- Everything you hear of the race. Effects answer ClientBus events; engine, wind and tyres
 -- follow the rig; music follows where you are and steps back when something matters. The
--- sound of the place itself is in Ambience. Ids and levels live in GameConfig, the
+-- sound of the place itself is in Ambience, cannons, drops, pipes and tricks in RideSounds,
+-- the moving things on the road in HazardSounds. Ids and levels live in GameConfig, the
 -- player's own volumes in the SettingsJson attribute.
 
 local ContentProvider = game:GetService("ContentProvider")
@@ -193,6 +194,7 @@ local function duck(to: number, seconds: number)
 	end
 	duckUntil = math.max(duckUntil, now + seconds)
 end
+Bus.on("duckMusic", duck)
 local function setMusic(key: any)
 	local id = Config.music[key]
 	if not id or id == 0 then
@@ -217,7 +219,12 @@ local function mixMusic(dt: number)
 	local loud, treble, speed = mood()
 	swell *= math.exp(-0.7 * dt)
 	local level = MUSIC_LEVEL * (loud + swell)
-	tone.HighGain += (treble - tone.HighGain) * (1 - math.exp(-3 * dt))
+	-- on its head: the highs drop out until we are the right way up again
+	local over = playing and DriveState.phase == "rolling" and DriveState.grounded and DriveState.normal.Y < -0.3
+	if over then
+		treble = math.min(treble, -16)
+	end
+	tone.HighGain += (treble - tone.HighGain) * (1 - math.exp((over and -9 or -3) * dt))
 	if current then
 		current.PlaybackSpeed += (speed - current.PlaybackSpeed) * (1 - math.exp(-0.9 * dt))
 	end
@@ -292,7 +299,7 @@ chooseMusic()
 
 -- ============ what happens in a race ============
 for event, key in {
-	launch = "launch", skidBoost = "skidBoost", boostPad = "boostPad", shield = "shield",
+	launch = "launch", surge = "boostPad", skidBoost = "skidBoost", boostPad = "boostPad", shield = "shield",
 	shieldBlocked = "shieldBlocked", playerFrozen = "frozen", gatePassed = "gatePassed",
 	gateMissed = "gateMissed", crate = "crate", chargeGained = "fitted",
 	incoming = "incoming", bought = "buy", fitted = "fitted", countTick = "countTick",
@@ -300,7 +307,6 @@ for event, key in {
 	challenge = "uiClick", perfectLaunch = "perfectLaunch", overtook = "overtook",
 	overtaken = "overtaken", voteOpened = "gateBell", votePicked = "rankBell",
 	wipeShut = "wipeShut", wipeOpen = "wipeOpen", jobDone = "gatePassed",
-	trick = "gadget", trickLanded = "skidBoost", trickBailed = "bump",
 } do
 	Bus.on(event, function()
 		play(key)
@@ -554,10 +560,12 @@ task.spawn(function()
 end)
 
 -- ============ engine, wind, tyres ============
+local rigGroup = group("Rig") -- its own group, so that RideSounds can put it in a pipe
+rigGroup.Parent = sfxGroup
 type Loop = { sound: Sound, level: number, target: number }
 local loops: { [string]: Loop } = {}
 for name, def in Config.loops do
-	loops[name] = { sound = make(def[1], 0, true, sfxGroup), level = def[2], target = 0 }
+	loops[name] = { sound = make(def[1], 0, true, rigGroup), level = def[2], target = 0 }
 end
 
 local voice = { 1, 1 }

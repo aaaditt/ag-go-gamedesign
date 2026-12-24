@@ -282,6 +282,19 @@ local function paint(list: { any }, color: Color3)
 	end
 end
 paint(flames, AMBER)
+local flameAt: { [ParticleEmitter]: NumberSequence } = {}
+for _, e in flames do
+	flameAt[e] = e.Size
+end
+local function flameSize(times: number)
+	for e, size in flameAt do
+		local points: { NumberSequenceKeypoint } = {}
+		for i, k in size.Keypoints do
+			points[i] = NumberSequenceKeypoint.new(k.Time, k.Value * times, k.Envelope * times)
+		end
+		e.Size = NumberSequence.new(points)
+	end
+end
 paint(flameTrails, AMBER)
 
 -- what this road throws up, and how much
@@ -344,10 +357,17 @@ local function switch(list: { any }, on: boolean)
 end
 
 -- ============ moments ============
+local surging = 0 -- 1 as the rig bursts off the launcher, dying away
+local windy = 0 -- how hard the wind and the speed lines blow, 0 to 1
 Bus.on("launch", function()
 	emitAll(boiler, 26)
 	emitAll(leaks, 12)
 	emitAll(ring, 2)
+end)
+Bus.on("surge", function(strength: number)
+	emitAll(ring, math.ceil(4 * strength))
+	emitAll(flames, math.ceil(16 * strength))
+	windy, surging = 1, strength -- the lines are there at once
 end)
 local fireUntil = 0
 Bus.on("perfectLaunch", function()
@@ -423,17 +443,17 @@ local function drawLines(strength: number, dt: number)
 		if not used then
 			continue
 		end
-		line.at += line.pace * dt
+		line.at += line.pace * (1 + 0.6 * surging) * dt
 		if line.at > 1 then
 			line.at = 0
 			line.angle = math.random() * math.pi * 2
 		end
 		-- from outside the middle of the view to past the corner; the road stays clear
-		local r = reach * (0.62 + 0.45 * line.at)
+		local r = reach * (0.62 - 0.14 * surging + 0.45 * line.at)
 		line.bar.Position = UDim2.fromOffset(view.X / 2 + math.cos(line.angle) * r, view.Y / 2 + math.sin(line.angle) * r)
 		line.bar.Rotation = math.deg(line.angle)
-		line.bar.Size = UDim2.fromOffset(reach * (0.1 + 0.16 * line.at), 1.5 + 2 * line.at)
-		line.bar.BackgroundTransparency = 1 - 0.5 * strength * math.sin(math.pi * line.at)
+		line.bar.Size = UDim2.fromOffset(reach * (0.1 + 0.16 * line.at) * (1 + 0.8 * surging), (1.5 + 2 * line.at) * (1 + surging))
+		line.bar.BackgroundTransparency = 1 - (0.5 + 0.35 * surging) * strength * math.sin(math.pi * line.at)
 	end
 end
 
@@ -545,7 +565,6 @@ end
 -- ============ every frame ============
 local lastPos = Vector3.zero
 local settle = 0 -- after a jump to somewhere else, trails wait: they'd draw a line across the map
-local windy = 0
 
 local function rest()
 	switch(dust, false)
@@ -649,6 +668,13 @@ RunService.RenderStepped:Connect(function(dt)
 
 	-- wind and speed lines come in over the last third of the speed range
 	local rush = math.clamp((speed - 44) / 40, 0, 1) + (burning and speed > 40 and 0.35 or 0)
+	if surging > 0 then
+		surging = surging * math.exp(-1.6 * dt)
+		if surging < 0.05 then
+			surging = 0
+		end
+		flameSize(1 + 1.6 * surging)
+	end
 	windy += (math.min(rush, 1) - windy) * (1 - math.exp(-5 * dt))
 	drawLines(windy, dt)
 	local blowing = fancy and windy > 0.05

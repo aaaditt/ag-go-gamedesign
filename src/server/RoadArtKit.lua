@@ -14,6 +14,7 @@ export type Style = {
 	kerb: Color3,
 	kerb2: Color3,
 	edge: Paint, -- the painted band beside the rails
+	surface: Enum.Material, -- the road either side of the lane; the lane itself is painted smooth
 	lane: Color3, -- the broad lane up the middle of the road
 	trim: Paint, -- bright painted ironwork: loop rims, pipe mouths, cannon hoops
 	dash: Paint,
@@ -71,6 +72,7 @@ local STYLES: { [string]: Style } = {
 		kerb = rgb(206, 92, 66),
 		kerb2 = CREAM,
 		edge = paint(236, 222, 188, M.SmoothPlastic),
+		surface = M.WoodPlanks,
 		lane = rgb(112, 122, 168),
 		trim = paint(232, 178, 76, M.SmoothPlastic),
 		dash = paint(240, 226, 186, M.SmoothPlastic),
@@ -91,6 +93,7 @@ local STYLES: { [string]: Style } = {
 		kerb = rgb(46, 56, 84),
 		kerb2 = CREAM,
 		edge = paint(240, 206, 160, M.SmoothPlastic),
+		surface = M.CeramicTiles,
 		lane = rgb(58, 140, 148),
 		trim = paint(214, 98, 58, M.SmoothPlastic),
 		dash = paint(240, 214, 172, M.SmoothPlastic),
@@ -111,6 +114,7 @@ local STYLES: { [string]: Style } = {
 		kerb = rgb(226, 234, 246),
 		kerb2 = rgb(255, 142, 74),
 		edge = paint(232, 240, 250, M.SmoothPlastic),
+		surface = M.Ice,
 		lane = rgb(136, 178, 226),
 		trim = paint(244, 196, 108, M.SmoothPlastic),
 		dash = paint(240, 246, 255, M.SmoothPlastic),
@@ -131,6 +135,7 @@ local STYLES: { [string]: Style } = {
 		kerb = rgb(48, 150, 146),
 		kerb2 = rgb(236, 230, 242),
 		edge = paint(130, 214, 204, M.SmoothPlastic),
+		surface = M.WoodPlanks,
 		lane = rgb(136, 112, 190),
 		trim = paint(70, 190, 180, M.SmoothPlastic),
 		dash = paint(236, 214, 232, M.SmoothPlastic),
@@ -158,7 +163,7 @@ end
 -- fall where nobody sees them. These keep theirs when they are broad enough.
 local SHADOW_GIRTH = 2.4
 local NO_SHADOW: { [string]: boolean } = {}
-for name in ("RoadSkin RoadLane RoadWorn EdgeLine Motif RailCap Curb Lip Dash PadPlate PadFrame FinishLine LoopSpine LoopRim LoopRib PipeRib PipeRibbon PipeLip PipeMouth Hoop OuterLip CannonBarrel Pillar PillarCap Buttress"):gmatch("%a+") do
+for name in ("RoadSkin RoadLane LaneLine Scuff Joint Nail Drift Shell EdgeLine Motif RailCap Curb Lip Dash PadPlate PadFrame FinishLine LoopSpine LoopRim LoopRib PipeRib PipeRibbon PipeLip PipeMouth Hoop OuterLip CannonBarrel Pillar PillarCap Buttress Paddle Voussoir Vent Lattice Paper PaperCap Icicle Vertebra Bone Crystal Arcade"):gmatch("%a+") do
 	NO_SHADOW[name] = true
 end
 
@@ -210,11 +215,12 @@ function Pen.drum(self: Pen, name: string, thick: number, width: number, at: CFr
 end
 
 -- A ring of flat pieces round at's Z axis, `radius` from the axis to their inner faces.
--- Angles are in radians from straight down, going up the right-hand side.
-function Pen.ring(self: Pen, name: string, at: CFrame, radius: number, from: number, to: number, count: number, thick: number, deep: number, looks: { Paint })
+-- Angles are in radians from straight down, going up the right-hand side. With `every` only
+-- each so-manieth piece is drawn.
+function Pen.ring(self: Pen, name: string, at: CFrame, radius: number, from: number, to: number, count: number, thick: number, deep: number, looks: { Paint }, every: number?)
 	local each = (to - from) / count
 	local wide = 2 * (radius + thick) * math.tan(each / 2) + 0.05
-	for i = 1, count do
+	for i = 1, count, every or 1 do
 		local turn = at * CFrame.Angles(0, 0, from + (i - 0.5) * each)
 		self:block(name, Vector3.new(wide, thick, deep), turn * CFrame.new(0, -radius - thick / 2, 0), looks[(i - 1) % #looks + 1])
 	end

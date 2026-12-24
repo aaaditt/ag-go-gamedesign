@@ -20,13 +20,13 @@ local RaceState = require(script.Parent:WaitForChild("RaceState"))
 
 local MAX_BOTS = 7
 -- cruise speeds, slowest rival to quickest; the slope and PACE come on top. A tidy run in
--- a starter rig averages about 66 studs/s, just above the quickest of these.
+-- a starter rig averages about 73 studs/s, just above the quickest of these.
 local BOT_SPEEDS = { 31, 34, 37, 39, 42, 44, 47 }
-local PACE = 1.16
+local PACE = 1.29
 -- How each spreads that speed over the course: + starts fast and tires, - finishes fast.
 -- It keeps places changing without changing anybody's total time much.
 local FADE = { 0.04, 0, 0.06, -0.04, 0.08, -0.07, 0.1 }
-local START_SURGE, SURGE_UNTIL = 1.15, 800 -- quick off the line, so there is someone to chase
+local START_SURGE, SURGE_UNTIL = 1.25, 800 -- quick off the line, so there is someone to chase
 -- rigs get faster as parts are bought and upgraded, so later worlds field faster bots
 local WORLD_PACE = { 1, 1.06, 1.12, 1.18 }
 -- Every bot drives its own race ("own", its honest distance). What the racers see is that
@@ -473,6 +473,12 @@ local function follow(player: Player, line: SplineUtil.Spline)
 	end
 	local prog = progressOf(player)
 	local d, hint = line:NearestDist(chassis.Position, prog.hint)
+	if (line.samples[hint] - chassis.Position).Magnitude > 150 then -- put down somewhere else
+		local far, farHint = line:NearestDist(chassis.Position)
+		if (line.samples[farHint] - chassis.Position).Magnitude < 60 then
+			d, hint = far, farHint
+		end
+	end
 	-- only forward-ish movement (avoids snapping across switchbacks), and no further than
 	-- anyone could have driven: others' places and the bots' pace depend on this
 	if d > prog.dist - 80 and d <= RaceState.reach(player) then

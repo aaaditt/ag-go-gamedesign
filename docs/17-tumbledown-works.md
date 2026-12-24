@@ -25,6 +25,16 @@ toughness. Upgrades grow a part's strengths and never its weaknesses, so the cho
 between parts still matters at max level. Stats act on the real driving model
 (`KartController`): top speed also raises the downhill ceiling, toughness shortens stalls.
 
+## Courses
+
+Every course is one idea you can say in a line (`hook` in `Tracks`), made of wild shapes: coils,
+funnels, pipes, flips, plunges, cannons and a shortcut. [docs/18](18-course-kit.md) is the kit.
+
+- The map, the group vote and the course intro sell that idea. `CourseSketch` reads the
+  badges and the drawing from the route itself, so a changed route needs no new menu work;
+  only the hook is written by hand. Keep it true and under 62 letters.
+- `CoursePreview` (client) shows them: about 80 thin frames, worked out once per course.
+
 ## Rules worth keeping
 
 - **One driving line.** `TrackGen` publishes `Track.DrivingLine`, loops included.

@@ -35,12 +35,12 @@ local stretch = 0 -- extra studs behind the rig from a boost, decays
 local dip, dipSpeed = 0, 0 -- the camera's own suspension
 local lean = 0 -- smoothed steering
 
-local function punch(shakeBy: number, kickBy: number, stretchBy: number)
+local function punch(shakeBy: number, kickBy: number, stretchBy: number, room: number?)
 	if shakeEnabled then
 		shake = math.min(shake + shakeBy, 2.5)
 	end
-	kick = math.min(kick + kickBy, 14)
-	stretch = math.min(stretch + stretchBy, 7)
+	kick = math.min(kick + kickBy, 14 + (room or 0))
+	stretch = math.min(stretch + stretchBy, 7 + (room or 0))
 end
 Bus.on("boostPad", function()
 	punch(0.7, 8, 3)
@@ -97,8 +97,8 @@ Bus.on("launch", function() -- the rig leaps away and the camera has to catch up
 	fresh()
 	punch(1, 6, 5)
 end)
-Bus.on("perfectLaunch", function()
-	punch(0.5, 6, 2)
+Bus.on("surge", function(strength: number) -- further and wider than any other boost
+	punch(1.2 * strength, 14 * strength, 7 * strength, 8 * strength)
 end)
 
 RunService.RenderStepped:Connect(function(dt)

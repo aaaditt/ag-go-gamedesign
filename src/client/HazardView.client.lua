@@ -398,6 +398,7 @@ local function hit(thing: Thing, way: number, at: Vector3, x: number, z: number)
 			end
 		end
 		thing.hopAt[nearest] = os.clock()
+		Bus.fire("bumperHit", h)
 	end
 	local free = State.boost > 0 -- a boosting rig goes straight through
 	Bus.fire("smash", free)

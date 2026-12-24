@@ -1,7 +1,8 @@
 --!strict
 -- Everything you see of the road that isn't its shape. TrackGen lays the pieces rigs
 -- drive on and lean against; this dresses them: surface, kerbs, rails, boost pads,
--- signs, ramps and loops. Gates, arches and supports are in RoadArtGates. It all goes into
+-- signs, ramps and loops. Gates, arches and supports are in RoadArtGates, the frames of the
+-- wild shapes in RoadArtWild, joints and other small marks in RoadArtWear. It all goes into
 -- chunks (LodChunks), so clients can put away the stretches they are far from.
 --
 -- Why the road has a skin: the driving pieces overlap by 2.5 studs. On a straight those
@@ -12,14 +13,16 @@
 -- the one before, which leaves no edge facing uphill. Straights are a single tile.
 -- Where the road rolls over sideways flat tiles would make stairs, so it is planked instead.
 --
--- Paint goes on in thin layers. The skin lies SINK under the true surface and the lane, the
--- worn line and the marks each a little higher, so tyres touch what you see and no
+-- Paint goes on in thin layers. The skin lies SINK under the true surface and the lane, its
+-- outlines, the scuffs and the marks each a little higher, so tyres touch what you see and no
 -- two layers share a plane.
 
 local Tracks = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Tracks"))
 local Kit = require(script.Parent:WaitForChild("RoadArtKit"))
 local LodChunks = require(script.Parent:WaitForChild("LodChunks"))
 local Gates = require(script.Parent:WaitForChild("RoadArtGates"))
+local Wear = require(script.Parent:WaitForChild("RoadArtWear"))
+local Wild = require(script.Parent:WaitForChild("RoadArtWild"))
 
 type Step = Kit.Step
 type Paint = Kit.Paint
@@ -36,7 +39,6 @@ export type Course = {
 
 local TOP = 1.5 -- the driving surface, above a piece's centre
 local RAIL_TOP = 5.6
-local LIP_TOP = 13 -- the same on the outside of a steep bend
 local SKIN_OVER = 3 -- how much wider than the road its skin is: it runs on under the rails
 local RAIL_PIECE = 5 -- steps to one stripe of a rail, where it runs straight
 local MAX_PIECE = 20 -- steps one long part may cover
@@ -46,17 +48,17 @@ local SLICE = 0.004 -- seconds of a frame that decorating may take
 -- a long part cuts the corner on a curve; how far it may stray from the true line
 local TILE_BOW, LANE_BOW, STRIP_BOW, KERB_BOW, LOOP_BOW = 0.08, 0.08, 0.42, 0.3, 1
 local POST_EVERY, DASH_EVERY, SIGN_EVERY, FLAG_EVERY, PIER_EVERY = 14, 9, 10, 11, 15
-local RIB_EVERY, BAND_EVERY, HOOP_EVERY = 6, 12, 12
+local BAND_EVERY, HOOP_EVERY = 12, 12
 local PAD_STEPS = 3
 local ARCH_GAP, ARCH_LATEST = 500, 700
 local BOOST = Color3.fromRGB(255, 164, 52) -- the same in every world: orange chevrons mean speed
-local SINK, LANE, WORN, MARK = 0.18, 0.14, 0.24, 0.34 -- how far under the surface the skin is, and what lies on it over the skin
+local SINK, LANE, LINE, SCUFF, MARK = 0.18, 0.14, 0.29, 0.34, 0.42 -- how far under the surface the skin is, and what lies on it over the skin
 local LANE_HALF = 11
-local LONG_COURSE = 950 -- steps; longer ones go without some small things, to stay under about 5500 parts
-local PLANKS = 7 -- across the road where it rolls
-local TWIST, TWIST_MOST = 0.35, 9 -- degrees: of roll a step from which it counts as rolling, and what one plank may cover
+local SHORT_COURSE, LONG_COURSE, VAST_COURSE = 930, 950, 1000 -- steps; longer ones go without some small things, to stay under about 5500 parts
+local EDGE_WIDE = 4.8 -- the painted band beside the rails
+local TWIST, TWIST_MOST = 0.35, 11 -- degrees: of roll a step from which it counts as rolling, and what one plank may cover
 local PANEL_EVERY, PANEL_LONG = 260, 5 -- studs between painted panels; steps a panel takes
-local RIBBONS, PIPE_PANELS = 4, 16 -- stripes winding round a pipe; flat pieces round it (TrackGen)
+local PIPE_PANELS = 16 -- flat pieces round a pipe (TrackGen)
 local M = Enum.Material
 
 local RoadArt = {}
@@ -79,6 +81,15 @@ function RoadArt.dress(course: Course)
 	local neon = function(color: Color3): Paint
 		return { color = color, material = M.Neon }
 	end
+	local plain = function(color: Color3): Paint
+		return { color = color, material = M.SmoothPlastic }
+	end
+	local world = theme.propStyle
+	if not Wild.LIP_EVERY[world] then
+		world = "vale"
+	end
+	local thrifty, vast = #steps > LONG_COURSE, #steps > VAST_COURSE
+	local stripBow = thrifty and STRIP_BOW * 1.5 or STRIP_BOW
 
 	local onPad: { [number]: boolean } = {}
 	for _, pad in course.pads do
@@ -166,7 +177,13 @@ function RoadArt.dress(course: Course)
 	local function edge(name: string, a: number, b: number, side: number, out: number, y: number, width: number, height: number, look: Paint)
 		local up = (steps[a].mid.UpVector + steps[b].mid.UpVector).Unit
 		local h0, h1 = halfIn(a), halfOut(b)
-		pen:bar(name, startOf(a, side * (h0 + out), y), endOf(b, side * (h1 + out), y), width, height, up, look, 0.1)
+		local turned = math.rad(math.min(math.abs(steps[a].yaw + steps[b].yaw) / 2 * (b - a + 1), 16)) -- closes the outside of a bend
+		pen:bar(name, startOf(a, side * (h0 + out), y), endOf(b, side * (h1 + out), y), width, height, up, look, 0.1 + width * math.tan(turned / 2))
+	end
+
+	-- half the lane's width on a road half of whose width is `half`
+	local function laneHalf(half: number): number
+		return math.min(LANE_HALF, half * 0.4)
 	end
 
 	-- the last step one part starting at step `first` can cover, and how far it strays
@@ -217,7 +234,7 @@ function RoadArt.dress(course: Course)
 			if b.kind ~= a.kind or bare(last + 1) or rising(last + 1) or rolling(last + 1) or onPad[last + 1] or b.open[1] or b.open[2] or a.crest ~= b.crest then
 				break
 			end
-			if yaw > (math.abs(a.pitch) > 10 and 5 or 8) or math.rad(high - low) * (long + a.length) / 8 > LANE_BOW then
+			if yaw > (math.abs(a.pitch) > 10 and 6 or 10) or math.rad(high - low) * (long + a.length) / 8 > LANE_BOW then
 				break
 			end
 			last += 1
@@ -239,6 +256,20 @@ function RoadArt.dress(course: Course)
 		return false
 	end
 
+	-- is `at` clear of every road and of the air over it? Under a road is fine.
+	local function free(at: Vector3): boolean
+		for _, s in steps do
+			local d = at - s.mid.Position
+			if s.curl == 0 and d.X * d.X + d.Y * d.Y + d.Z * d.Z < 2500 then
+				local up, across = d:Dot(s.mid.UpVector), math.abs(d:Dot(s.mid.RightVector))
+				if up > 0.5 and up < 24 and across < s.half + 6 and math.abs(d:Dot(s.mid.LookVector)) < s.length / 2 + 1 then
+					return false
+				end
+			end
+		end
+		return true
+	end
+
 	-- ============ surface ============
 	local skin: { CFrame } = {} -- per step: the tile on it
 
@@ -256,7 +287,7 @@ function RoadArt.dress(course: Course)
 	end
 
 	local laneColor = style.lane
-	local thrifty = #steps > LONG_COURSE
+	local outline = plain(Kit.shade(style.edge.color, 0.92))
 	local i = 1
 	local sunk = 0 -- how far under the true surface the previous tile ends
 	while i <= #steps do
@@ -282,17 +313,28 @@ function RoadArt.dress(course: Course)
 			end
 			drawAt(i)
 			local up = (step.mid.UpVector + steps[last].mid.UpVector).Unit
-			local h0, h1 = halfIn(i) + SKIN_OVER / 2, halfOut(last) + SKIN_OVER / 2
+			local h0, h1 = halfIn(i), halfOut(last)
 			local y0, y1 = TOP - 1 + levelIn(i) - 0.05, TOP - 1 + levelOut(last)
 			local yaw = math.rad(math.abs(step.yaw) * (last - i + 1))
-			for k = 1, PLANKS do
-				local f = (k * 2 - 1 - PLANKS) / PLANKS
-				local out = math.abs(k - (PLANKS + 1) / 2)
-				local color = out == 3 and style.edge.color or out <= 1 and laneColor or theme.roadColor
-				local wide = (h0 + h1) / PLANKS
-				-- it starts lower than the last one ends by as much as its corner sticks up
-				local under = wide / 2 * math.sin(math.rad(turned + twist(i - 1)) / 2)
-				pen:bar("RoadSkin", startOf(i, f * h0, y0 - under), endOf(last, f * h1, y1), wide + 0.25, 2, up, { color = color, material = theme.roadMaterial }, 0.15 + wide / 2 * yaw)
+			-- the lane, the road and the painted edge are as wide as on flat road, so all three
+			-- run on without a step
+			local lane0, lane1 = laneHalf(h0), laneHalf(h1)
+			local rim0, rim1 = h0 - EDGE_WIDE, h1 - EDGE_WIDE
+			for _, side in { -1, 1 } do
+				for k, plank in {
+					{ 0, 0, lane0, lane1 },
+					{ lane0, lane1, rim0, rim1 },
+					{ rim0, rim1, h0 + SKIN_OVER / 2, h1 + SKIN_OVER / 2 },
+				} do
+					local wide = math.max(plank[3] - plank[1], plank[4] - plank[2])
+					local look = k == 1 and plain(laneColor) or k == 2 and { color = theme.roadColor, material = style.surface } or style.edge
+					-- it starts lower than the last one ends by as much as its corner sticks up
+					local under = wide / 2 * math.sin(math.rad(turned + twist(i - 1)) / 2)
+					pen:bar("RoadSkin", startOf(i, side * (plank[1] + plank[3]) / 2, y0 - under), endOf(last, side * (plank[2] + plank[4]) / 2, y1), wide + 0.25, 2, up, look, 0.15 + wide / 2 * yaw)
+				end
+				if #steps < SHORT_COURSE then -- as on the lane elsewhere
+					painted("LaneLine", i, last, side * lane0, side * lane1, LINE, 1.1, outline)
+				end
 			end
 			sunk = 0
 			for k = i, last do
@@ -304,7 +346,7 @@ function RoadArt.dress(course: Course)
 			local up = step.mid.UpVector
 			local from = step.mid * Vector3.new(0, TOP, step.length / 2 + reach(i - 1)) + up * (levelIn(i) - sunk - dive(i - 1))
 			local to = steps[last].mid * Vector3.new(0, TOP, -steps[last].length / 2 - reach(last)) + up * (levelOut(last) - 0.015 - strayed)
-			local look = { color = theme.roadColor, material = theme.roadMaterial }
+			local look = { color = theme.roadColor, material = style.surface }
 			if step.kind == "ramp" then
 				look = style.deck
 			end
@@ -339,6 +381,17 @@ function RoadArt.dress(course: Course)
 	-- they are invisible too, and what you see runs from joint to joint.
 	i = 1
 	local striped = false
+	local lipLong = Wild.LIP_LONG[world]
+	local frame: Wild.Ctx = {
+		pen = pen,
+		style = style,
+		world = world,
+		sparse = vast,
+		boost = BOOST,
+		free = free,
+		edge = edge,
+		strip = strip,
+	}
 	while i <= #steps do
 		if steps[i].curl > 0 then
 			i += 1 -- a pipe has none
@@ -346,14 +399,18 @@ function RoadArt.dress(course: Course)
 		end
 		local loop = steps[i].kind == "loop"
 		-- in a loop never more than two steps, or the corners would stand out like teeth
-		local last = loop and pair(i) or math.min(reachFrom(i, STRIP_BOW, false), i + RAIL_PIECE - 1)
+		local lip = lipOf(i)
+		local last = loop and pair(i) or math.min(reachFrom(i, stripBow, false), i + (lip ~= 0 and lipLong or vast and RAIL_PIECE * 2 or RAIL_PIECE) - 1)
 		striped = if loop then (i // 4) % 2 == 0 else not striped
 		drawAt(i)
 		local look = striped and { color = theme.railColor, material = M.SmoothPlastic } or style.rail
 		for n, side in { -1, 1 } do
 			if not steps[i].open[n] then
-				if side == lipOf(i) then
-					edge("OuterLip", i, last, side, 0.85, LIP_TOP / 2, 1.7, LIP_TOP + 0.4, look)
+				if side == lip then
+					local wall, cap = Wild.lipLook(frame, striped)
+					local tall = Wild.LIP_TALL[world][striped and 1 or 2]
+					edge("OuterLip", i, last, side, 0.85, tall / 2, striped and 1.9 or 1.7, tall + 0.4, wall)
+					edge("RailCap", i, last, side, 0.75, tall + 0.25, striped and 3 or 2.8, 0.9, cap)
 				else
 					edge("RailFace", i, last, side, 0.85, RAIL_TOP / 2, 1.7, RAIL_TOP + 0.4, look)
 				end
@@ -368,16 +425,14 @@ function RoadArt.dress(course: Course)
 		i = last + 1
 	end
 
-	-- the broad lane, and the line everybody takes worn into it: towards the inside of a bend
+	-- where everybody drives: towards the inside of a bend
+	local rungs = Wild.LOOP_RUNGS[world]
 	local function worn(n: number): number
 		local sum = 0
 		for k = n - 6, n + 6 do
 			sum += steps[k] and steps[k].run == steps[n].run and steps[k].yaw or 0
 		end
 		return math.clamp(sum / 13 * -4, -7, 7)
-	end
-	local plain = function(color: Color3): Paint
-		return { color = color, material = M.SmoothPlastic }
 	end
 	i = 1
 	while i <= #steps do
@@ -388,11 +443,12 @@ function RoadArt.dress(course: Course)
 		end
 		drawAt(i)
 		if step.kind == "loop" then
-			-- rungs of two tones, so you see how fast it turns
-			painted("RoadLane", i, i, 0, 0, LANE, LANE_HALF * 2, plain((i // 4) % 2 == 0 and laneColor or Kit.shade(laneColor, 1.16)))
+			-- rungs of two tones, so you see how fast it turns; the edges run on in one piece
+			painted("RoadLane", i, i, 0, 0, LANE, LANE_HALF * 2, plain((i // rungs) % 2 == 0 and laneColor or Kit.shade(laneColor, 1.16)))
 			if pair(i) > i or pair(i - 1) < i then
 				for _, side in { -1, 1 } do
 					painted("EdgeLine", i, pair(i), side * (step.half - 2.4), side * (step.half - 2.4), LANE, 4.4, style.edge)
+					painted("LaneLine", i, pair(i), side * LANE_HALF, side * LANE_HALF, LINE, 1.1, outline)
 				end
 			end
 			i += 1
@@ -400,10 +456,13 @@ function RoadArt.dress(course: Course)
 		end
 		local last = laneFrom(i)
 		local color = step.fork and style.flags[3] or laneColor -- a shortcut's is golden
-		local wide = math.min(LANE_HALF * 2, step.half * 0.8)
-		painted("RoadLane", i, last, 0, 0, LANE, wide, plain(color))
-		if step.half > 24 and (not thrifty or math.abs(worn(i)) > 2) then
-			painted("RoadWorn", i, last, worn(i), joined(last) and worn(last + 1) or worn(last), WORN, 5, plain(Kit.shade(color, 0.86)))
+		local wide = laneHalf(step.half)
+		painted("RoadLane", i, last, 0, 0, LANE, wide * 2, plain(color))
+		-- an outline on both sides, from joint to joint: it hides the corners of the lane's
+		-- pieces, which stick out on the inside of a bend
+		local h0, h1 = laneHalf(halfIn(i)), laneHalf(halfOut(last))
+		for _, side in { -1, 1 } do
+			painted("LaneLine", i, last, side * h0, side * h1, LINE, 1.1, outline)
 		end
 		i = last + 1
 	end
@@ -428,32 +487,33 @@ function RoadArt.dress(course: Course)
 			i += 1
 			continue
 		end
-		local last = reachFrom(i, a.kind == "loop" and LOOP_BOW or (a.kerb and KERB_BOW or STRIP_BOW), false)
+		local last = reachFrom(i, a.kind == "loop" and LOOP_BOW or (a.kerb and KERB_BOW or stripBow), false)
 		kerbStripe = not kerbStripe
 		drawAt(i)
 		if a.kind == "loop" then
-			-- the belly: a pale spine down the middle, over road that is the same colour below as above
-			strip("LoopSpine", i, last, 0, -TOP - 0.9, 18, 3, kerbStripe and { color = laneColor, material = M.SmoothPlastic } or style.rail)
+			Wild.loopRim(frame, i, last, kerbStripe)
+			Wild.lattice(frame, a, steps[last], kerbStripe)
+			i = last + 1
+			pause()
+			continue
 		end
 		for n, side in { -1, 1 } do
 			if a.open[n] then
 				continue
 			end
-			if a.kind == "loop" then
-				-- the wheel's rim, bold enough to read from the other end of the course, with
-				-- lamps of two colours chasing round it
-				edge("LoopRim", i, last, side, 2.7, 0.2, 2.2, 12, kerbStripe and style.trim or { color = theme.railColor, material = M.SmoothPlastic })
-				if kerbStripe == (side == 1) then
-					pen:ball("LoopLamp", 2.8, steps[(i + last) // 2].mid * CFrame.new(side * (a.half + 2.7), RAIL_TOP + 1.2, 0), kerbStripe and BOOST or style.glow)
+			if side ~= lipOf(i) then -- a lip has its cap already
+				edge("RailCap", i, last, side, 0.75, RAIL_TOP + 0.25, 3, 0.9, style.cap)
+			end
+			if a.kerb then
+				-- one colour a hair higher than the other, for they overlap on the inside of a bend
+				edge("Curb", i, last, side, -1.9, TOP + (kerbStripe and 0.15 or 0.11), 3.8, 1.2, plain(kerbStripe and style.kerb or style.kerb2))
+				if not vast and side * a.yaw < 0 and not rolling(i) then
+					-- the road's tiles meet in small steps on a bend; a clean line where the kerb
+					-- on its inside stands on them
+					edge("EdgeLine", i, last, side, -4.2, TOP - 0.36, 2, 0.8, style.edge)
 				end
-			else
-				local lip = side == lipOf(i)
-				edge("RailCap", i, last, side, 0.75, (lip and LIP_TOP or RAIL_TOP) + 0.25, 3, 0.9, lip and style.trim or style.cap)
-				if a.kerb then
-					edge("Curb", i, last, side, -1.9, TOP + 0.15, 3.8, 1.2, { color = kerbStripe and style.kerb or style.kerb2, material = M.SmoothPlastic })
-				elseif not rolling(i) then -- the outer planks are that already
-					edge("EdgeLine", i, last, side, -2.4, TOP - 0.36, 4.8, 0.8, style.edge)
-				end
+			elseif not rolling(i) then -- the outer planks are that already
+				edge("EdgeLine", i, last, side, -EDGE_WIDE / 2, TOP - 0.36, EDGE_WIDE, 0.8, style.edge)
 			end
 		end
 		i = last + 1
@@ -485,6 +545,40 @@ function RoadArt.dress(course: Course)
 	end
 	pause()
 
+	-- ============ joints, and the scuffs of everybody before you ============
+	local wear: Wear.Ctx = {
+		pen = pen,
+		style = style,
+		road = theme.roadColor,
+		lane = LANE_HALF,
+		rng = rng,
+		on = function(n: number, x: number, over: number, z: number): CFrame
+			return surface(n, x, over - SINK, z)
+		end,
+	}
+	local function smooth(n: number): boolean -- plain road, with nothing painted on it
+		local s = steps[n]
+		return s ~= nil and s.kind == "road" and not bare(n) and not rolling(n) and not onPad[n] and not onPanel[n] and not s.open[1] and not s.open[2]
+	end
+	local courseEvery = Wear.EVERY[world] + (vast and 8 or thrifty and 3 or 0)
+	local scuffed = -100
+	for n, step in steps do
+		drawAt(n)
+		if n % courseEvery == 0 and smooth(n) and smooth(n - 1) and smooth(n - 2) and smooth(n + 1) and smooth(n + 2) and smooth(n + 3) and step.half > 16 then
+			Wear.course(wear, world, n, step.half, n // courseEvery)
+			pause()
+		end
+		-- two streaks of rubber where a bend is taken, in pieces from joint to joint
+		local line = worn(n)
+		if n - scuffed >= (vast and 9 or thrifty and 7 or 5) and math.abs(line) > 2 and smooth(n) and smooth(n + 1) and joined(n) and math.abs(steps[n + 1].pitch - step.pitch) < 1 then
+			scuffed = n
+			for _, side in { -1, 1 } do
+				painted("Scuff", n, n + 1, line + side * 1.9, worn(n + 1) + side * 1.9, SCUFF, side == 1 and 1 or 0.7, plain(Kit.shade(step.fork and style.flags[3] or laneColor, 0.74)))
+			end
+		end
+	end
+	pause()
+
 	-- ============ pipes: ribbons winding round the walls, finished lips, a proud mouth ============
 	-- a spot on the wall where step n begins: u runs from 0 to PIPE_PANELS over the flat pieces
 	-- round it. Also which way is inwards there.
@@ -505,22 +599,29 @@ function RoadArt.dress(course: Course)
 		if n % RIBBON == 0 and steps[till] and steps[till].curl > 0 and steps[till].run == step.run then
 			drawAt(n)
 			pause()
-			for k = 0, RIBBONS - 1 do
-				local u = (n / RIBBON / 2 + k * PIPE_PANELS / RIBBONS) % PIPE_PANELS
-				local facet = u // 1
+			local t = n // RIBBON
+			for k = 0, Wild.RIBBONS[world] - 1 do
+				local here = Wild.ribbon(world, k, t)
+				if not here then
+					continue
+				end
+				local move = (Wild.ribbon(world, k, t + 1) or here) - here
+				local low = math.min(here, here + move) % PIPE_PANELS
+				local u, facet = low + math.max(-move, 0), low // 1
 				if facet == PIPE_PANELS // 2 or facet == PIPE_PANELS // 2 - 1 then
 					continue -- not over the lane on the floor
 				end
-				local from, inward = wall(n, u, facet, -0.15)
-				local to = wall(till, u + 0.5, facet, -0.15)
+				local over = move < 0 and -0.02 or -0.15 -- where two cross
+				local from, inward = wall(n, u, facet, over)
+				local to = wall(till, u + move, facet, over)
 				local lift = 0 -- where the wall bulges between the two, over the bulge
 				for between = 1, RIBBON - 1 do
-					local t = between / RIBBON
-					local real = wall(n + between, u + t / 2, facet, -0.15)
-					lift = math.max(lift, (real - from:Lerp(to, t)):Dot(inward))
+					local share = between / RIBBON
+					local real = wall(n + between, u + move * share, facet, over)
+					lift = math.max(lift, (real - from:Lerp(to, share)):Dot(inward))
 				end
 				from, to = from + inward * lift, to + inward * lift
-				pen:bar("PipeRibbon", from, to, 4, 0.6, inward, k % 2 == 0 and { color = theme.railColor, material = M.SmoothPlastic } or style.edge, 1)
+				pen:bar("PipeRibbon", from, to, 4, 0.6, inward, k % 2 == 0 and plain(theme.railColor) or style.edge, 1)
 			end
 			if step.arc * step.curl < 2.9 then -- not closed: a painted lip along both edges
 				for k = 0, 1 do
@@ -543,17 +644,12 @@ function RoadArt.dress(course: Course)
 			drawAt(n)
 			local hub = step.mid * CFrame.new(0, TOP + 1 / step.curl, 0)
 			local way = tight(n + 1) and 1 or -1 -- it flares outwards
-			local r, a = 1 / step.curl + 3.1, step.arc * step.curl
-			pen:ring("PipeMouth", hub * CFrame.new(0, 0, way * 5), r + 4, -a, a, 16, 4, 4, { { color = theme.railColor, material = M.SmoothPlastic }, style.rail })
-			pen:ring("PipeMouth", hub, r, -a, a, 16, 5, 7, { style.trim })
-			for k = 0, 11 do
-				local turn = hub * CFrame.Angles(0, 0, (k - 5.5) / 6 * a)
-				pen:ball("PipeLamp", 3, turn * CFrame.new(0, -r - 6, way * 7.4), k % 2 == 0 and BOOST or style.glow)
-			end
+			Wild.pipeMouth(frame, hub, 1 / step.curl + 3.1, step.arc * step.curl, way)
 		end
 	end
 
 	-- ============ rolling over, steep banks and plunges ============
+	local plungeEvery, lipEvery = Wild.PLUNGE_EVERY[world], Wild.LIP_EVERY[world]
 	for n, step in steps do
 		if step.kind ~= "road" or step.curl > 0 then
 			continue
@@ -576,12 +672,20 @@ function RoadArt.dress(course: Course)
 				pen:bar("BankArrow", surface(n, x + side * 4.5, -0.2, step.length * 0.5).Position, surface(n, x, -0.2, -step.length * 0.4).Position, 1.8, 0.4, step.mid.UpVector, plain(Kit.CREAM), 0.6)
 			end
 		end
-		if step.pitch < -28 and n % 4 == 0 then
+		if step.pitch < -28 and n % plungeEvery == 0 then
 			for k, side in { -1, 1 } do
 				if not step.open[k] then
-					pen:ball("PlungeLamp", 2.4, step.mid * CFrame.new(side * (step.half + 0.75), RAIL_TOP + 1.6, 0), n % 8 == 0 and BOOST or style.glow)
+					Wild.plunge(frame, step, side, n // plungeEvery)
 				end
 			end
+		end
+		if lip ~= 0 and n % lipEvery == 0 and not step.open[lip == 1 and 2 or 1] then
+			local after = steps[n + lipEvery]
+			if after and (after.run ~= step.run or lipOf(n + lipEvery) ~= lip) then
+				after = nil
+			end
+			Wild.lip(frame, step, after, lip, n // lipEvery)
+			pause()
 		end
 	end
 	-- where the road drops away: a lit frame before the edge, arrows over it
@@ -620,16 +724,15 @@ function RoadArt.dress(course: Course)
 		Kit.chevrons(pen:block("TurnSign", Vector3.new(11.5, 6.4, 0.6), face, style.board), chevrons, way, style.ink)
 	end
 
+	local postEvery = vast and POST_EVERY + 8 or POST_EVERY
+	local arrows, loopEvery = Wild.LOOP_ARROWS[world], Wild.LOOP_EVERY[world]
 	for n, step in steps do
 		drawAt(n)
 		pause()
 		if step.curl > 0 then
-			if n % BAND_EVERY == 0 then -- a ring of light inside, a rib outside, an arrow on the floor
-				local r, a = 1 / step.curl, step.arc * step.curl
-				local count = math.max(6, math.ceil(a * 4))
-				local hub = step.mid * CFrame.new(0, TOP + r, 0)
-				pen:ring("PipeBand", hub, r - 0.25, -a, a, count, 0.5, 1.2, { neon(n % (BAND_EVERY * 2) == 0 and BOOST or style.glow) })
-				pen:ring("PipeRib", hub, r + 3.2, -a, a, count, 2.4, 3, { style.trim })
+			if n % BAND_EVERY == 0 then -- light inside, a rib outside, an arrow on the floor
+				local r = 1 / step.curl
+				Wild.pipeRib(frame, step.mid * CFrame.new(0, TOP + r, 0), r, step.arc * step.curl, n // BAND_EVERY)
 			elseif n % BAND_EVERY == BAND_EVERY // 2 then
 				local tip = step.mid * Vector3.new(0, TOP + 0.2, -3)
 				for _, side in { -1, 1 } do
@@ -639,45 +742,37 @@ function RoadArt.dress(course: Course)
 			continue
 		end
 		if step.kind == "loop" then
-			if n % 4 == 0 then
+			if n % arrows[1] == 0 then
 				for _, side in { -1, 1 } do
-					pen:bar("LoopArrow", surface(n, side * 8, 0.24, step.length * 0.5).Position, surface(n, 0, 0.24, -step.length * 0.4).Position, 1.6, 0.3, skin[n].UpVector, neon(BOOST), 0.5)
+					pen:bar("LoopArrow", surface(n, side * arrows[2], 0.24, step.length * 0.5).Position, surface(n, 0, 0.24, -step.length * 0.4).Position, 1.6, 0.3, skin[n].UpVector, neon(BOOST), 0.5)
 				end
 			end
-			if n % RIB_EVERY == 0 then -- underneath: a rib from rim to rim, and a lamp on it
-				pen:block("LoopRib", Vector3.new(step.half * 2 + 8, 4, 2.2), step.mid * CFrame.new(0, -TOP - 1.9, 0), style.trim)
-				pen:block("LoopGlow", Vector3.new(26, 0.8, 1.2), step.mid * CFrame.new(0, -TOP - 4.1, 0), neon(n % (RIB_EVERY * 2) == 0 and BOOST or style.glow))
+			if n % loopEvery == 0 then
+				Wild.loopRib(frame, step, n // loopEvery)
 			end
 			continue
 		end
 
-		if n % POST_EVERY == 0 then
+		if n % postEvery == 0 then
 			for k, side in { -1, 1 } do
 				if step.open[k] then
 					continue
 				end
 				local at = step.mid * CFrame.new(side * (step.half + 2.3), 0, 0)
 				pen:block("RailPost", Vector3.new(1.5, 8.4, 1.5), at * CFrame.new(0, 2.8, 0), style.post)
-				if style.lamps and (n // POST_EVERY % 2 == 0) == (side == 1) then
+				if style.lamps and (n // postEvery % 2 == 0) == (side == 1) then
 					pen:ball("RailLamp", 1.8, at * CFrame.new(0, 7.8, 0), style.glow)
 				end
 			end
 		end
 
-		if step.kind == "road" and n % DASH_EVERY == 0 and not onPad[n] and not onPanel[n] and not rolling(n) and not (step.open[1] or step.open[2]) then
+		if step.kind == "road" and n % (vast and DASH_EVERY + 5 or DASH_EVERY) == 0 and not onPad[n] and not onPanel[n] and not rolling(n) and not (step.open[1] or step.open[2]) then
 			if style.dashShape == "disc" then
 				pen:drum("Dash", 0.3, 3, surface(n, 0, MARK - SINK - 0.15, 0), Vector3.yAxis, style.dash)
 			elseif style.dashShape == "diamond" then
 				pen:block("Dash", Vector3.new(2.6, 0.3, 2.6), surface(n, 0, MARK - SINK - 0.15, 0) * CFrame.Angles(0, math.rad(45), 0), style.dash)
 			else
 				pen:block("Dash", Vector3.new(1.8, 0.3, 6), surface(n, 0, MARK - SINK - 0.15, 0), style.dash)
-			end
-		end
-
-		if theme.ice and step.kind == "road" and n % 22 == 0 and not thrifty and not onPad[n] and not onPanel[n] and not rolling(n) then -- marks of other people's runners
-			local x = rng:NextNumber(-22, 22)
-			for k = 0, 1 do
-				pen:block("Skate", Vector3.new(0.35, 0.3, rng:NextNumber(9, 16)), surface(n, x + k * 1.7, MARK - SINK - 0.15, 0) * CFrame.Angles(0, math.rad(rng:NextNumber(-5, 5)), 0), { color = Kit.shade(theme.roadColor, 1.4), material = M.SmoothPlastic })
 			end
 		end
 
@@ -860,8 +955,16 @@ function RoadArt.dress(course: Course)
 			if side ~= 0 then
 				local top = (step.mid * CFrame.new(side * (step.half + 10), 0, 0)).Position
 				if not crowded(n, top, 36, 400, 0, true) then
-					local right = step.mid.RightVector
-					Gates.buttress(pen, style, CFrame.lookAt(top, top + Vector3.yAxis:Cross(right)))
+					local at = CFrame.lookAt(top, top + Vector3.yAxis:Cross(step.mid.RightVector))
+					local room = true -- between the turns of a coil there is none
+					for down = -8, 200, 16 do
+						for x = -4, 4, 8 do
+							room = room and free(at * Vector3.new(x, -down, down * 0.18)) and free(at * Vector3.new(x, -down, down * -0.18))
+						end
+					end
+					if room then
+						Wild.buttress(frame, at)
+					end
 				end
 			end
 		end

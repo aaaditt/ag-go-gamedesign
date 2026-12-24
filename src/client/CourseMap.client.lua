@@ -1,6 +1,7 @@
 --!strict
 -- The course map: one drawn landscape from the Vale to the Reef with a trail through all
--- twelve courses. Tap a course and the ticket below tells you about it; RACE goes there.
+-- twelve courses. Tap a course: the sheet beside the map draws its road and says what is
+-- wild about it, the ticket below holds your record, and RACE goes there.
 -- Drawn once, on first opening; after that only stars, locks and markers change.
 
 local Players = game:GetService("Players")
@@ -14,6 +15,7 @@ local Bus = require(Shared:WaitForChild("ClientBus"))
 local HudKit = require(Shared:WaitForChild("HudKit"))
 local Course = require(Shared:WaitForChild("Course"))
 local K = require(Shared:WaitForChild("UIKit"))
+local CoursePreview = require(script.Parent:WaitForChild("CoursePreview"))
 
 local player = Players.LocalPlayer
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
@@ -24,10 +26,12 @@ local function rgb(r: number, g: number, b: number): Color3
 	return Color3.fromRGB(r, g, b)
 end
 
--- ============ shell: 1240 x 636 ============
-local W, H = 1240, 636
-local MAP_Y, MAP_H = 64, 404
-local LAND_W = W / #Tracks.WORLDS
+-- ============ shell: 1340 x 636 ============
+-- A phone is short, not narrow: this much wider still shows at the same size there.
+local W, H = 1340, 636
+local MAP_Y, MAP_W, MAP_H = 64, 1010, 404
+local LAND_W = MAP_W / #Tracks.WORLDS
+local ART_W = 310 -- the width the lands are drawn at
 local gui = K.screen("CourseMap", 20)
 -- larger than the screen, so it also covers the strip beside Roblox's top bar
 local shade = K.new("TextButton", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(1, 500, 1, 500), BackgroundColor3 = rgb(20, 26, 44), Text = "", AutoButtonColor = false, Selectable = false, Visible = false }, gui) :: TextButton
@@ -58,10 +62,24 @@ end
 local closeButton = K.button(panel, "CLOSE", UDim2.fromOffset(124, 48), UDim2.new(1, -124, 0, 3), K.INK3, close)
 closeButton.TextSize = 25
 
-local map = K.frame(panel, UDim2.fromOffset(W, MAP_H), UDim2.fromOffset(0, MAP_Y), K.INK2)
+local map = K.frame(panel, UDim2.fromOffset(MAP_W, MAP_H), UDim2.fromOffset(0, MAP_Y), K.INK2)
 map.ClipsDescendants = true
-local rim = K.frame(panel, UDim2.fromOffset(W, MAP_H), UDim2.fromOffset(0, MAP_Y))
+local rim = K.frame(panel, UDim2.fromOffset(MAP_W, MAP_H), UDim2.fromOffset(0, MAP_Y))
 K.edge(rim, 5)
+
+-- ============ the sheet: the chosen course, drawn ============
+local SHEET_W = W - MAP_W - 16
+local sheet = K.frame(panel, UDim2.fromOffset(SHEET_W, MAP_H), UDim2.fromOffset(W - SHEET_W, MAP_Y), K.BLUEPRINT:Lerp(K.INK, 0.6))
+K.edge(sheet, 5)
+K.blueprint(sheet, SHEET_W, MAP_H)
+local sketch = CoursePreview.sketch(sheet, 24, 20, SHEET_W - 48, 164, 6)
+local hook = K.text(sheet, "", 23, { Position = UDim2.fromOffset(14, 194), Size = UDim2.fromOffset(SHEET_W - 28, 130), FontFace = K.BODY_BOLD, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Center })
+local badges = K.frame(sheet, UDim2.fromOffset(SHEET_W - 16, 70), UDim2.fromOffset(8, 326))
+local badgeRow = K.list(badges, 6, Enum.FillDirection.Horizontal)
+badgeRow.Wraps = true
+badgeRow.HorizontalAlignment = Enum.HorizontalAlignment.Center
+badgeRow.VerticalAlignment = Enum.VerticalAlignment.Center
+local sheetShows = ""
 
 -- ============ the four lands ============
 -- Clipping may not work on turned shapes, so those keep inside their own land.
@@ -164,7 +182,7 @@ local LANDS: { Land } = {
 -- neighbours sit high and low in turn, so every name has room
 local spots: { Vector2 } = {}
 for i in Tracks.list do
-	spots[i] = Vector2.new((i - 0.5) * W / #Tracks.list, i % 2 == 0 and 124 or 288)
+	spots[i] = Vector2.new((i - 0.5) * MAP_W / #Tracks.list, i % 2 == 0 and 124 or 288)
 end
 local function curve(a: Vector2, b: Vector2, c: Vector2, d: Vector2, t: number): Vector2
 	return ((b * 2) + (c - a) * t + (a * 2 - b * 5 + c * 4 - d) * t * t + (b * 3 - a - c * 3 + d) * t * t * t) / 2
@@ -199,7 +217,10 @@ local function build()
 		local land = K.frame(map, UDim2.fromOffset(LAND_W, MAP_H), UDim2.fromOffset((w - 1) * LAND_W, 0), Color3.new(1, 1, 1))
 		land.ClipsDescendants = true
 		K.shade(land, look.sky[1], look.sky[2])
-		look.draw(land, LAND_W, MAP_H)
+		local size = LAND_W / ART_W
+		local art = K.frame(land, UDim2.fromOffset(ART_W, MAP_H), UDim2.fromOffset(0, MAP_H * (1 - size)))
+		K.new("UIScale", { Scale = size }, art)
+		look.draw(art, ART_W, MAP_H)
 		if w > 1 then -- a fold in the paper between two lands
 			local fold = K.shape(map, (w - 1) * LAND_W, MAP_H / 2, 3, MAP_H, K.INK)
 			fold.BackgroundTransparency = 0.7
@@ -259,7 +280,7 @@ local function build()
 		K.new("UIStroke", { Color = K.CREAM, Thickness = 2 }, here)
 		K.icon(here, "flag", 22, UDim2.fromOffset(8, 7))
 
-		local tag = K.shape(map, at.X, at.Y + 76, 0, 68, K.INK, 8)
+		local tag = K.shape(map, math.clamp(at.X, 76, MAP_W - 84), at.Y + 76, 0, 68, K.INK, 8)
 		tag.AutomaticSize = Enum.AutomaticSize.X
 		tag.BackgroundTransparency = 0.18
 		tag.ZIndex = 4
@@ -272,7 +293,7 @@ local function build()
 		for e = 1, #Challenges.ladderFor(t.id) do
 			medals[e] = medalDisc(row, 6 + (e - 1) * 16, 5, 11)
 		end
-		local weekly = K.ribbon(map, "2x COINS", UDim2.fromOffset(96, 28), UDim2.fromOffset(at.X - 48, at.Y - 66), 21)
+		local weekly = K.ribbon(map, "2x COINS", UDim2.fromOffset(96, 28), UDim2.fromOffset(math.clamp(at.X - 48, 6, MAP_W - 102), at.Y - 66), 21)
 		weekly.Rotation = -4
 		weekly.ZIndex = 6
 		nodes[t.id] = { button = b, tag = tag, stars = got, here = here, beaten = beaten, medals = medals, ring = ring, weekly = weekly }
@@ -304,25 +325,25 @@ turnTicket = function() -- the ticket is swapped for the next one
 	K.pop(band)
 end
 local bandNumber = K.text(band, "", 58, { Size = UDim2.new(1, 0, 1, -4), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center })
-local tName = K.text(ticket, "", 36, { Position = UDim2.fromOffset(142, 8), Size = UDim2.fromOffset(410, 44), FontFace = K.DISPLAY, TextColor3 = K.INK })
-local tWorld = K.text(ticket, "", 21, { Position = UDim2.fromOffset(142, 52), Size = UDim2.fromOffset(410, 28), TextColor3 = K.PAPER_INK, TextTruncate = Enum.TextTruncate.AtEnd })
+local tName = K.text(ticket, "", 36, { Position = UDim2.fromOffset(142, 8), Size = UDim2.fromOffset(510, 44), FontFace = K.DISPLAY, TextColor3 = K.INK })
+local tWorld = K.text(ticket, "", 21, { Position = UDim2.fromOffset(142, 52), Size = UDim2.fromOffset(510, 28), TextColor3 = K.PAPER_INK, TextTruncate = Enum.TextTruncate.AtEnd })
 local rivalDot = K.shape(ticket, 156, 114, 28, 28, K.CORAL, 14)
 K.new("UIStroke", { Color = K.INK, Thickness = 2 }, rivalDot)
-local tRival = K.text(ticket, "", 21, { Position = UDim2.fromOffset(180, 88), Size = UDim2.fromOffset(376, 52), FontFace = K.BODY_BOLD, TextColor3 = K.INK, TextWrapped = true })
+local tRival = K.text(ticket, "", 21, { Position = UDim2.fromOffset(180, 88), Size = UDim2.fromOffset(476, 52), FontFace = K.BODY_BOLD, TextColor3 = K.INK, TextWrapped = true })
 local function fact(x: number, w: number, label: string): (TextLabel, TextLabel)
 	K.text(ticket, label, 21, { Position = UDim2.fromOffset(x, 12), Size = UDim2.fromOffset(w, 28), TextColor3 = K.PAPER_INK })
 	local big = K.text(ticket, "", 34, { Position = UDim2.fromOffset(x, 40), Size = UDim2.fromOffset(w, 42), FontFace = K.DISPLAY, TextColor3 = K.INK })
 	local small = K.text(ticket, "", 21, { Position = UDim2.fromOffset(x, 86), Size = UDim2.fromOffset(w, 54), TextColor3 = K.PAPER_INK, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top })
 	return big, small
 end
-local tStars, tEvents = fact(574, 180, "Stars")
+local tStars, tEvents = fact(674, 180, "Stars")
 local tMedals: { Frame } = {}
 for e = 1, 6 do
-	tMedals[e] = medalDisc(ticket, 585 + (e - 1) * 27, 128, 21)
+	tMedals[e] = medalDisc(ticket, 685 + (e - 1) * 27, 128, 21)
 end
-local tBest, tMedal = fact(762, 216, "Best Grand Race")
-K.dashes(ticket, 988, 6, 140, true, rgb(196, 176, 140))
-local go = K.button(ticket, "RACE", UDim2.fromOffset(212, 84), UDim2.fromOffset(1006, 14), K.CORAL, function()
+local tBest, tMedal = fact(862, 216, "Best Grand Race")
+K.dashes(ticket, 1088, 6, 140, true, rgb(196, 176, 140))
+local go = K.button(ticket, "RACE", UDim2.fromOffset(212, 84), UDim2.fromOffset(1106, 14), K.CORAL, function()
 	local id = chosen
 	close()
 	if inPlay and id == Course.idOf(player) then
@@ -340,7 +361,7 @@ end)
 go.Name = "Go"
 go.TextSize = 42
 K.edge(go, 4)
-local goNote = K.text(ticket, "", 22, { Position = UDim2.fromOffset(1006, 106), Size = UDim2.fromOffset(212, 34), FontFace = K.DISPLAY, TextColor3 = K.BAD_INK, TextXAlignment = Enum.TextXAlignment.Center })
+local goNote = K.text(ticket, "", 22, { Position = UDim2.fromOffset(1106, 106), Size = UDim2.fromOffset(212, 34), FontFace = K.DISPLAY, TextColor3 = K.BAD_INK, TextXAlignment = Enum.TextXAlignment.Center })
 
 -- ============ drawing ============
 local function isOpen(world: number): boolean
@@ -426,6 +447,12 @@ refresh = function()
 			band.BackgroundColor3 = world.color:Lerp(K.INK, 0.12)
 			bandNumber.Text = node.button.Text
 			tName.Text = t.name
+			if sheetShows ~= t.id then
+				sheetShows = t.id
+				hook.Text = t.hook
+				sketch.show(t.id)
+				CoursePreview.badges(badges, t.id)
+			end
 			tWorld.Text = ("%s. %s."):format(world.name, world.blurb)
 			rivalDot.BackgroundColor3 = rival.color
 			tRival.Text = won >= 2 and ("You beat %s. The %s paint is yours."):format(rival.name, rival.paintName)

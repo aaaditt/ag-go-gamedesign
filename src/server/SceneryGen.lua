@@ -34,7 +34,9 @@ local GAP_RADIUS, GAP_EXTRA = 120, 140 -- chasm under each jump
 local LOBBY_POS = Vector3.new(0, 1300, 700) -- keep in sync with LobbyGen.LOBBY_CF
 local LOBBY_RADIUS, LOBBY_CLEAR = 380, 140
 local SAMPLE_EVERY = 3 -- use every Nth road piece as a height sample
-local FILLS_PER_FRAME = 18 -- every client rebuilds the ground it gets: more at once and they stutter
+local FILLS_PER_FRAME = 18 -- when taking ground away for somebody who is waiting
+local FILL_SLICE = 0.006 -- seconds of a frame for laying ground: one ball takes about 0.002
+local NEAR_START = 1000 -- this much is finished first, with all that stands on it
 local SLICE = 0.004 -- seconds of a frame that building may take
 local PROP_CELL = 480 -- props this near each other are shown and hidden together (LodChunks)
 local SPOTS_PER_CHUNK = 5 -- the same for the things beside the road
@@ -228,6 +230,9 @@ function SceneryGen.Build(def: TracksConfig.TrackDef, track: Instance)
 			task.wait(0.1)
 		end
 		wanted[def.id] = nil
+		if scenery.removed then
+			return
+		end
 		local function alive(): boolean
 			return not scenery.removed
 		end
@@ -306,24 +311,30 @@ function SceneryGen.Build(def: TracksConfig.TrackDef, track: Instance)
 		table.sort(cells, function(a, b)
 			return a.away < b.away
 		end)
-		local fills = 0
-		for _, c in cells do
-			local material = groundMaterial(palette, c.rise, c.x, c.z, seed)
-			local center = Vector3.new(c.x, c.h - BALL_SINK * BALL_R, c.z)
-			ball(center, BALL_R, material)
-			if c.rise > 60 then
-				-- a wider ball underneath closes gaps between steep neighbours
-				ball(center - Vector3.new(0, 80, 0), BALL_R * 1.3, material)
-				fills += 1
-			end
-			fills += 1
-			if fills >= FILLS_PER_FRAME then
-				fills = 0
-				task.wait()
+		local groundPause = LodChunks.pacer(FILL_SLICE)
+		local function layGround(from: number, reach: number): number -- returns the next cell to do
+			for i = from, #cells do
+				local c = cells[i]
+				if c.away > reach then
+					return i
+				end
+				local material = groundMaterial(palette, c.rise, c.x, c.z, seed)
+				local center = Vector3.new(c.x, c.h - BALL_SINK * BALL_R, c.z)
+				ball(center, BALL_R, material)
+				if c.rise > 60 then
+					-- a wider ball underneath closes gaps between steep neighbours
+					ball(center - Vector3.new(0, 80, 0), BALL_R * 1.3, material)
+				end
+				groundPause()
 				if not alive() then
-					return
+					return #cells + 1
 				end
 			end
+			return #cells + 1
+		end
+		local nextCell = layGround(1, NEAR_START + 300) -- a little beyond, as hills are wide
+		if not alive() then
+			return
 		end
 
 		local solid = RaycastParams.new()
@@ -338,35 +349,51 @@ function SceneryGen.Build(def: TracksConfig.TrackDef, track: Instance)
 		-- the big things that rush past, first because they are the nearest
 		local trackside = world.trackside
 		if trackside then
-			local spots = Trackside.spots(track, rng)
-			local loose = Instance.new("Folder")
-			for i, at in spots do
-				local middle = (at * CFrame.new(Trackside.MIDDLE, 0, 0)).Position
-				local ground = groundY(middle - Vector3.new(0, 20, 0), LEG_MAX)
-				if ground then
-					local short = middle.Y - LEG_LENGTH - ground
-					if short > 0 then -- deep ground: an outcrop comes up to meet the legs
-						Kit.pillar(loose, Vector3.new(middle.X, ground - 8, middle.Z), short + 8, 36, def.theme.groundColor, palette.footing)
-					end
-					task.spawn(trackside, loose, at, rng) -- one broken thing must not stop the rest
-
-					-- marks the place for the sound of it rushing past (SoundController), which
-					-- must not depend on what happens to be hidden
-					local mark = decor(folder, Vector3.one * 6, CFrame.new(middle), Color3.new(), Enum.Material.SmoothPlastic)
-					mark.Name = "PassBy"
-					mark.Transparency = 1
-					mark.CastShadow = false
-				end
-				if i % SPOTS_PER_CHUNK == 0 or i == #spots then
-					trimShadows(loose, SPOT_SHADOW_GIRTH)
-					LodChunks.split(root, loose, FINE, BROAD)
-					loose = Instance.new("Folder")
-					task.wait()
+			local near: { CFrame }, rest: { CFrame } = {}, {}
+			for _, at in Trackside.spots(track, rng) do
+				local flat = (at.Position - start) * Vector3.new(1, 0, 1)
+				table.insert(flat.Magnitude < NEAR_START and near or rest, at)
+			end
+			for round, spots in { near, rest } do
+				if round == 2 then
+					nextCell = layGround(nextCell, math.huge)
 					if not alive() then
 						return
 					end
 				end
+				local loose = Instance.new("Folder")
+				for i, at in spots do
+					local middle = (at * CFrame.new(Trackside.MIDDLE, 0, 0)).Position
+					local ground = groundY(middle - Vector3.new(0, 20, 0), LEG_MAX)
+					if ground then
+						local short = middle.Y - LEG_LENGTH - ground
+						if short > 0 then -- deep ground: an outcrop comes up to meet the legs
+							Kit.pillar(loose, Vector3.new(middle.X, ground - 8, middle.Z), short + 8, 36, def.theme.groundColor, palette.footing)
+						end
+						task.spawn(trackside, loose, at, rng) -- one broken thing must not stop the rest
+
+						-- marks the place for the sound of it rushing past (SoundController), which
+						-- must not depend on what happens to be hidden
+						local mark = decor(folder, Vector3.one * 6, CFrame.new(middle), Color3.new(), Enum.Material.SmoothPlastic)
+						mark.Name = "PassBy"
+						mark.Transparency = 1
+						mark.CastShadow = false
+					end
+					if i % SPOTS_PER_CHUNK == 0 or i == #spots then
+						trimShadows(loose, SPOT_SHADOW_GIRTH)
+						LodChunks.split(root, loose, FINE, BROAD)
+						loose = Instance.new("Folder")
+						task.wait()
+						if not alive() then
+							return
+						end
+					end
+				end
 			end
+		end
+		layGround(nextCell, math.huge)
+		if not alive() then
+			return
 		end
 
 		-- plant props exactly on the finished terrain

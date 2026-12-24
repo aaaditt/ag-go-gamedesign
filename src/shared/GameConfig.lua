@@ -116,6 +116,40 @@ return {
 		WoodPlanks = { rough = 1, grit = 0.2, ice = 0, skid = "skidStone" },
 		Ice = { rough = 0.1, grit = 0, ice = 1, skid = "skidIce" },
 	} :: { [string]: { rough: number, grit: number, ice: number, skid: string } },
+	-- The big moments (RideSounds.client), layered from sounds used elsewhere in this file:
+	-- { asset id, loudest volume, pitch }
+	ride = {
+		-- loops, their loudness set by what the rig is doing
+		pressure = { 9119525460, 0.4 }, -- Air Hiss: steam building as you run up a cannon
+		flight = { 9120697823, 0.6 }, -- Howling Wind, Light Rumbling: fired across a gap
+		dive = { 9125629689, 0.6 }, -- Wind Whoosh, Arctic Chill: dropping fast
+		-- one-shots
+		boom = { 9113552058, 1, 0.85 }, -- Boom, Deep Resonant Impact
+		crack = { 9120016256, 0.35, 0.95 }, -- Thunder Crack: the bite on the front of the boom
+		steam = { 9125578928, 0.55, 0.95 }, -- Giant Steam Chuff: smoke out of the barrel
+		slam = { 9113552058, 0.7, 1 }, -- the boom again, touching down
+		slamBody = { 9126155907, 0.7, 0.8 }, -- Undercarriage Bump, low
+		spin = { 9126229255, 0.6, 1 }, -- Whoosh By: a trick
+		spinAir = { 9119227893, 0.3, 1 }, -- Slow Whoosh, Beefy: under it
+		chordLow = { 132377870366381, 0.45, 0.8 }, -- Clear Bell Ding, three notes of a major chord
+		chordMid = { 132377870366381, 0.4, 1 },
+		chordHigh = { 132377870366381, 0.4, 1.2 },
+		landAir = { 9125648149, 0.4, 1 }, -- Zoom Up: the boost a landed trick pays
+		thud = { 9126155907, 0.8, 0.8 }, -- Undercarriage Bump, muffled: landed mid-trick
+		jet = { 9125578928, 0.6, 1 }, -- Giant Steam Chuff: a geyser throws you
+		pop = { 9119669074, 0.7, 0.9 }, -- Suction Pop: into a bumper
+	} :: { [string]: { number } },
+	-- The moving things on the road, heard from where they are (HazardSounds.client):
+	-- { asset id, loudest volume, pitch }
+	hazards = {
+		pendulum = { 9119228137, 0.7, 0.85 }, -- Slow Whoosh, Beefy, Airy Pass By
+		roller = { 9114206844, 0.6, 0.85 }, -- Dumpster Rumble
+		stomper = { 9113552058, 0.7, 1 }, -- Boom, Deep Resonant Impact
+		sweeper = { 9120829478, 0.7, 0.9 }, -- Wood Creak
+		doors = { 9120957636, 0.5, 0.9 }, -- Wood Crash, only its first knock
+		geyser = { 9119525460, 0.6, 0.95 }, -- Air Hiss
+		bumpers = { 132377870366381, 0.6, 0.85 }, -- Clear Bell Ding, its pitch wobbled into a boing
+	} :: { [string]: { number } },
 	-- how each engine part sounds: pitch, loudness
 	engineVoice = {
 		windup = { 1.06, 0.55 },

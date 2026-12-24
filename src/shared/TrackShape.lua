@@ -239,10 +239,10 @@ local function layFork(shape: Shape, open: Open, to: CFrame, toPitch: number, to
 	-- the checkpoints of the long way round, seen from here
 	local fromNode, toNode = 0, 0
 	for i, node in shape.nodes do
-		if (flat(node.Position) - flat(p0)).Magnitude < 60 and fromNode == 0 then
+		if (node.Position - p0).Magnitude < 60 and fromNode == 0 then
 			fromNode = i
 		end
-		if (flat(node.Position) - flat(p3)).Magnitude < 60 then
+		if (node.Position - p3).Magnitude < 60 then
 			toNode = i
 		end
 	end
@@ -349,7 +349,9 @@ function TrackShape.walk(segments: { RouteKit.Segment }, start: CFrame): Shape
 				end
 				sinceNode += length
 				if sinceNode >= NODE_EVERY and steps[#steps].mid.UpVector.Y > 0.75 then
-					table.insert(shape.nodes, cursor) -- only where the road is the right way up
+					-- only where the road is the right way up; a rig that came in on its head
+					-- is by then driving the other way
+					table.insert(shape.nodes, roll == 180 and cursor * CFrame.Angles(0, math.pi, 0) or cursor)
 					sinceNode = 0
 				end
 			end

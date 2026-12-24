@@ -14,6 +14,7 @@ local HudKit = require(Shared:WaitForChild("HudKit"))
 local K = require(Shared:WaitForChild("UIKit"))
 local Prompts = require(Shared:WaitForChild("Prompts"))
 local Tracks = require(Shared:WaitForChild("Tracks"))
+local CoursePreview = require(script.Parent:WaitForChild("CoursePreview"))
 
 local player = Players.LocalPlayer
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
@@ -44,7 +45,7 @@ end
 local gui = K.screen("GroupVote", 17) -- over the results, under the menus
 
 -- ============ the vote ============
-local W, H, CARD_W, CARD_H = 756, 366, 230, 226
+local W, H, CARD_W, CARD_H = 756, 450, 230, 310
 local panel = K.panel(gui, UDim2.fromOffset(W, H), UDim2.fromScale(0.5, 0.48))
 panel.AnchorPoint = Vector2.new(0.5, 0.5)
 HudKit.fit(panel, 24)
@@ -58,7 +59,7 @@ end)
 leave.AnchorPoint = Vector2.new(1, 1)
 HudKit.squash(leave)
 
-type Card = { button: TextButton, head: Frame, name: TextLabel, world: TextLabel, double: TextLabel, votes: TextLabel, faces: Frame, ring: UIStroke }
+type Card = { button: TextButton, head: Frame, name: TextLabel, world: TextLabel, double: TextLabel, votes: TextLabel, faces: Frame, sketch: CoursePreview.Sketch, ring: UIStroke }
 local cards: { Card } = {}
 local options: { string } = {}
 
@@ -78,11 +79,12 @@ for i = 1, 3 do
 		button = b,
 		head = head,
 		ring = ring,
+		sketch = CoursePreview.sketch(b, 18, 106, CARD_W - 36, 78, 4),
 		name = K.text(head, "", 26, { Position = UDim2.fromOffset(12, 6), Size = UDim2.new(1, -24, 0, 56), FontFace = K.DISPLAY, TextWrapped = true }),
 		world = K.text(head, "", 18, { Position = UDim2.fromOffset(12, 62), Size = UDim2.new(1, -24, 0, 24), FontFace = K.BODY_BOLD }),
-		double = K.text(b, "DOUBLE COINS", 18, { Position = UDim2.fromOffset(12, 106), Size = UDim2.fromOffset(130, 28), BackgroundTransparency = 0, BackgroundColor3 = K.CORAL, FontFace = K.DISPLAY, TextXAlignment = CENTER, Visible = false }),
-		votes = K.text(b, "", 22, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 104), Size = UDim2.fromOffset(80, 30), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Right }),
-		faces = K.frame(b, UDim2.new(1, -20, 0, 80), UDim2.fromOffset(11, 142)),
+		double = K.text(b, "DOUBLE COINS", 18, { Position = UDim2.fromOffset(12, 196), Size = UDim2.fromOffset(130, 28), BackgroundTransparency = 0, BackgroundColor3 = K.CORAL, FontFace = K.DISPLAY, TextXAlignment = CENTER, Visible = false }),
+		votes = K.text(b, "", 22, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 194), Size = UDim2.fromOffset(80, 30), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Right }),
+		faces = K.frame(b, UDim2.new(1, -20, 0, 80), UDim2.fromOffset(11, 228)),
 	}
 	K.corner(cards[i].double, 6)
 	K.new("UIGridLayout", { CellSize = UDim2.fromOffset(36, 36), CellPadding = UDim2.fromOffset(9, 7), SortOrder = Enum.SortOrder.LayoutOrder }, cards[i].faces)
@@ -123,6 +125,7 @@ local function drawVote(data: any)
 		local won = picked and id == data.picked
 		local dull = picked and not won
 		card.name.Text = def.name
+		card.sketch.show(id)
 		card.world.Text = world.name
 		card.head.BackgroundColor3 = world.color:Lerp(K.INK, dull and 0.8 or 0.35)
 		card.button.BackgroundColor3 = i == mine and K.TEAL:Lerp(K.INK, 0.35) or K.INK2
@@ -142,7 +145,7 @@ local function drawVote(data: any)
 	if picked then
 		local def = Tracks.byId[data.picked]
 		heading.Text = def and def.name:upper() or "GET READY"
-		caption.Text = (WHY[data.why] or "") .. " Get ready."
+		caption.Text = (WHY[data.why] or "") .. " " .. (def and def.hook or "Get ready.")
 	else
 		heading.Text = "VOTE FOR A COURSE"
 		if #data.voters == 1 then

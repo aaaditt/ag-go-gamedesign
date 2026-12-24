@@ -1,6 +1,6 @@
 --!strict
--- The big pieces along the road: arches, supports, loop buttresses, the launch station
--- and the finish. Unless noted, `at` is the middle of the road's surface, level, looking
+-- The big pieces along the road: arches, supports, the launch station and
+-- the finish (what frames loops, funnels and pipes is in RoadArtWild). Unless noted, `at` is the middle of the road's surface, level, looking
 -- down the course. Anything over the road leaves CLEAR studs free: rigs jump and glide.
 
 local CollectionService = game:GetService("CollectionService")
@@ -259,7 +259,7 @@ function Gates.motif(pen: Pen, world: string, style: Style, at: CFrame, half: nu
 		end
 	end
 	for _, z in { -14, 14 } do
-		pen:block("Motif", Vector3.new(half * 2, 0.3, 1.6), at * CFrame.new(0, over - 0.15, z), style.edge)
+		pen:block("Motif", Vector3.new(half * 2, 0.3, 1.6), at * CFrame.new(0, over - 0.1, z), style.edge)
 	end
 end
 
@@ -309,19 +309,6 @@ local PIERS: { [string]: (Pen, Style, Tracks.Theme, CFrame, CFrame) -> () } = {
 function Gates.pier(pen: Pen, style: Style, theme: Tracks.Theme, top: CFrame, pitch: number)
 	local draw = PIERS[theme.propStyle] or PIERS.vale
 	draw(pen, style, theme, top, top * deg(pitch, 0, 0))
-end
-
--- a tower at the side of a loop. `at` is level with the hub
-function Gates.buttress(pen: Pen, style: Style, at: CFrame)
-	local TALL = 250
-	pen:block("Buttress", Vector3.new(7, TALL, 12), at * CFrame.new(0, -TALL / 2 + 8, 0), style.pier)
-	pen:block("Buttress", Vector3.new(9, 2.4, 14), at * CFrame.new(0, 9, 0), style.cap)
-	for k = 1, 3 do
-		pen:block("Buttress", Vector3.new(8, 2, 13), at * CFrame.new(0, -k * 30, 0), BRASS)
-	end
-	-- the bearing that grips the rim
-	pen:drum("Buttress", 15, 10, at, Vector3.xAxis, BRASS)
-	pen:drum("Buttress", 16, 5, at, Vector3.xAxis, INK)
 end
 
 -- ============ the two gates ============

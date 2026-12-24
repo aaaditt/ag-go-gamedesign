@@ -27,7 +27,7 @@ local CUT_1, CUT_2, LENGTH = 0.9, 1.75, 2.8 -- seconds
 -- ============ name plate ============
 local gui = K.screen("CourseIntro", 5)
 local SHOWN, AWAY = UDim2.fromScale(0.5, 0.13), UDim2.new(0.5, 0, 0, -260)
-local plate = K.frame(gui, UDim2.fromOffset(580, 142), AWAY, K.INK, 16)
+local plate = K.frame(gui, UDim2.fromOffset(720, 174), AWAY, K.INK, 16)
 plate.AnchorPoint = Vector2.new(0.5, 0)
 plate.BackgroundTransparency = 0.08
 plate.Visible = false
@@ -35,9 +35,10 @@ K.fit(plate)
 local stripe = K.frame(plate, UDim2.new(0, 10, 1, -28), UDim2.fromOffset(14, 14), K.BRASS, 5)
 local worldLabel = K.text(plate, "", 20, { Position = UDim2.fromOffset(40, 10), Size = UDim2.new(1, -60, 0, 26), FontFace = K.DISPLAY })
 local nameLabel = K.text(plate, "", 54, { Position = UDim2.fromOffset(38, 34), Size = UDim2.new(1, -58, 0, 62), FontFace = K.DISPLAY })
-local chip = K.frame(plate, UDim2.fromOffset(20, 20), UDim2.fromOffset(40, 106), K.CREAM, 10)
-local rivalLabel = K.text(plate, "", 19, { Position = UDim2.fromOffset(70, 102), Size = UDim2.fromOffset(330, 28), FontFace = K.BODY_BOLD })
-local skipLabel = K.text(plate, "", 16, { Position = UDim2.new(1, -196, 0, 102), Size = UDim2.fromOffset(180, 28), TextColor3 = K.SAND, TextXAlignment = Enum.TextXAlignment.Right })
+local hookLabel = K.text(plate, "", 20, { Position = UDim2.fromOffset(40, 98), Size = UDim2.new(1, -56, 0, 30), FontFace = K.BODY_BOLD })
+local chip = K.frame(plate, UDim2.fromOffset(20, 20), UDim2.fromOffset(40, 138), K.CREAM, 10)
+local rivalLabel = K.text(plate, "", 19, { Position = UDim2.fromOffset(70, 134), Size = UDim2.fromOffset(400, 28), FontFace = K.BODY_BOLD })
+local skipLabel = K.text(plate, "", 16, { Position = UDim2.new(1, -196, 0, 134), Size = UDim2.fromOffset(180, 28), TextColor3 = K.SAND, TextXAlignment = Enum.TextXAlignment.Right })
 
 local function showPlate(def: Tracks.TrackDef)
 	local world, rival = Tracks.WORLDS[def.world], Rivals.byId[def.rivalId]
@@ -45,6 +46,7 @@ local function showPlate(def: Tracks.TrackDef)
 	worldLabel.TextColor3 = world.color:Lerp(K.CREAM, 0.35)
 	worldLabel.Text = ("%s   COURSE %d"):format(world.name:upper(), def.order)
 	nameLabel.Text = def.name:upper()
+	hookLabel.Text = def.hook
 	chip.BackgroundColor3 = rival.color
 	rivalLabel.Text = ("Rival: %s, %s"):format(rival.name, rival.title:lower())
 	skipLabel.Text = Prompts.get("skip")
