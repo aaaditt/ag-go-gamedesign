@@ -395,7 +395,8 @@ fxRemote.OnClientEvent:Connect(function(fx: { [string]: any })
 		attackPlate("SAFE", K.TEAL, 0.7)
 	elseif action == "stalled" then
 		alarm += 1
-		attackPlate(("%s got you"):format(fx.from or "A rival"), K.CORAL:Lerp(K.INK, 0.2), 1.2, fx.gadgetId)
+		local used = Gadgets.byId[fx.gadgetId]
+		attackPlate(("%s's %s got you"):format(fx.from or "A rival", used and used.name or "gadget"), K.CORAL:Lerp(K.INK, 0.2), 1.2, fx.gadgetId)
 		Bus.fire("playerFrozen", fx.duration or 1)
 	elseif action == "hits" then
 		local names = fx.names or {}

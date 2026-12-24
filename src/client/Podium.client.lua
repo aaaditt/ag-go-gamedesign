@@ -380,7 +380,7 @@ local function show(s: Scene)
 		-- the camera: over in one sweep, then never quite still
 		local drift = math.max(t - FLY, 0)
 		local near = math.min(drift / 9, 1)
-		local eye = stage * Vector3.new(math.sin(drift * 0.16) * 7, 15 + math.sin(drift * 0.21) * 1.5, 50 - 5 * near * (2 - near))
+		local eye = stage * Vector3.new(math.sin(drift * 0.16) * 7, 15 + math.sin(drift * 0.21) * 1.5, 42 - 4 * near * (2 - near))
 		-- turned a little right, which puts the winners in the gap left of the results card
 		local shot = CFrame.lookAt(eye, stage * Vector3.new(0, 11, 0)) * CFrame.Angles(0, math.rad(-15), 0)
 		if t < FLY then

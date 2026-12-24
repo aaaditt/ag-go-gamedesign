@@ -74,16 +74,22 @@ local function learn(tip: string)
 	end
 end
 
+-- nobody reads about skids in a loop
+local function levelRoad(): boolean
+	local cam = workspace.CurrentCamera
+	return cam ~= nil and cam.CFrame.UpVector.Y > 0.85
+end
+
 -- the most useful thing to say right now, if any
 local function choose()
 	if not finished.steer and raceTime > 1.5 then
 		offer("steer", Prompts.get("steer"))
 	elseif not finished.gap and raceTime > 5 then
-		offer("gap", "Aim for the gap! The arrows behind it are a boost.")
+		offer("gap", "Dodge what swings and rolls. Glowing arrows boost you!")
 	elseif not finished.glide and missedGlide then
 		-- they just landed, so it is advice for the next jump
 		offer("glide", (Prompts.get("glide"):gsub("^You're flying! Hold", "In the air, hold")))
-	elseif not finished.skid and raceTime > 8 and math.abs(InputState.shownSteer) > 0.6 then
+	elseif not finished.skid and raceTime > 8 and math.abs(InputState.shownSteer) > 0.6 and levelRoad() then
 		offer("skid", Prompts.get("skid")) -- a skid only pays in a corner
 	elseif not finished.gadget and raceTime > 22 and ((player:GetAttribute("GadgetCharges") :: number?) or 0) > 0 then
 		local text = Prompts.get("gadget")

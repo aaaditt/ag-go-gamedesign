@@ -20,6 +20,7 @@ RoadRun.STRIP = 48 -- the strip lies this far past the stacks
 
 local FIRST, LAST = 290, 330 -- clear road at the start and before the finish
 local APART = 250
+local HAZARD_ROOM = 95 -- from anything that moves: over a second at full speed
 local CRATES, CRATES_APART = 420, 560 -- ChallengeService's rows of gadget crates
 
 function RoadRun.of(track: Instance, line: SplineUtil.Spline, courseId: string): { Run }
@@ -46,7 +47,7 @@ function RoadRun.of(track: Instance, line: SplineUtil.Spline, courseId: string):
 			end
 		end
 		for _, h in hazards do
-			if h.fork == 0 and math.abs(d - h.d) < 150 then
+			if h.fork == 0 and math.abs(d - h.d) < HAZARD_ROOM then
 				return false
 			end
 		end

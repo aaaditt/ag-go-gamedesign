@@ -32,22 +32,21 @@ local challenge: { [string]: any }? = nil
 local gui = K.screen("RaceHUD", 1)
 
 -- ============ top: clock and course bar ============
-local top = K.frame(gui, UDim2.fromOffset(560, 64), UDim2.new(0.5, 0, 0, 8), K.INK, 14)
+local top = K.frame(gui, UDim2.fromOffset(500, 40), UDim2.new(0.5, 0, 0, -49), K.INK, 12) -- up beside Roblox's own buttons, clear of the loops ahead
 top.AnchorPoint = Vector2.new(0.5, 0)
-top.BackgroundTransparency = 0.12
+top.BackgroundTransparency = 0.3
 HudKit.fit(top, 344) -- LEAVE and the settings gear sit in the corner
 local topGlide = HudKit.glide(top, UDim2.fromOffset(0, -190)) -- past Roblox's top bar too
-K.new("UIStroke", { Color = K.BRASS, Thickness = 2, Transparency = 0.35 }, top)
-local eventLabel = K.text(top, "", 18, { Position = UDim2.fromOffset(20, 6), Size = UDim2.fromOffset(180, 34), TextColor3 = K.SAND, FontFace = K.BODY_BOLD, TextTruncate = Enum.TextTruncate.AtEnd })
-local leftLabel = K.text(top, "", 18, { Position = UDim2.new(1, -200, 0, 6), Size = UDim2.fromOffset(180, 34), TextColor3 = K.SAND, FontFace = K.BODY_BOLD, TextXAlignment = Enum.TextXAlignment.Right })
-local clockLabel = K.text(top, "", 34, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0, 23), Size = UDim2.fromOffset(150, 40), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center })
+K.new("UIStroke", { Color = K.BRASS, Thickness = 2, Transparency = 0.6 }, top)
+local leftLabel = K.text(top, "", 18, { Position = UDim2.new(1, -98, 0, 0), Size = UDim2.new(0, 86, 1, 0), TextColor3 = K.SAND, FontFace = K.BODY_BOLD, TextXAlignment = Enum.TextXAlignment.Right })
+local clockLabel = K.text(top, "", 30, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, 50, 0.5, 0), Size = UDim2.fromOffset(88, 38), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center })
 local clockScale = HudKit.scaler(clockLabel)
 
-local bar = K.frame(top, UDim2.new(1, -52, 0, 8), UDim2.new(0, 22, 0, 47), K.INK3, 4)
+local bar = K.frame(top, UDim2.new(1, -228, 0, 8), UDim2.new(0, 104, 0, 16), K.INK3, 4)
 local stretch = K.frame(bar, UDim2.fromScale(1 - FINAL_STRETCH, 1), UDim2.fromScale(FINAL_STRETCH, 0), K.BRASS, 4)
 stretch.BackgroundTransparency = 0.55
 local barFill = K.frame(bar, UDim2.fromScale(0, 1), UDim2.new(), K.TEAL, 4)
-HudKit.icon(top, "flag", UDim2.fromOffset(20, 20), UDim2.new(1, -16, 0, 49), K.CREAM, K.INK)
+HudKit.icon(top, "flag", UDim2.fromOffset(20, 20), UDim2.new(1, -110, 0, 18), K.CREAM, K.INK)
 local function makeDot(size: number, color: Color3, z: number): Frame
 	local dot = K.frame(bar, UDim2.fromOffset(size, size), UDim2.fromScale(0, 0.5), color, size)
 	dot.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -95,7 +94,7 @@ end
 -- the Director decides when each is seen, on its ribbon under the clock
 local topFit = top:FindFirstChildOfClass("UIScale") :: UIScale
 local function placeUnder()
-	Director.under(math.ceil(12 + top.Size.Y.Offset * topFit.Scale))
+	Director.under(math.max(math.ceil(-45 + top.Size.Y.Offset * topFit.Scale), 6))
 end
 topFit:GetPropertyChangedSignal("Scale"):Connect(placeUnder)
 placeUnder()
@@ -153,6 +152,8 @@ end
 
 -- ============ drawing ============
 local shownPlace: number? = nil
+local leadAt: number? = nil -- since when we have been first
+local ledSaid = false
 local hotUntil = 0 -- a place just won or lost stays lit until then
 local stretched = false
 local gatesPassed, gateRun = 0, 0
@@ -172,10 +173,17 @@ local function drawPlace(place: number, total: number, now: number)
 			bigLabel.Text = HudKit.place(place) .. (gained and "!" or "")
 			bigLabel.TextColor3 = gained and K.GOOD or K.BAD
 			HudKit.punch(bigScale, gained and 1.45 or 0.75, 0.35)
-			if gained and place == 1 then
-				callout("You're in the lead!", K.BRASS, "lead", "place")
+			if before == 1 and ledSaid then
+				Director.cancel("lead")
 			end
+			ledSaid = false
 		end
+	end
+	if place ~= 1 or not leadAt then
+		leadAt = place == 1 and now or nil
+	elseif not ledSaid and now - leadAt > 1.2 and now - launchedAt > 3 then -- held, not just touched
+		ledSaid = true
+		callout("You're in the lead!", K.BRASS, "lead", "lead")
 	end
 	if now >= hotUntil then
 		bigLabel.Text = HudKit.place(place)
@@ -214,7 +222,7 @@ local function drawBar(total: number)
 	local f = math.clamp(me.dist / total, 0, 1)
 	barFill.Size = UDim2.fromScale(f, 1)
 	myDot.Position = UDim2.fromScale(f, 0.5)
-	leftLabel.Text = ("%d m to go"):format(math.floor((total - me.dist) * METRES))
+	leftLabel.Text = ("%d m"):format(math.floor((total - me.dist) * METRES))
 	local n = 0
 	for _, racer in order do
 		if racer ~= me then
@@ -393,9 +401,9 @@ Bus.on("launch", function()
 	me.dist, me.hint = 0, nil
 	table.clear(mates)
 	shownPlace, hotUntil, stretched, gatesPassed, gateRun = nil, 0, false, 0, 0
+	leadAt, ledSaid = nil, false
 	stretch.BackgroundTransparency = 0.55
 	barFill.BackgroundColor3 = K.TEAL
-	eventLabel.Text = challenge and challenge.name or "Grand Race"
 	local plateWanted = setUpPlate()
 	redraw()
 	-- GO! has the screen first, then the instruments arrive one after the other

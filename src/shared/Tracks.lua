@@ -222,16 +222,16 @@ local Tracks: { TrackDef } = {
 		route = routeOf("e1t1"),
 	},
 	{
-		id = "e1t2", name = "Millrace Coil", world = 1, order = 2, theme = VALE, rivalId = "bram", rivalCruise = 45, timeLimit = 95,
+		id = "e1t2", name = "Millrace Coil", world = 1, order = 2, theme = VALE, rivalId = "bram", rivalCruise = 45, timeLimit = 110,
 		route = routeOf("e1t2"),
 	},
 	{
-		id = "e1t3", name = "The Big Wheel", world = 1, order = 3, theme = VALE, rivalId = "junia", rivalCruise = 46, timeLimit = 110,
+		id = "e1t3", name = "The Big Wheel", world = 1, order = 3, theme = VALE, rivalId = "junia", rivalCruise = 46, timeLimit = 130,
 		route = routeOf("e1t3"),
 	},
 	-- ============ World 2: Kiln Canyon ============
 	{
-		id = "e2t1", name = "Clay Chute", world = 2, order = 1, theme = KILN, rivalId = "corvin", rivalCruise = 48, timeLimit = 110,
+		id = "e2t1", name = "Clay Chute", world = 2, order = 1, theme = KILN, rivalId = "corvin", rivalCruise = 48, timeLimit = 120,
 		route = routeOf("e2t1"),
 	},
 	{
@@ -248,7 +248,7 @@ local Tracks: { TrackDef } = {
 		route = routeOf("e3t1"),
 	},
 	{
-		id = "e3t2", name = "Icebreaker", world = 3, order = 2, theme = LANTERN, rivalId = "tobias", rivalCruise = 53, timeLimit = 125,
+		id = "e3t2", name = "Icebreaker", world = 3, order = 2, theme = LANTERN, rivalId = "tobias", rivalCruise = 53, timeLimit = 130,
 		route = routeOf("e3t2"),
 	},
 	{

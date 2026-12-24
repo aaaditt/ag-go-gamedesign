@@ -251,6 +251,14 @@ local function lay(track: Instance, line: SplineUtil.Spline, start: CFrame, def:
 	local out: { Placed } = {}
 	local shape = TrackShape.walk(def.route.segments, start)
 	local forks = RaceLine.forksOf(track, line)
+	-- a new road every day: what stands at each place may swap sides and keeps another time
+	local rng = Random.new(def.world * 31 + def.order * 7 + ((workspace:GetAttribute("RoadDay") :: number?) or 0) * 101)
+	local today: { [string]: { side: number, later: number } } = {}
+	for _, want in def.route.hazards or {} do
+		if not today[want.at] then
+			today[want.at] = { side = rng:NextInteger(0, 1) * 2 - 1, later = rng:NextNumber() }
+		end
+	end
 	for n, want in def.route.hazards or {} do
 		local function skip(why: string)
 			warn(("%s: hazard %d (%s at %s) left out: %s"):format(def.id, n, tostring(want.kind), tostring(want.at), why))
@@ -306,9 +314,9 @@ local function lay(track: Instance, line: SplineUtil.Spline, start: CFrame, def:
 			curl = step.curl,
 			d = downLine(on, cf * Vector3.new(0, RaceLine.HEIGHT - 1.5, 0), about, 220),
 			fork = which,
-			lane = want.lane or 0,
+			lane = (want.lane or 0) * today[want.at].side,
 			period = period > 0 and period or KINDS[want.kind],
-			phase = want.phase or 0,
+			phase = ((want.phase or 0) + today[want.at].later) % 1,
 			size = size,
 			reach = 0,
 			depth = 0,

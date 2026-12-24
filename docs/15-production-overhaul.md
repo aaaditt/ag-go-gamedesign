@@ -361,3 +361,21 @@ centre-line dashes, or reduce `BOT_COUNT`.
   Tested on the final build: autopilot on all 12 courses, no respawns, 43 to 54 fps; three
   clients voting, racing e4t3 and starting a rematch.
   Last blind reviews (before surprise crates): critic 3.5, young player 3.5 out of 5.
+- 2026-12-24: **P25: the road goes mad.** Aadit: "it's just left, right... go completely
+  crazy". Every course is new, each built round one idea (docs/18 is the guide to making them).
+  Road: `TrackShape` turns a route into pure geometry: coils, funnels, pipes you can drive
+  all the way round, half loops that leave you on your head, plunges, cannons, wall rides,
+  barrel rolls, canyon leaps, changing width, and one shortcut a course. A cannon's ramp
+  carries the exact launch that ends on the far side. `tools/tracklint.py` runs the same code
+  offline and draws each course (`--draw`).
+  On it: `Hazards` (pendulum, roller, stomper, sweeper, doors, geyser, bumpers), the same for
+  everyone by the server clock, swapping sides and timing each day; `SetPieces` per course;
+  painted roads in place of stock materials; finished loop undersides.
+  To do: tricks in the air (tap skid) pay a boost; a stunt score with a best per course; the
+  Duo paint after three group races with one friend; a horn or victory pose with each day's paint.
+  Reviewed: young player 4 (was 3.5), critic 3.5 (unchanged). Acted on: race bar moved up
+  beside Roblox's buttons, rigs right beside the camera fade, "in the lead" waits until you
+  hold it, a hit names the gadget, no skid tip in a loop, nearer podium, lighter crevasse.
+  Not done: road wear and joints, more difference between the worlds' funnels and coils.
+  Data deletion: `duos` in WorksProfiles_v1 holds friends' user ids as keys, so a request
+  from one player also means removing their id from their friends' saves.

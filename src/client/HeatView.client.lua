@@ -953,7 +953,9 @@ RunService.RenderStepped:Connect(function(dt)
 		if hide ~= bot.hidden then
 			bot.hidden = hide
 		end
-		local veil = hide and 1 or 0
+		-- right beside the camera a rig fills half the view: let the road show through it
+		local close = (20 - (eye - bot.root.Position).Magnitude) / 8
+		local veil = hide and 1 or math.floor(math.clamp(close, 0, 1) * 3 + 0.5) / 4
 		if bot.veil ~= veil then -- a few quick steps, so nobody pops
 			bot.veil = math.clamp(veil, bot.veil - 0.5, bot.veil + 0.5)
 			fade(bot.shownBody, bot.veil)
