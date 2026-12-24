@@ -32,6 +32,64 @@ export type Area = {
 	lobby: Vector3,
 }
 
+-- one flat triangle, out of two wedges
+local function facet(folder: Folder, a: Vector3, b: Vector3, c: Vector3, color: Color3)
+	local ab, ac, bc = b - a, c - a, c - b
+	-- `a` goes opposite the longest side
+	if ab.Magnitude > ac.Magnitude and ab.Magnitude > bc.Magnitude then
+		a, c = c, a
+	elseif ac.Magnitude > bc.Magnitude then
+		a, b = b, a
+	end
+	ab, ac, bc = b - a, c - a, c - b
+	local right = ac:Cross(ab).Unit
+	local up = bc:Cross(right).Unit
+	local back = bc.Unit
+	local tall = math.abs(ab:Dot(up))
+	for i, side in { ab, ac } do
+		local flip = i == 1 and 1 or -1
+		local w = Instance.new("WedgePart")
+		w.Name = "Facet"
+		w.Anchored = true
+		w.CanCollide, w.CanQuery, w.CanTouch = false, false, false
+		w.Material = PLASTIC
+		w.Color = color
+		w.Size = Vector3.new(6, tall, math.abs(side:Dot(back)))
+		w.CFrame = CFrame.fromMatrix(a + side / 2, right * flip, up, back * flip)
+		w.Parent = folder
+	end
+end
+
+-- A mountain with a broken crest and shoulders, seen only from the course (-Z of `cf`).
+-- Faces turned to the left are lighter, which is what makes it read as rock at this range.
+local CREST = { 0.3, 0.86, 1, 0.55, 0.24 }
+local function massif(folder: Folder, cf: CFrame, rng: Random, wide: number, rise: number, foot: number, color: Color3, snow: Color3?)
+	local rows: { { Vector3 } } = { {}, {}, {} }
+	local mirrored = rng:NextNumber() < 0.5
+	for i = 1, 5 do
+		local x = (i - 3) / 4 * wide
+		local high = CREST[mirrored and 6 - i or i] * rng:NextNumber(0.85, 1.1) * rise
+		local off = rng:NextNumber(-0.07, 0.07) * wide
+		rows[1][i] = cf * Vector3.new(x + off, high, 90)
+		-- shoulders: every other one a spur that comes forward
+		local spur = i % 2 == 0
+		rows[2][i] = cf * Vector3.new(x * 1.12 - off * 0.5, high * (spur and 0.62 or 0.42), spur and -110 or -10)
+		rows[3][i] = cf * Vector3.new(x * 1.3, foot, spur and -320 or -230)
+	end
+	for r = 1, 2 do
+		for i = 1, 4 do
+			local a, b, c, d = rows[r][i], rows[r][i + 1], rows[r + 1][i], rows[r + 1][i + 1]
+			local pairsOf = (i + r) % 2 == 0 and { { a, b, c }, { b, d, c } } or { { a, b, d }, { a, d, c } }
+			for _, t in pairsOf do
+				local normal = (t[2] - t[1]):Cross(t[3] - t[1]).Unit
+				local lit = math.abs(normal.Y) * 0.25 + (normal:Dot(cf.RightVector) * (normal.Y < 0 and -1 or 1)) * 0.45
+				local base = r == 1 and snow or color
+				facet(folder, t[1], t[2], t[3], lit > 0 and base:Lerp(rgb(255, 250, 240), math.min(lit, 0.4) * 0.6) or base:Lerp(rgb(40, 44, 84), math.min(-lit, 0.4) * 0.7))
+			end
+		end
+	end
+end
+
 -- `cf` looks at the course from outside, at the height of the road nearby
 local function ridge(folder: Folder, cf: CFrame, rng: Random, look: Look)
 	local color = Kit.tint(rng, look.far:Lerp(look.haze, rng:NextNumber(0, 0.3)), 0.04)
@@ -49,12 +107,7 @@ local function ridge(folder: Folder, cf: CFrame, rng: Random, look: Look)
 		ellipsoid(folder, Vector3.new(wide * 1.35, step * 1.1, 520), cf * CFrame.new(0, -step * 0.12, 0), color:Lerp(rgb(150, 78, 60), 0.25), PLASTIC)
 		decor(folder, Vector3.new(wide * 0.62, rise - step, 250), cf * CFrame.new(rng:NextNumber(-0.15, 0.15) * wide, (rise + step) / 2, 0), color:Lerp(look.haze, 0.18), PLASTIC)
 	elseif look.style == "lantern" then -- sharp peaks with snow on top
-		local top = rise * 1.25
-		local tall = math.min(2000, top - foot) -- a part can be no taller
-		foot = top - tall
-		local turned = cf * CFrame.Angles(0, math.rad(90), 0)
-		Kit.gable(folder, turned * CFrame.new(0, foot, 0), 300, wide * 1.3, tall, color, PLASTIC)
-		Kit.gable(folder, turned * CFrame.new(0, foot + tall * 0.76, 0), 312, wide * 1.3 * 0.25, tall * 0.25, color:Lerp(rgb(214, 226, 250), 0.6), PLASTIC)
+		massif(folder, cf, rng, wide * 1.15, rise * 1.2, math.max(foot, -900), color, color:Lerp(rgb(214, 226, 250), 0.62))
 	elseif look.style == "reef" then -- sea stacks
 		for k = -1, 1 do
 			local top = rise * rng:NextNumber(0.45, 1)
@@ -62,7 +115,10 @@ local function ridge(folder: Folder, cf: CFrame, rng: Random, look: Look)
 			local stack = cf * CFrame.new(k * wide * 0.32, (top + foot) / 2, rng:NextNumber(-60, 60)) * CFrame.Angles(0, 0, rng:NextNumber(-0.05, 0.05))
 			decor(folder, Vector3.new(top - foot, w, w), stack * Kit.UP, color, PLASTIC, Kit.CYL)
 		end
-	else -- round downs, one behind the other
+	else -- round downs, one behind the other, and here and there a real mountain behind
+		if rng:NextNumber() < 0.4 then
+			massif(folder, cf * CFrame.new(0, 0, 330), rng, wide * 1.1, rise * 1.5, math.max(foot, -900), color:Lerp(rgb(120, 140, 176), 0.35):Lerp(look.haze, 0.2))
+		end
 		for k = 0, 1 do
 			local tall = math.min(2000, 1300 + rise)
 			local down = cf * CFrame.new((k - 0.5) * wide * 0.8, rise * (1 - k * 0.35) - tall / 2, -k * 110)

@@ -140,10 +140,10 @@ local function eligible(player: Player, def: Challenges.ChallengeDef?): (boolean
 		return true, nil
 	end
 	-- a group race can bring you to a course you haven't opened yet
-	if not Tracks.worldUnlocked(Tracks.byId[def.trackId].world, (player:GetAttribute("TotalStars") :: number?) or 0) then
+	if not Tracks.openTo(def.trackId, (player:GetAttribute("TotalStars") :: number?) or 0) then
 		return false, "You haven't opened this course yet. Pick another from the map."
 	end
-	if ((player:GetAttribute("Rating") :: number?) or 0) < def.ratingRequired then
+	if not Challenges.rated(def, (player:GetAttribute("Rating") :: number?) or 0) then
 		return false, ("This event needs a rig rated %d."):format(def.ratingRequired)
 	end
 	return true, nil

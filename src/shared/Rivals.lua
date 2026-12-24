@@ -98,14 +98,35 @@ local STARTER_PAINTS = {
 	{ id = "cream", name = "Primer Cream", color = Color3.fromRGB(238, 218, 180) },
 }
 
+-- Prizes: for coming back on so many days, or for medals. Each leaves a ribbon of light
+-- behind the rig, in two colours, which everyone in the race can see.
+export type PrizePaint = { id: string, name: string, color: Color3, days: number?, medals: number?, ribbon: { Color3 } }
+local PRIZE_PAINTS: { PrizePaint } = {
+	{ id = "sherbet", name = "Sherbet", days = 3, color = rgb(255, 150, 176), ribbon = { rgb(255, 214, 120), rgb(255, 110, 160) } },
+	{ id = "comet", name = "Comet", days = 7, color = rgb(74, 92, 214), ribbon = { rgb(150, 250, 255), rgb(120, 90, 255) } },
+	{ id = "bronzeleaf", name = "Bronze Leaf", medals = 15, color = rgb(176, 112, 64), ribbon = { rgb(255, 190, 120), rgb(190, 96, 50) } },
+	{ id = "goldleaf", name = "Gold Leaf", medals = 60, color = rgb(244, 196, 70), ribbon = { rgb(255, 244, 180), rgb(255, 176, 40) } },
+}
+local prizeById: { [string]: PrizePaint } = {}
+for _, p in PRIZE_PAINTS do
+	prizeById[p.id] = p
+end
+local function prizeWon(p: PrizePaint, days: number, medals: number): boolean
+	return (p.days ~= nil and days >= p.days) or (p.medals ~= nil and medals >= p.medals)
+end
+
 local function paintColor(id: string?): Color3
 	for _, p in STARTER_PAINTS do
 		if p.id == id then
 			return p.color
 		end
 	end
+	local prize = id and prizeById[id]
+	if prize then
+		return prize.color
+	end
 	local r = id and byId[id]
 	return r and r.color or STARTER_PAINTS[1].color
 end
 
-return { list = list, byId = byId, byName = byName, STARTER_PAINTS = STARTER_PAINTS, DEFAULT_PAINT = "coral", paintColor = paintColor }
+return { PRIZE_PAINTS = PRIZE_PAINTS, prizeById = prizeById, prizeWon = prizeWon, list = list, byId = byId, byName = byName, STARTER_PAINTS = STARTER_PAINTS, DEFAULT_PAINT = "coral", paintColor = paintColor }

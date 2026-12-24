@@ -25,7 +25,7 @@ selectTrackRemote.OnServerEvent:Connect(function(player, trackId)
 		return
 	end
 	local stars = (player:GetAttribute("TotalStars") :: number?) or 0
-	if not Tracks.worldUnlocked(def.world, stars) and not player:GetAttribute("AdminUnlockAll") then
+	if not Tracks.openTo(def.id, stars) and not player:GetAttribute("AdminUnlockAll") then
 		return
 	end
 	if RaceState.inActiveGroup(player) then

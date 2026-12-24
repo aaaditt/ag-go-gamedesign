@@ -331,7 +331,7 @@ local function trayFor(which: string): Tray
 	trays[which] = tray
 	if which == "paint" then
 		local function pot(id: string, name: string, color: Color3)
-			local card = makeCard(tray, id, name, 122, 87, 4, 10)
+			local card = makeCard(tray, id, name, 96, 87, 5, 9)
 			card.name.Visible = false -- the ticket below says it, larger
 			card.holder.Size = UDim2.new(1, -8, 1, -36)
 			card.holder.BackgroundTransparency = 0
@@ -339,6 +339,9 @@ local function trayFor(which: string): Tray
 			K.corner(card.holder, 6)
 		end
 		for _, p in Rivals.STARTER_PAINTS do
+			pot(p.id, p.name, p.color)
+		end
+		for _, p in Rivals.PRIZE_PAINTS do
 			pot(p.id, p.name, p.color)
 		end
 		for _, r in Rivals.list do
@@ -563,6 +566,17 @@ local function paintInfo(id: string): (string, string, boolean, string)
 		if p.id == id then
 			return p.name, "Yours from the start.", true, "Yours"
 		end
+	end
+	local prize = Rivals.prizeById[id]
+	if prize then
+		local days = (player:GetAttribute("DaysVisited") :: number?) or 0
+		local medals = (player:GetAttribute("MedalTotal") :: number?) or 0
+		local got, need = prize.days and days or medals, prize.days or prize.medals or 0
+		if Rivals.prizeWon(prize, days, medals) or player:GetAttribute("AdminUnlockAll") == true then
+			return prize.name, "A prize paint. It leaves two ribbons of light behind your rig.", true, "Yours"
+		end
+		local how = prize.days and ("Play on %d different days"):format(need) or ("Collect %d medals"):format(need)
+		return prize.name, ("%s to win it. It leaves ribbons of light behind your rig. %d of %d so far."):format(how, got, need), false, ("%d of %d"):format(got, need)
 	end
 	local r = Rivals.byId[id]
 	local wins = K.json(player:GetAttribute("RivalWinsJson"))[id] or 0

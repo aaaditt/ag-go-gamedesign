@@ -66,7 +66,7 @@ local rng = Random.new()
 -- ============ who may race what ============
 local function mayRace(player: Player, id: string): boolean
 	local stars = (player:GetAttribute("TotalStars") :: number?) or 0
-	return player:GetAttribute("AdminUnlockAll") == true or Tracks.worldUnlocked(Tracks.byId[id].world, stars)
+	return player:GetAttribute("AdminUnlockAll") == true or Tracks.openTo(id, stars)
 end
 
 local function openToAll(gate: Gate, id: string): boolean

@@ -30,6 +30,7 @@ return {
 		gatePassed = { 9126073001, 0.5 }, -- Bell Tone Ding
 		gateMissed = { 91501650514390, 0.4 }, -- Error Buzz
 		star = { 9126073318, 0.6 }, -- Bell Tone Ding, longer
+		bump = { 9126155907, 0.7 }, -- Undercarriage Bump: rig against rig, and lower against a wall
 		land = { 9126155907, 0.5 }, -- Undercarriage Bump
 		finishWin = { 9120974700, 0.7 }, -- crowd surge
 		finishLose = { 96795857757261, 0.4 }, -- Power Down

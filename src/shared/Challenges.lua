@@ -30,10 +30,10 @@ local RUNG = { 0, 8, 16, 24, 32, 45 }
 -- Gold, in seconds, for a clean run in the starter rig: measured with Autopilot, which never
 -- skids or uses a gadget. Measure again when a course or the driving changes.
 local GOLD = {
-	e1t1 = 46, e1t2 = 56, e1t3 = 50.5,
-	e2t1 = 56.5, e2t2 = 68, e2t3 = 63.5,
-	e3t1 = 67.5, e3t2 = 65, e3t3 = 88,
-	e4t1 = 53.5, e4t2 = 57, e4t3 = 89.5,
+	e1t1 = 45.5, e1t2 = 54, e1t3 = 42.5,
+	e2t1 = 54, e2t2 = 66.5, e2t3 = 57,
+	e3t1 = 61.5, e3t2 = 58, e3t3 = 79.5,
+	e4t1 = 50.5, e4t2 = 51.5, e4t3 = 81.5,
 }
 local MEDAL_SLACK = { 1.3, 1.1, 1 } -- bronze, silver, gold
 local MODE_SLACK = { CogRush = 1.15, GateRun = 1.1 } -- cogs and gates pull you off the fast line
@@ -114,7 +114,13 @@ local function medalsFrom(bestTimes: { [string]: number }): ({ [string]: number 
 	return medals, total
 end
 
+-- Can a rig of this rating enter? Anyone may, in the Grand Race on the course of the week.
+local function rated(def: ChallengeDef, rating: number): boolean
+	return rating >= def.ratingRequired or (def.mode == "GrandRace" and workspace:GetAttribute("WeeklyCourse") == def.trackId)
+end
+
 return {
+	rated = rated,
 	byId = byId,
 	ladderFor = ladderFor,
 	DEFAULT = Tracks.DEFAULT .. "_race",

@@ -51,8 +51,20 @@ return {
 	},
 
 	-- Boost pads
-	BoostPadSpeed = 78,
+	BoostPadLift = 1.22, -- times the rig's own downhill ceiling, so a pad is felt in any rig
 	BoostPadDuration = 1.5,
+
+	-- Loops: what you carry in is what you keep, and you are thrown out of the far side
+	LoopSpeed = 64, -- never slower than this on the climb, unless braking
+	LoopPull = 80, -- studs/s^2 up to it
+	LoopExitLift = 1.12, -- times the downhill ceiling
+	LoopExitDuration = 1.1,
+
+	-- Contact with rivals and walls
+	BumpPush = 26, -- studs/s sideways, dying away
+	BumpFade = 5, -- /s
+	BumpCost = 0.94, -- speed kept
+	CrashFrom = 13, -- studs/s into a wall before it counts as a hit
 
 	-- Glide (airborne, hold Space)
 	GlideFallSpeed = 14, -- max fall rate while gliding (studs/s)

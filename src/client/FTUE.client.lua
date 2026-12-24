@@ -34,6 +34,12 @@ local function tutorialDone(): boolean
 	return K.json(player:GetAttribute("SettingsJson")).tutorialDone == true
 end
 
+-- skidding is the one thing worth nagging about: it comes up again in later races until
+-- they have had a boost out of it
+local function skidKnown(): boolean
+	return K.json(player:GetAttribute("SettingsJson")).skidKnown == true
+end
+
 local function calm(): boolean
 	return racing and not lastStretch and airTime < 0.35 and not State.wrongWay and os.clock() > busyUntil
 end
@@ -80,6 +86,9 @@ end
 
 Bus.on("launch", function()
 	racing, raceTime = true, 0
+	if not skidKnown() then
+		finished.skid, read.skid = nil, nil -- once more this race
+	end
 	airTime, missedGlide, busyUntil, lastStretch = 0, false, 0, false
 end)
 Bus.on("reset", function()
@@ -96,6 +105,9 @@ Bus.on("airborne", function()
 end)
 Bus.on("skidBoost", function()
 	learn("skid")
+	if not skidKnown() then
+		saveRemote:FireServer(HttpService:JSONEncode({ skidKnown = true }))
+	end
 end)
 Bus.on("gadgetUsed", function()
 	learn("gadget")
@@ -129,8 +141,12 @@ RunService.Heartbeat:Connect(function(dt)
 	if current and not Director.has("tip") then
 		current = nil -- it was dropped while it waited
 	end
-	if not current and calm() and not tutorialDone() then
-		choose()
+	if not current and calm() then
+		if not tutorialDone() then
+			choose()
+		elseif not finished.skid and not skidKnown() and raceTime > 5 and math.abs(InputState.shownSteer) > 0.5 then
+			offer("skid", Prompts.get("skid"))
+		end
 	end
 end)
 

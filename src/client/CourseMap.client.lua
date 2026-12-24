@@ -346,6 +346,9 @@ local goNote = K.text(ticket, "", 22, { Position = UDim2.fromOffset(1006, 106), 
 local function isOpen(world: number): boolean
 	return player:GetAttribute("AdminUnlockAll") == true or Tracks.worldUnlocked(world, (player:GetAttribute("TotalStars") :: number?) or 0)
 end
+local function isCourseOpen(id: string): boolean -- the course of the week always is
+	return player:GetAttribute("AdminUnlockAll") == true or Tracks.openTo(id, (player:GetAttribute("TotalStars") :: number?) or 0)
+end
 local function clock(seconds: number): string
 	return ("%d:%05.2f"):format(seconds // 60, seconds % 60)
 end
@@ -401,7 +404,7 @@ refresh = function()
 	end
 	for _, t in Tracks.list do
 		local node = nodes[t.id]
-		local open = isOpen(t.world)
+		local open = isCourseOpen(t.id)
 		local got, of = 0, 0
 		for _, c in Challenges.ladderFor(t.id) do
 			got += starsBy[c.id] or 0
@@ -448,13 +451,23 @@ refresh = function()
 	local featured = type(week) == "string" and Tracks.byId[week]
 	weekRibbon.Visible = featured ~= nil and featured ~= false
 	if featured then
-		local open = isOpen(featured.world)
+		local open = isCourseOpen(featured.id)
 		weekRibbon.BackgroundColor3 = open and K.CORAL or K.INK3
 		weekLock.Visible = not open
 		weekText.Text = open and ("THIS WEEK: double coins on %s%s"):format(featured.name, timeLeft())
 			or ("Locked: double coins on %s%s"):format(featured.name, timeLeft())
 	end
 end
+
+-- its flag may be under a closed world's cover, so the ribbon picks it too
+local weekPick = K.new("TextButton", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "", ZIndex = 5 }, weekRibbon) :: TextButton
+weekPick.Activated:Connect(function()
+	local week = workspace:GetAttribute("WeeklyCourse")
+	if type(week) == "string" and Tracks.byId[week] then
+		chosen = week
+		refresh()
+	end
+end)
 
 local queued = false
 local function queueDraw()

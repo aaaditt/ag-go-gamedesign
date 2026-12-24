@@ -38,7 +38,7 @@ GEN = dict(
     START_Z=-20,
 )
 # ---- kart constants (Tuning.lua) ----
-KART = dict(AIR_GRAVITY=80, JUMP_LAUNCH_SPEED=70, JUMP_LIFT=0, MAX_SPEED=80, FALL_Y=-120)
+KART = dict(AIR_GRAVITY=80, JUMP_LAUNCH_SPEED=70, JUMP_LIFT=0, MAX_SPEED=126, FALL_Y=-120)
 CASUAL_AVG_SPEED = 50  # studs/s, for lap-time estimates
 CROSS_VERTICAL_CLEARANCE = 16  # road-to-road studs a kart needs to pass under
 MIN_JUMP_CLEARANCE = 3

@@ -316,7 +316,7 @@ end
 function Gates.finish(pen: Pen, style: Style, theme: Tracks.Theme, pad: CFrame)
 	local at = pad * CFrame.new(0, 1.5, 0)
 	local line = pen:block("FinishLine", Vector3.new(76, 0.3, 8), at * CFrame.new(0, 0.05, 21), { color = CREAM, material = M.SmoothPlastic })
-	Kit.chequers(line, Enum.NormalId.Top, 19, 2, INK.color)
+	Kit.chequers(line, Enum.NormalId.Top, 2, 19, INK.color)
 	gate(pen, style, at * CFrame.new(0, 0, 20), "FINISH", "FinishBanner")
 
 	for i, side in { -1, 1 } do

@@ -86,6 +86,30 @@ local function buildKart(player: Player): Model
 		levels = levels, -- upgrades show as finer metal
 	}, true)
 
+	-- a prize paint trails two ribbons of light
+	local prize = Rivals.prizeById[card and card.paint or ""]
+	for _, side in prize and { -1, 1 } or {} do
+		local ends = {}
+		for i, y in { 0.2, 1.1 } do
+			local at = Instance.new("Attachment")
+			at.Name = "Ribbon"
+			at.Position = Vector3.new(side * (4.2 - i), y, 4.4) -- on a slant, so it shows from behind
+			at.Parent = chassis
+			ends[i] = at
+		end
+		local ribbon = Instance.new("Trail")
+		ribbon.Name = "Ribbon"
+		ribbon.Attachment0, ribbon.Attachment1 = ends[1], ends[2]
+		ribbon.Color = ColorSequence.new((prize :: Rivals.PrizePaint).ribbon[1], (prize :: Rivals.PrizePaint).ribbon[2])
+		ribbon.Transparency = NumberSequence.new(0.1, 1)
+		ribbon.WidthScale = NumberSequence.new(1, 0.2)
+		ribbon.LightEmission = 0.25
+		ribbon.LightInfluence = 0
+		ribbon.Lifetime = 0.55
+		ribbon.MinLength = 0.5
+		ribbon.Parent = chassis
+	end
+
 	local seat = Instance.new("Seat")
 	seat.Size = Vector3.new(3, 1, 3)
 	seat.Color = Color3.fromRGB(50, 50, 50)

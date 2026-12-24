@@ -19,11 +19,10 @@ local plate = K.frame(gui, UDim2.fromOffset(372, 128), UDim2.new(), K.INK, 16)
 plate.AnchorPoint = Vector2.new(0.5, 0)
 K.fit(plate)
 local glide = HudKit.glide(plate, UDim2.fromOffset(0, -290))
--- between the times board (left) and the results card (right); a small screen has no room
--- there, so over the board
+-- on the left, where the times board comes out later: never over the podium
 local function place()
 	local narrow = workspace.CurrentCamera.ViewportSize.X < 1000
-	glide.moveTo(narrow and UDim2.fromOffset(126, 12) or UDim2.new(0.4, 0, 0, 20))
+	glide.moveTo(narrow and UDim2.fromOffset(126, 12) or UDim2.fromOffset(212, 150))
 end
 workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(place)
 place()

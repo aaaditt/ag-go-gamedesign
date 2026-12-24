@@ -33,6 +33,8 @@ K.list(rows, 6)
 
 local chosen: string? = nil
 local inPlay = false
+local showAll = false -- newcomers see one event until they ask for the rest
+local NEW = 9 -- stars
 
 local function pick(def: Challenges.ChallengeDef)
 	chosen = def.id
@@ -74,7 +76,7 @@ local function drawOne(trackId: string, double: boolean)
 		local i = at
 		repeat
 			i = (i + by - 1) % #ladder + 1
-		until i == at or all or rating >= ladder[i].ratingRequired
+		until i == at or all or Challenges.rated(ladder[i], rating)
 		if i ~= at then
 			pick(ladder[i])
 		end
@@ -102,11 +104,23 @@ function draw()
 	title.Size = UDim2.new(1, double and -146 or -32, 0, 36)
 	weekly.Visible = double
 	if small() then
+		panel.Size = UDim2.fromOffset(340, 500)
 		drawOne(trackId, double)
 		return
 	end
+	local few = not showAll and ((player:GetAttribute("TotalStars") :: number?) or 0) < NEW
+	panel.Size = UDim2.fromOffset(340, few and 236 or 500)
+	if few then
+		K.button(rows, "MORE EVENTS", UDim2.new(1, 0, 0, 52), UDim2.new(), K.INK3, function()
+			showAll = true
+			draw()
+		end).LayoutOrder = 99
+	end
 	for i, def in Challenges.ladderFor(trackId) do
-		local locked = rating < def.ratingRequired and not player:GetAttribute("AdminUnlockAll")
+		if few and def.id ~= chosen then
+			continue
+		end
+		local locked = not Challenges.rated(def, rating) and not player:GetAttribute("AdminUnlockAll")
 		local on = def.id == chosen
 		local got = (stars[def.id] :: number?) or 0
 		local best = bests[def.id]
@@ -191,9 +205,11 @@ Bus.on("playMode", function(active: boolean)
 		Bus.fire("challenge", Challenges.ladderFor(Course.idOf(player))[1])
 	end
 end)
-Bus.on("launch", function()
-	panel.Visible = false
-end)
+for _, event in { "chargeStart", "launch" } do -- steam is building: show them the grid
+	Bus.on(event, function()
+		panel.Visible = false
+	end)
+end
 Bus.on("reset", function()
 	panel.Visible = inPlay and not player:GetAttribute("InGroupRace")
 	if panel.Visible then

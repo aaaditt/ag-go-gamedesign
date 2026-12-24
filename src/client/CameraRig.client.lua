@@ -51,6 +51,18 @@ end)
 Bus.on("powerBoost", function()
 	punch(0.7, 8, 3)
 end)
+Bus.on("loopDone", function()
+	punch(0.5, 8, 3)
+end)
+local jolt = 0 -- studs sideways from a hit, springing back
+Bus.on("crash", function(impact: number, side: number)
+	punch(math.clamp(impact / 25, 0.5, 1.6), 0, 0)
+	jolt = side * math.clamp(impact / 22, 0.4, 1.6)
+end)
+Bus.on("bump", function(away: Vector3)
+	punch(0.6, 0, 0)
+	jolt = -away:Dot(camera.CFrame.RightVector) * 0.9
+end)
 Bus.on("landed", function(impact: number)
 	punch(math.clamp(impact / 60, 0.2, 1.2), 0, 0)
 	dipSpeed = -math.clamp(impact * 0.4, 6, 30)
@@ -58,11 +70,12 @@ end)
 
 -- after the line: circle the rig, held left of centre to leave room for the results
 local finishedAt: number? = nil
+local cutToFinish = false
 Bus.on("finished", function()
 	finishedAt = os.clock()
 end)
 local function fresh()
-	finishedAt = nil
+	finishedAt, cutToFinish = nil, false
 	smoothedPos = nil
 	shake, kick, stretch, dip, dipSpeed = 0, 0, 0, 0, 0
 end
@@ -100,12 +113,16 @@ RunService.RenderStepped:Connect(function(dt)
 	camera.CameraType = Enum.CameraType.Scriptable
 	if finishedAt then
 		local t = os.clock() - finishedAt
-		local turn = CFrame.fromOrientation(0, select(2, chassis.CFrame:ToOrientation()) + math.pi * 0.85 + t * 0.22, 0)
-		local eye = chassis.Position + turn:VectorToWorldSpace(Vector3.new(0, 7, 24))
-		local shot = CFrame.lookAt(eye, chassis.Position + Vector3.new(0, 1, 0))
-		shot *= CFrame.Angles(0, math.rad(-9), 0)
+		-- low and close in front, looking up past the driver at the gate and one stand
+		local turn = CFrame.fromOrientation(0, select(2, chassis.CFrame:ToOrientation()) + math.pi * 0.86 + t * 0.06, 0)
+		local eye = chassis.Position + turn:VectorToWorldSpace(Vector3.new(0, 2.6, 17))
+		local shot = CFrame.lookAt(eye, chassis.Position + Vector3.new(0, 7.5, 0))
+		if not cutToFinish then -- a cut: swinging round took longer than the moment lasts
+			cutToFinish = true
+			camera.CFrame = shot
+		end
 		camera.CFrame = camera.CFrame:Lerp(shot, 1 - math.exp(-5 * dt))
-		camera.FieldOfView += (60 - camera.FieldOfView) * (1 - math.exp(-5 * dt))
+		camera.FieldOfView = 74
 		return
 	end
 
@@ -168,7 +185,8 @@ RunService.RenderStepped:Connect(function(dt)
 		local roll = -math.rad(Tuning.CameraRollDeg) * lean * (State.drifting and 1.7 or 1)
 		-- smooth noise, not random jumps: it rattles instead of flickering
 		local t = os.clock() * 22
-		shot *= CFrame.new(math.noise(t, 1.5) * s, math.noise(t, 7.5) * s + dip, 0)
+		jolt *= math.exp(-7 * dt)
+		shot *= CFrame.new(math.noise(t, 1.5) * s + jolt, math.noise(t, 7.5) * s + dip, 0)
 			* CFrame.Angles(0, 0, roll + math.noise(t, 13.5) * s * 0.02)
 	end
 	camera.CFrame = shot

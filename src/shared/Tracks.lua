@@ -506,7 +506,14 @@ local function worldUnlocked(world: number, totalStars: number): boolean
 	return w ~= nil and totalStars >= w.stars
 end
 
+-- the course of the week is open to everybody, whatever world it is in
+local function openTo(id: string, totalStars: number): boolean
+	local t = byId[id]
+	return t ~= nil and (worldUnlocked(t.world, totalStars) or workspace:GetAttribute("WeeklyCourse") == id)
+end
+
 return {
+	openTo = openTo,
 	list = Tracks,
 	byId = byId,
 	DEFAULT = "e1t1",

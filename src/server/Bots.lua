@@ -21,7 +21,7 @@ local MAX_BOTS = 7
 -- cruise speeds, slowest rival to quickest; the slope and PACE come on top. A tidy run in
 -- a starter rig averages about 66 studs/s, just above the quickest of these.
 local BOT_SPEEDS = { 31, 34, 37, 39, 42, 44, 47 }
-local PACE = 1.1
+local PACE = 1.16
 -- How each spreads that speed over the course: + starts fast and tires, - finishes fast.
 -- It keeps places changing without changing anybody's total time much.
 local FADE = { 0.04, 0, 0.06, -0.04, 0.08, -0.07, 0.1 }
@@ -151,10 +151,21 @@ function Bots.setUp(heat: RaceState.Heat, config: Config)
 		sinceSend = 0,
 		sincePlaces = 0,
 	}
+	-- A different field every race: this course's own rival leads it, in the quickest rig, and
+	-- the rest are drawn from the League. The Foundress is saved for the last world.
+	local def = Tracks.byId[heat.courseId]
+	local lead = Rivals.byId[config.rivalId or def.rivalId]
+	local field = {}
+	for _, r in Rivals.list do
+		if r ~= lead and (r.id ~= "wren" or def.world == 4) then
+			table.insert(field, r)
+		end
+	end
+	Random.new():Shuffle(field)
 	local looks = {}
-	for i = 1, math.clamp(config.count, 0, MAX_BOTS) do
-		-- a Showdown puts that course's rival, in their own paint, in the first rig
-		local who = i == 1 and config.rivalId and Rivals.byId[config.rivalId] or Rivals.list[(i * 5) % #Rivals.list + 1]
+	local count = math.clamp(config.count, 0, MAX_BOTS)
+	for i = 1, count do
+		local who = (i == count and lead or field[i]) :: Rivals.RivalDef
 		grid.bots[i] = {
 			name = who.name,
 			dist = 0,
@@ -284,8 +295,8 @@ local function maybeAttack(heat: RaceState.Heat, grid: BotGrid, index: number, n
 		if not weapon then
 			continue
 		end
-		bot.attackAt = now + 16 + math.random() * 10
-		grid.nextAttack = now + 9 + math.random() * 5
+		bot.attackAt = now + 22 + math.random() * 12
+		grid.nextAttack = now + 14 + math.random() * 7
 		local me, who = "b" .. index, "p" .. player.UserId
 		local remote = fx()
 		if remote then

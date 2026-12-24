@@ -539,8 +539,12 @@ local function tell(data: any)
 	newsLabel.TextTransparency = 1
 	K.tween(newsLabel, HudKit.T.enter, { TextTransparency = 0 })
 	if token == mine then
-		boardGlide.show(true)
 		Bus.fire("resultsTold")
+		task.delay(6, function() -- the podium and any new rank first
+			if token == mine and open then
+				boardGlide.show(true)
+			end
+		end)
 	end
 end
 
@@ -563,6 +567,16 @@ rewardRemote.OnClientEvent:Connect(function(data)
 		end
 	else
 		local text = data.daily and ("Day %d: +%d coins.  Tomorrow: +%d"):format(data.daily, data.coins, data.tomorrow or data.coins) or ("+%d coins"):format(data.coins or 0)
+		for _, prize in data.daily and Rivals.PRIZE_PAINTS or {} do -- something to come back for
+			local left = (prize.days or 0) - data.daily
+			if left == 0 then
+				text = ("Day %d: +%d coins, and %s paint is yours! It's in the Workshop."):format(data.daily, data.coins, prize.name)
+				break
+			elseif left > 0 then
+				text = ("Day %d: +%d coins.  %s"):format(data.daily, data.coins, left == 1 and ("Tomorrow: %s paint, with ribbons of light!"):format(prize.name) or ("%s paint in %d more days"):format(prize.name, left))
+				break
+			end
+		end
 		if not Director.toast(text) then
 			Bus.fire("toast", text)
 		end

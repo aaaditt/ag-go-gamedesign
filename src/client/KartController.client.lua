@@ -74,6 +74,10 @@ local leanRoll, leanPitch, lurch, slide = 0, 0, 0, 0
 local restCF: CFrame? = nil -- where the rig stood before it squatted on the launcher
 local posedCF: CFrame? = nil -- where we last put it
 local scrapeHold = 0
+local shove = Vector3.zero -- sideways speed from being bumped, dying away
+local inLoop = false -- went over the top of one
+local crashAt = 0
+local launchedAt = 0
 
 -- each of these is announced once when it starts and once when it stops
 local function setSkid(on: boolean)
@@ -141,6 +145,7 @@ local function findKart()
 	launched, charging, charge, speed = false, false, 0, 0
 	boostTimer, driftTime, driftStage, lastNodeIdx = 0, 0, 0, 1
 	boostCap, drifting, raceOver, lastNodeY, offTrackTime = 0, false, false, nil, 0
+	shove, inLoop = Vector3.zero, false
 	regain, slide = 0, 0
 	restCF, posedCF = nil, nil
 	syncHeadingFromChassis()
@@ -196,6 +201,7 @@ local function faceNode(idx: number)
 	lastOnKicker = false
 	prevGrounded = false
 	boostTimer, boostCap, regain = 0, 0, 0
+	shove, inLoop = Vector3.zero, false
 	drifting, driftTime, driftStage = false, 0, 0
 	quiet()
 	if aligner then
@@ -305,6 +311,23 @@ Bus.on("powerBoost", function(cap: number, duration: number)
 	speed = math.max(speed, cap * 0.92)
 end)
 
+-- side to side with a rival: `away` points from them to us
+Bus.on("bump", function(away: Vector3)
+	if State.phase ~= "rolling" or raceOver then
+		return
+	end
+	shove = away * Tuning.BumpPush
+	speed *= Tuning.BumpCost
+end)
+
+local function crash(impact: number)
+	local now = os.clock()
+	if impact > Tuning.CrashFrom and now - crashAt > 0.7 then
+		crashAt = now
+		Bus.fire("crash", impact, railSide)
+	end
+end
+
 -- hit by a rival; tougher rigs shake it off sooner
 Bus.on("playerFrozen", function(duration: number)
 	regain = math.max(regain, speed * 0.8)
@@ -373,6 +396,7 @@ local function doLaunch()
 	end
 	road, roadHint = RaceLine.fromTrack(Course.of(player)), 1
 	lastPos, covered, blockedFor, wrongWayFor = nil, speed, 0, 0
+	launchedAt = os.clock()
 	Bus.fire("launch")
 	if perfect then
 		Bus.fire("perfectLaunch")
@@ -437,6 +461,7 @@ local function readInputs(): (boolean, boolean, boolean, boolean)
 		if launchHeld and not prevLaunchHeld then
 			charging = true
 			charge = 0
+			Bus.fire("chargeStart")
 		elseif prevLaunchHeld and not launchHeld and charging then
 			doLaunch()
 		end
@@ -564,6 +589,7 @@ end
 -- points back up the hill is told so, and turned round if it keeps going.
 local RAIL_REACH = 24.5 -- studs from the centre line where the rig's side meets a rail
 local function checkRoad(fwd: Vector3, normal: Vector3, dt: number): Vector3
+	local prevRail = railSide
 	railOut, railSide = nil, 0
 	local l = road
 	if not (l and chassis) or raceOver then
@@ -601,11 +627,16 @@ local function checkRoad(fwd: Vector3, normal: Vector3, dt: number): Vector3
 		fwd = turnToward(fwd, ahead, normal, math.min(over, math.rad(420) * dt))
 	end
 	if room == 0 then
+		if prevRail == 0 then -- just met it: how hard?
+			crash(speed * velDir:Dot(outward) + shove:Dot(outward) * 0.5)
+		end
 		railOut, railSide = outward, off > 0 and 1 or -1
 	end
 
-	blockedFor = speed > 16 and covered < speed * 0.6 and blockedFor + dt or 0
+	-- the server takes a moment to let go of the rig at the start; that is not a wall
+	blockedFor = os.clock() - launchedAt > 1 and speed > 16 and covered < speed * 0.6 and blockedFor + dt or 0
 	if blockedFor > 0.12 then
+		crash(speed - covered)
 		speed = math.max(covered, 16, speed - 120 * dt)
 		fwd = turnToward(fwd, ahead, normal, math.rad(200) * dt)
 	elseif math.abs(off) > RAIL_REACH - 1.5 and speed > 36 then
@@ -618,6 +649,12 @@ local function checkRoad(fwd: Vector3, normal: Vector3, dt: number): Vector3
 		fwd = turnToward(fwd, ahead, normal, math.rad(170) * dt)
 	end
 	return fwd
+end
+
+-- the most a hill alone gives this rig
+local function ceiling(): number
+	local top = (player:GetAttribute("StatTopSpeed") :: number?) or 1
+	return Tuning.DownhillMaxSpeed * (1 + (top - 1) * Tuning.DownhillStatShare)
 end
 
 -- ============ main loop ============
@@ -675,10 +712,11 @@ RunService.Heartbeat:Connect(function(dt)
 
 	-- boost pad pickup
 	if onBoostPad then
-		boostCap = Tuning.BoostPadSpeed
+		-- a multiple of this rig's own ceiling: a fixed speed did nothing for a fast one
+		boostCap = math.max(boostTimer > 0 and boostCap or 0, ceiling() * Tuning.BoostPadLift)
 		State.boostStage = 0
 		boostTimer = math.max(boostTimer, Tuning.BoostPadDuration)
-		speed = math.max(speed, Tuning.BoostPadSpeed)
+		speed = math.max(speed, boostCap)
 		if not prevOnBoostPad then
 			Bus.fire("boostPad")
 		end
@@ -790,7 +828,7 @@ RunService.Heartbeat:Connect(function(dt)
 		-- caps: engine / downhill / boost overrides; above cap = gentle bleed
 		-- top speed lifts the DOWNHILL ceiling too; this is a downhill game, so a cap
 		-- shared by every rig would make speed parts pointless
-		local downhillMax = Tuning.DownhillMaxSpeed * (1 + (statTop - 1) * Tuning.DownhillStatShare)
+		local downhillMax = ceiling()
 		local cap = math.max(boostTimer > 0 and boostCap or 0, downhillMax)
 		if speed > cap then -- a boost that has run out fades; nothing else gets past the cap
 			speed = math.max(cap, math.min(speed, before) - Tuning.BoostFade * dt)
@@ -801,6 +839,26 @@ RunService.Heartbeat:Connect(function(dt)
 			speed = math.max(softCap, speed - Tuning.ExcessDecay * dt)
 		end
 		speed = math.max(speed, 0)
+
+		-- No road here climbs like this but a loop's. It holds its speed all the way over,
+		-- and the drop out of the far side is worth something.
+		if normal.Y < 0.85 and not raceOver and not braking and os.clock() >= frozenUntil then
+			if normal.Y < -0.5 then
+				inLoop = true
+			end
+			if (inLoop or fwdOnSlope.Y > 0.5) and before < Tuning.LoopSpeed then
+				speed = math.max(speed, math.min(before + Tuning.LoopPull * dt, Tuning.LoopSpeed))
+			end
+		elseif inLoop and normal.Y > 0.9 then
+			inLoop = false
+			if not raceOver then
+				boostCap = math.max(boostTimer > 0 and boostCap or 0, downhillMax * Tuning.LoopExitLift)
+				boostTimer = math.max(boostTimer, Tuning.LoopExitDuration)
+				speed = math.max(speed, boostCap)
+				State.boostStage = 0
+				Bus.fire("loopDone")
+			end
+		end
 
 		-- grip: velocity chases heading (loose in a skid; looser still on ice)
 		local grip = drifting and Tuning.DriftGrip or Tuning.Grip
@@ -823,7 +881,12 @@ RunService.Heartbeat:Connect(function(dt)
 
 		mover.MaxForce = math.huge
 		mover.VelocityConstraintMode = Enum.VelocityConstraintMode.Vector
-		mover.VectorVelocity = velDir * speed + normal * hoverVel
+		shove -= normal * shove:Dot(normal)
+		if railOut then
+			shove -= railOut * math.max(shove:Dot(railOut), 0)
+		end
+		mover.VectorVelocity = velDir * speed + normal * hoverVel + shove
+		shove *= math.exp(-Tuning.BumpFade * dt)
 
 		-- Lean and rock for show. Steering and hover read the road, not the body, so this
 		-- costs nothing; it stays off in loops and against rails, where the rig fits tightly.

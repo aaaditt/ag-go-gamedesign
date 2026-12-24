@@ -362,6 +362,10 @@ end
 for _, attr in { "Arriving", "Covered" } do
 	player:GetAttributeChangedSignal(attr):Connect(placeDock)
 end
+Bus.on("chargeStart", function() -- clear the view of the grid
+	racing = true
+	placeDock()
+end)
 Bus.on("launch", function()
 	racing = true
 	quit.Visible = true

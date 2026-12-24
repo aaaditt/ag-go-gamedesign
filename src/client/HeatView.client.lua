@@ -155,6 +155,9 @@ type Rival = {
 	speed: number,
 	ahead: boolean?, -- of us
 	passedAt: number,
+	push: number, -- studs/s sideways from a bump, dying away
+	bumpedAt: number,
+	bargeAt: number, -- when the rough ones next lean on you
 	nose: number, -- pitch, eased
 	feeling: string?, -- the Mood its rig is showing
 	feltUntil: number, -- a passing mood lasts to here
@@ -200,6 +203,7 @@ local function lineUp(bot: Rival, slot: Vector3)
 	bot.mood, bot.hitAt, bot.spun = 0, 0, false
 	bot.shown, bot.target, bot.speed = -slot.Z, -slot.Z, 0
 	bot.ahead, bot.passedAt = nil, 0
+	bot.push, bot.bumpedAt, bot.bargeAt = 0, 0, os.clock() + 8 + math.random() * 8
 	bot.nose, bot.feltUntil, bot.idleUntil, bot.home = 0, 0, 0, 0
 	homeCount = 0
 	bot.bubble.Visible = false
@@ -263,6 +267,9 @@ local function makeBot(i: number, count: number, slot: Vector3, name: string, co
 		speed = 0,
 		ahead = nil,
 		passedAt = 0,
+		push = 0,
+		bumpedAt = 0,
+		bargeAt = 0,
 	}
 	lineUp(bot, slot)
 	return bot
@@ -315,6 +322,14 @@ local function moodNow(bot: Rival, now: number): string?
 	return nil -- RigMotion's own idea: calm, or working at a bend
 end
 
+-- Rigs touch: both are pushed apart, both lose a little, and everybody hears about it.
+-- Only sideways: a rival's distance down the road belongs to the server.
+local ROOM = 8 -- studs between centres that a rival tries to keep
+local TOUCH = 6.6 -- and where paint meets paint
+local BUMP_EVERY = 0.8
+local BARGE_FOR = 1.1
+local bump: (bot: Rival, road: CFrame, side: number) -> ()
+
 local EDGE = 21 -- studs from the centre line a rival keeps within
 local function pose(bot: Rival, i: number, dt: number, now: number, mine: Vector3?)
 	local l = line
@@ -335,13 +350,26 @@ local function pose(bot: Rival, i: number, dt: number, now: number, mine: Vector
 	if mine and underWay == 1 then -- give the player room instead of driving through them
 		local at = road:PointToObjectSpace(mine)
 		local side = bot.across - at.X
-		if math.abs(at.Z) < 15 and math.abs(side) < 9 and math.abs(at.Y) < 12 then
-			want = at.X + (side >= 0 and 9 or -9)
+		local level = math.abs(at.Y) < 12
+		if level and math.abs(at.Z) < 15 and math.abs(side) < ROOM + 1 then
+			want = at.X + (side >= 0 and ROOM or -ROOM)
 			if math.abs(want) > EDGE then -- no room by the rail: the other side
-				want = at.X - (side >= 0 and 9 or -9)
+				want = at.X - (side >= 0 and ROOM or -ROOM)
 			end
 		end
+		if level and math.abs(at.Z) < 7 and math.abs(side) < 16 and who.gloats == "punch" and now > bot.bargeAt then
+			-- the rough ones come across at you now and then
+			want = at.X
+			if now > bot.bargeAt + BARGE_FOR then
+				bot.bargeAt = now + 9 + math.random() * 8
+			end
+		end
+		if level and math.abs(at.Z) < 8 and math.abs(side) < TOUCH and now - bot.bumpedAt > BUMP_EVERY then
+			bump(bot, road, side >= 0 and 1 or -1)
+		end
 	end
+	bot.across = math.clamp(bot.across + bot.push * dt, -EDGE - 1, EDGE + 1)
+	bot.push *= math.exp(-5 * dt)
 	local before = bot.across
 	bot.across += (want - bot.across) * (1 - math.exp(-3 * dt))
 	if dt > 0 then
@@ -447,6 +475,8 @@ stateRemote.OnClientEvent:Connect(function(id: number, stamp: number, dists: { n
 	lastStamp, lastArrival = stamp, os.clock()
 end)
 
+local racing = false
+
 -- ============ what they say ============
 -- mostly RigMotion's marks and a honk: words are the exception, so they stay funny
 local SPEAK_WITHIN = 150
@@ -512,6 +542,19 @@ local function say(bot: Rival, text: string, honk: boolean)
 	end
 end
 
+function bump(bot: Rival, road: CFrame, side: number)
+	if not racing or has(bot, STALLED) then
+		return
+	end
+	local now = os.clock()
+	bot.bumpedAt, bot.bargeAt = now, now + 9 + math.random() * 8
+	bot.push = side * 24
+	feel(bot, bot.who.takes == "anger" and "anger" or "shock", 1)
+	cry(bot, bot.who.takes == "anger" and "grumble" or "yelp")
+	local away = -side * road.RightVector
+	Bus.fire("bump", away, bot.root.Position + away * 3)
+end
+
 local SHOVES = { clapper = true, popper = true }
 local fxRemote = remotes:WaitForChild("GadgetFx") :: RemoteEvent
 fxRemote.OnClientEvent:Connect(function(fx: { [string]: any })
@@ -528,7 +571,6 @@ fxRemote.OnClientEvent:Connect(function(fx: { [string]: any })
 end)
 
 -- ============ getting past each other ============
-local racing = false
 local launchedAt = 0
 local myHint: number? = nil
 Bus.on("launch", function()
@@ -743,7 +785,7 @@ local function inTheWay(at: Vector3, eye: Vector3, mine: Vector3, already: boole
 	local along = mine - eye
 	local t = math.clamp((at - eye):Dot(along) / math.max(along:Dot(along), 1), 0, 0.7)
 	local more = already and 3 or 0 -- so nobody flickers at the edge of it
-	return (at - eye).Magnitude < 21 + more or (eye + along * t - at).Magnitude < 7 + more
+	return (at - eye).Magnitude < 13 + more or (eye + along * t - at).Magnitude < 5.5 + more
 end
 
 -- ============ near and far ============

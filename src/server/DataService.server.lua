@@ -169,6 +169,11 @@ local function paintOwned(player: Player, p: Profile, id: string): boolean
 			return true
 		end
 	end
+	local prize = Rivals.prizeById[id]
+	if prize then
+		local _, medals = Challenges.medalsFrom(p.bestTimes)
+		return Rivals.prizeWon(prize, p.dailyStreak, medals) or player:GetAttribute("AdminUnlockAll") == true
+	end
 	return Rivals.byId[id] ~= nil and (p.rivalsBeaten[id] == true or player:GetAttribute("AdminUnlockAll") == true)
 end
 
@@ -184,6 +189,7 @@ local function publish(player: Player)
 		owned[id] = p.partLevels[id] or 1
 	end
 	player:SetAttribute("Coins", p.coins)
+	player:SetAttribute("DaysVisited", p.dailyStreak)
 	player:SetAttribute("Rating", stats.rating)
 	player:SetAttribute("StatTopSpeed", stats.topSpeed)
 	player:SetAttribute("StatAccel", stats.accel)
@@ -563,7 +569,7 @@ selectGadgetRemote.OnServerEvent:Connect(function(player, id)
 end)
 
 -- ============ settings persistence (docs/15 P7) ============
-local ALLOWED_SETTINGS = { music = "number", sfx = "number", shake = "boolean", tutorialDone = "boolean", fancy = "boolean", ghost = "boolean" }
+local ALLOWED_SETTINGS = { music = "number", sfx = "number", shake = "boolean", tutorialDone = "boolean", skidKnown = "boolean", fancy = "boolean", ghost = "boolean" }
 saveSettingsRemote.OnServerEvent:Connect(function(player, json)
 	local p = profiles[player]
 	if not p or typeof(json) ~= "string" or #json > 500 then
