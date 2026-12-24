@@ -413,3 +413,8 @@ centre-line dashes, or reduce `BOT_COUNT`.
     at 8 fps without a fall; three clients voting, racing e4t3 and starting a rematch; skids
     with real keys. Frame rate on the owner's PC 30 to 58, depending on what else runs. Not
     seen: a real phone, a gamepad, saves, the Workshop showpieces. Nobody has listened to it.
+- 2026-12-24: **Live on Roblox** (place 91538078775288, public, ages 16+), with an icon and one
+  thumbnail, both real screenshots. The creator no longer starts with everything unlocked in the
+  live game, so the owner plays the real progression; the admin panel still has the switch.
+  Not yet in the live game: publish again to send it. Open: servers allow 50 players, only three
+  tested together; four more thumbnails wait in `release/store`.

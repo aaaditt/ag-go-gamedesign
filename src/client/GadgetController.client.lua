@@ -268,7 +268,7 @@ local function drawDetail()
 end
 
 local function drawShelf()
-	starCount.Text = ("Carry one per race. Crates on the road hold a surprise one. You have %d ★"):format((player:GetAttribute("TotalStars") :: number?) or 0)
+	starCount.Text = ("Carry one per race. Road crates hold a surprise. You have %d ★"):format((player:GetAttribute("TotalStars") :: number?) or 0)
 	local mine = equipped().id
 	for id, tile in tiles do
 		local g = Gadgets.byId[id]

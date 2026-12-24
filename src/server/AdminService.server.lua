@@ -42,7 +42,8 @@ end
 local function onJoin(player: Player)
 	if isAdmin(player) then
 		player:SetAttribute("IsAdmin", true)
-		player:SetAttribute("AdminUnlockAll", true) -- see everything by default; toggle in the panel
+		-- Studio opens everything; live, the creator starts like any player (toggle in the panel)
+		player:SetAttribute("AdminUnlockAll", RunService:IsStudio())
 	end
 end
 Players.PlayerAdded:Connect(onJoin)
