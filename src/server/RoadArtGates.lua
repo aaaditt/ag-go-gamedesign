@@ -151,6 +151,118 @@ function Gates.rib(pen: Pen, style: Style, at: CFrame)
 	pen:block("Rib", Vector3.new(31, 2.6, 2.2), at * CFrame.new(0, 34, 0), style.cap)
 end
 
+-- ============ the wild shapes ============
+-- The frame before a plunge: striped, lit, with arrows pointing down.
+function Gates.warning(pen: Pen, style: Style, at: CFrame, half: number, warm: Color3)
+	local beam = half * 2 + 12
+	for _, side in { -1, 1 } do
+		pen:block("Warning", Vector3.new(3.4, 42, 3.4), at * CFrame.new(side * (half + 5), 13, 0), style.frame)
+		pen:block("Warning", Vector3.new(5, 2, 5), at * CFrame.new(side * (half + 5), 35, 0), style.trim)
+		pen:ball("WarningLamp", 5, at * CFrame.new(side * (half + 5), 38.4, 0), warm)
+		for k = 0, 2 do
+			pen:block("Warning", Vector3.new(3.8, 4, 3.8), at * CFrame.new(side * (half + 5), 6 + k * 8, 0), { color = CREAM, material = M.SmoothPlastic })
+		end
+	end
+	for k = 1, 9 do
+		pen:block("Warning", Vector3.new(beam / 9, 3, 3), at * CFrame.new((k - 5) * beam / 9, CLEAR + 7.5, 0), { color = k % 2 == 1 and warm or INK.color, material = M.SmoothPlastic })
+	end
+	local board = pen:block("Warning", Vector3.new(26, 7, 1.6), at * CFrame.new(0, CLEAR + 2.6, 0), { color = INK.color, material = M.SmoothPlastic })
+	Kit.chevrons(board, 3, "down", warm)
+	for k = -3, 3 do
+		pen:ball("WarningLamp", 2, at * CFrame.new(k * beam / 9, CLEAR + 10, 0), k % 2 == 0 and warm or style.glow)
+	end
+end
+
+-- The barrel round a cannon's ramp. `from` is on the road at its back, looking up the
+-- barrel; `long` is how far it is from there to the ramp's end. Open below, where the road is.
+function Gates.cannon(pen: Pen, style: Style, from: CFrame, long: number, warm: Color3)
+	local R, SPAN = 35, math.rad(138)
+	local axis = from * CFrame.new(0, 12, 0) * deg(0, 0, 180) -- rings are measured from the top here
+	local body: Paint = { color = style.board.color, material = M.SmoothPlastic }
+	local dark: Paint = { color = Kit.shade(style.board.color, 0.78), material = M.SmoothPlastic }
+	local out = long + 6 -- it reaches a little past the lip
+	pen:ring("CannonBarrel", axis * CFrame.new(0, 0, -out / 2), R, -SPAN, SPAN, 14, 3, out, { body, dark })
+	for k = 0, 2 do -- riveted hoops
+		local hoop = axis * CFrame.new(0, 0, -3 - k * (out - 12) / 2)
+		pen:ring("CannonBarrel", hoop, R + 2.6, -SPAN, SPAN, 14, 2, 3.4, { BRASS })
+		for r = -3, 3 do
+			pen:ball("CannonRivet", 2, hoop * CFrame.Angles(0, 0, (r + 0.5) * SPAN / 4) * CFrame.new(0, -R - 4.8, 0), CREAM).Material = M.SmoothPlastic
+		end
+	end
+	-- the muzzle: two brass steps outwards and a ring of lamps
+	pen:ring("CannonBarrel", axis * CFrame.new(0, 0, -out), R - 0.4, -SPAN, SPAN, 14, 6, 5, { BRASS })
+	pen:ring("CannonBarrel", axis * CFrame.new(0, 0, -out - 3), R + 1.5, -SPAN, SPAN, 14, 7, 3, { style.trim })
+	for _, z in { 2.2, -out - 5 } do -- lamps where you come in, and where you leave
+		for k = 0, 9 do
+			pen:ball("CannonLamp", 3, axis * CFrame.Angles(0, 0, (k - 4.5) / 5 * SPAN) * CFrame.new(0, -R - 2, z), k % 2 == 0 and warm or style.glow)
+		end
+	end
+	for _, side in { -1, 1 } do -- the wheels of its carriage
+		local hub = from * CFrame.new(side * (R + 8), 2, -out * 0.45)
+		pen:drum("CannonWheel", 4, 34, hub, Vector3.xAxis, style.frame)
+		pen:drum("CannonWheel", 5, 25, hub, Vector3.xAxis, body)
+		pen:drum("CannonWheel", 6.4, 9, hub, Vector3.xAxis, BRASS)
+	end
+end
+
+-- ============ pictures painted on the road ============
+-- `at` is on the skin in the middle of the panel; the lowest layer's top lies `over` above it
+local MOTIFS: { [string]: (Pen, Style, CFrame, number) -> () } = {
+	-- a mill cog
+	vale = function(pen, style, at, over)
+		local pale: Paint = { color = CREAM, material = M.SmoothPlastic }
+		for k = 0, 3 do
+			pen:block("Motif", Vector3.new(26, 0.3, 4), at * CFrame.new(0, over - 0.15, 0) * deg(0, k * 45, 0), pale)
+		end
+		pen:drum("Motif", 0.3, 20, at * CFrame.new(0, over - 0.05, 0), UP, pale)
+		pen:drum("Motif", 0.3, 13, at * CFrame.new(0, over + 0.05, 0), UP, { color = style.flags[1], material = M.SmoothPlastic })
+		pen:drum("Motif", 0.3, 5, at * CFrame.new(0, over + 0.15, 0), UP, pale)
+	end,
+	-- glazed tiles, one inside the other
+	kiln = function(pen, style, at, over)
+		for k, wide in { 18, 13, 8 } do
+			pen:block("Motif", Vector3.new(wide, 0.3, wide), at * CFrame.new(0, over - 0.25 + k * 0.1, 0) * deg(0, 45, 0), { color = k % 2 == 1 and style.edge.color or style.kerb, material = M.SmoothPlastic })
+		end
+		for _, side in { -1, 1 } do
+			pen:block("Motif", Vector3.new(6, 0.3, 6), at * CFrame.new(side * 17.5, over - 0.15, 0) * deg(0, 45, 0), style.edge)
+		end
+	end,
+	-- a snowflake
+	lantern = function(pen, _, at, over)
+		local snow: Paint = { color = Color3.fromRGB(240, 246, 255), material = M.SmoothPlastic }
+		for k = 0, 2 do
+			pen:block("Motif", Vector3.new(27, 0.3, 2), at * CFrame.new(0, over - 0.15, 0) * deg(0, k * 60 + 30, 0), snow)
+		end
+		for k = 0, 5 do -- a barb across each arm
+			pen:block("Motif", Vector3.new(2, 0.3, 8), at * CFrame.new(0, over - 0.05, 0) * deg(0, k * 60 + 30, 0) * CFrame.new(8.5, 0, 0), snow)
+		end
+	end,
+	-- rings on water
+	reef = function(pen, style, at, over)
+		for k, wide in { 25, 19, 12, 6 } do
+			pen:drum("Motif", 0.3, wide, at * CFrame.new(0, over - 0.25 + k * 0.1, 0), UP, { color = k % 2 == 1 and style.edge.color or style.lane, material = M.SmoothPlastic })
+		end
+		for _, side in { -1, 1 } do
+			pen:drum("Motif", 0.3, 5, at * CFrame.new(side * 18, over - 0.15, side * 5), UP, { color = style.flags[1], material = M.SmoothPlastic })
+		end
+	end,
+}
+
+function Gates.motif(pen: Pen, world: string, style: Style, at: CFrame, half: number, over: number, count: number)
+	if count % 2 == 1 then
+		(MOTIFS[world] or MOTIFS.vale)(pen, style, at, over)
+	else -- every other one is a fan of slanted bars pointing down the road
+		for k = -1, 1 do
+			for _, side in { -1, 1 } do
+				pen:bar("Motif", at * Vector3.new(side * half, over - 0.15, k * 8 + 6), at * Vector3.new(side * 2.4, over - 0.15, k * 8 - 5), 3, 0.3, at.UpVector, { color = k == 0 and style.edge.color or style.flags[1], material = M.SmoothPlastic })
+			end
+		end
+	end
+	for _, z in { -14, 14 } do
+		pen:block("Motif", Vector3.new(half * 2, 0.3, 1.6), at * CFrame.new(0, over - 0.15, z), style.edge)
+	end
+end
+
 -- ============ what holds the road up ============
 -- `top` is the middle of the road's underside, level; `seat` is the same place tilted
 -- with the road, for the wide piece that touches it

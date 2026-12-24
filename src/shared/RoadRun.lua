@@ -7,6 +7,7 @@
 local Tracks = require(script.Parent:WaitForChild("Tracks"))
 local SplineUtil = require(script.Parent:WaitForChild("SplineUtil"))
 local RaceLine = require(script.Parent:WaitForChild("RaceLine"))
+local Hazards = require(script.Parent:WaitForChild("Hazards"))
 
 export type Run = {
 	d: number, -- how far down the stacks stand
@@ -36,10 +37,16 @@ function RoadRun.of(track: Instance, line: SplineUtil.Spline, courseId: string):
 	end
 
 	local forks = RaceLine.forksOf(track, line)
+	local hazards = Hazards.of(track, line, courseId)
 
 	local function clear(d: number): boolean
 		for _, f in forks do -- whoever turns off, or comes back, has enough to look at
 			if math.abs(d - f.from) < 150 or math.abs(d - f.to) < 150 then
+				return false
+			end
+		end
+		for _, h in hazards do
+			if h.fork == 0 and math.abs(d - h.d) < 150 then
 				return false
 			end
 		end

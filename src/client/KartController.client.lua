@@ -5,6 +5,7 @@
 -- DriveFx (smoke, sparks, tyre marks) and CameraRig.
 --
 -- Controls: W/S throttle/brake · A/D steer · Shift hold = skid (release = boost)
+--           Shift tapped in the air = a trick (with A/D a roll, with S a back flip)
 --           Space = launch charge at start, GLIDE while airborne
 --           R = back on the road · hold R = restart
 
@@ -55,6 +56,9 @@ local prevGrounded = false -- rising-edge detector for landing dust/shake
 local airVy = 0 -- the kart's own vertical velocity while airborne
 local lastOnKicker = false -- was the last road we touched a jump ramp?
 local lastNodeY: number? = nil -- height of the checkpoint we'd respawn at
+local airTime = 0 -- seconds off the ground
+local trickAsk: string? = nil -- the button was tapped; begun as soon as there is room for it
+local tricksDone = 0 -- in this flight
 local offTrackTime = 0 -- seconds resting on scenery instead of the track
 
 local lastNodeIdx = 1
@@ -100,6 +104,11 @@ local function quiet()
 	scrapeHold = 0
 	setSkid(false)
 	setScrape(false)
+end
+
+local function noTricks()
+	trickAsk, tricksDone, airTime = nil, 0, 0
+	State.trick = ""
 end
 
 -- The rig sinks back on its springs as steam builds. Only while the server holds it
@@ -154,6 +163,7 @@ local function findKart()
 	restCF, posedCF = nil, nil
 	syncHeadingFromChassis()
 	quiet()
+	noTricks()
 	State.chassis, State.phase = chassis, "ready"
 	State.charging, State.charge, State.boost, State.wrongWay = false, 0, 0, false
 
@@ -175,6 +185,7 @@ workspace.ChildRemoved:Connect(function(child)
 		State.drifting, State.wrongWay, State.boost, State.speed = false, false, 0, 0
 		State.slide = 0
 		quiet()
+		noTricks()
 	end
 end)
 
@@ -209,6 +220,7 @@ local function faceNode(idx: number)
 	shove, inLoop = Vector3.zero, false
 	drifting, driftTime, driftStage = false, 0, 0
 	quiet()
+	noTricks()
 	if aligner then
 		aligner.CFrame = CFrame.fromOrientation(0, heading, 0)
 	end
@@ -367,14 +379,18 @@ local function currentDriftStage(): number
 	return stage
 end
 
+-- always a kick on top of the speed you carry, up to the stage's ceiling
+local function stageBoost(stage: number)
+	local kicked = math.min(speed + Tuning.DriftBoostKick[stage], Tuning.DriftBoostCeiling)
+	boostCap = math.max(Tuning.DriftBoostSpeeds[stage], kicked, boostTimer > 0 and boostCap or 0)
+	boostTimer = math.max(boostTimer, Tuning.DriftBoostDurations[stage])
+	speed = math.max(speed, boostCap * 0.92, kicked) -- surge
+	State.boostStage = stage
+end
+
 local function releaseDrift()
 	if driftStage > 0 then
-		-- always a kick on top of the speed you carry, up to the stage's ceiling
-		local kicked = math.min(speed + Tuning.DriftBoostKick[driftStage], Tuning.DriftBoostCeiling)
-		boostCap = math.max(Tuning.DriftBoostSpeeds[driftStage], kicked, boostTimer > 0 and boostCap or 0)
-		boostTimer = math.max(boostTimer, Tuning.DriftBoostDurations[driftStage])
-		speed = math.max(speed, boostCap * 0.92, kicked) -- surge
-		State.boostStage = driftStage
+		stageBoost(driftStage)
 		Hud.flash(("SKID BOOST ×%d"):format(driftStage), 1, Tuning.DriftColors[driftStage])
 		Bus.fire("skidBoost", driftStage)
 	end
@@ -471,8 +487,12 @@ local function readInputs(): (boolean, boolean, boolean, boolean)
 	local driftHeld = UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) or InputState.drift or pad.down[Enum.KeyCode.ButtonR1]
 	-- drift edges
 	if driftHeld and not prevDriftHeld and launched then
-		drifting = true
-		driftTime = 0
+		if airTime > Tuning.TrickAfter then
+			trickAsk = steerInput < -0.3 and "rollLeft" or steerInput > 0.3 and "rollRight" or braking and "back" or "front"
+		else
+			drifting = true
+			driftTime = 0
+		end
 	elseif prevDriftHeld and not driftHeld and drifting then
 		releaseDrift()
 	end
@@ -572,6 +592,64 @@ local function groundSample(): (boolean, number, Vector3, boolean, boolean, bool
 		return false, 0, Vector3.yAxis, false, false, false, false
 	end
 	return true, sumDist / hits, sumNormal.Unit, onBoostPad, onIce, onKicker, onScenery and not onTrack
+end
+
+-- ============ tricks ============
+-- RigMotion turns the look; the chassis flies on level, so nothing here changes the flight.
+-- About how long until the road is under the wheels again:
+local function airLeft(): number
+	local c = chassis
+	if not c then
+		return 0
+	end
+	-- from where the rig is going, since the road falls away ahead of it
+	local hit = workspace:Raycast(c.Position + velDir * speed * 0.3, Vector3.new(0, -200, 0), rayParams)
+	if not hit then
+		return math.huge
+	end
+	local room = math.max(hit.Distance - Tuning.KartSize.Y / 2 - Tuning.RideHeight - Tuning.GroundRayMargin, 0)
+	return (airVy + math.sqrt(airVy * airVy + 2 * Tuning.AirGravity * room)) / Tuning.AirGravity
+end
+
+local function flyTricks()
+	local now = os.clock()
+	if State.trick ~= "" and now - State.trickAt >= Tuning.TrickTime then
+		State.trick = ""
+		tricksDone += 1
+	end
+	local ask = trickAsk
+	if not ask then
+		return
+	elseif State.trick ~= "" then
+		if now - State.trickAt < Tuning.TrickTime * 0.4 then
+			trickAsk = nil -- a double tap; one near the end waits its turn
+		end
+		return
+	end
+	trickAsk = nil
+	if not raceOver and airLeft() > Tuning.TrickRoom then
+		State.trick, State.trickAt = ask, now
+		Bus.fire("trick", ask, tricksDone + 1)
+	end
+end
+
+local function landTricks()
+	local done, spinning = tricksDone, State.trick ~= ""
+	if spinning and os.clock() - State.trickAt >= Tuning.TrickTime * Tuning.TrickNearly then
+		done, spinning = done + 1, false
+	end
+	noTricks()
+	if raceOver then
+		return
+	elseif spinning then
+		speed *= Tuning.TrickBail
+		Bus.fire("trickBailed")
+	elseif done > 0 then
+		if os.clock() >= frozenUntil then
+			stageBoost(math.min(done, 3))
+		end
+		Bus.fire("trickLanded", done)
+	end
 end
 
 local function updateLastNode()
@@ -751,7 +829,9 @@ RunService.Heartbeat:Connect(function(dt)
 		if impact > 18 then
 			Bus.fire("landed", impact)
 		end
+		landTricks()
 	end
+	airTime = grounded and 0 or airTime + dt
 	-- take-off (docs/15 P12): seed our own vertical velocity from the road we just
 	-- left. Leaving a jump ramp guarantees enough speed to clear its gap.
 	if prevGrounded and not grounded then
@@ -774,6 +854,7 @@ RunService.Heartbeat:Connect(function(dt)
 		end
 	end
 	if grounded then
+		trickAsk = nil
 		flyingUntil = 0
 		lastOnKicker = onKicker
 		offTrackTime = sceneryOnly and offTrackTime + dt or 0
@@ -988,6 +1069,7 @@ RunService.Heartbeat:Connect(function(dt)
 		if drifting then
 			releaseDrift() -- can't skid in the air; bank whatever you charged
 		end
+		flyTricks()
 		local gliding = glideHeld and os.clock() > flyingUntil
 		local flat = Vector3.new(headingDir.X, 0, headingDir.Z).Unit * speed
 		velDir = Vector3.new(headingDir.X, 0, headingDir.Z).Unit -- landings re-project from this

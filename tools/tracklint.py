@@ -110,8 +110,10 @@ def check(d):
     for i, s in enumerate(steps):
         grid.setdefault((int(s[X] // cell), int(s[Z] // cell)), []).append(i)
     fork_ranges = {k + 1: f for k, f in enumerate(d["forks"])}
-    along, total = [], 0
-    for s in steps[:main]:
+    along, total, flown = [], 0, iter(d["gaps"])
+    for i, s in enumerate(steps[:main]):
+        if i and steps[i - 1][RUN] != s[RUN]:
+            total += next(flown)[3]
         along.append(total)
         total += s[LEN]
     for i, s in enumerate(steps):

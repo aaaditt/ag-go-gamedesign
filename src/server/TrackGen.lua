@@ -106,13 +106,32 @@ function TrackGen.Build(def: TracksConfig.TrackDef, origin: Vector3): Folder
 	local function layRing(step: TrackShape.Step, i: number): Part
 		local k, wide = step.curl, step.arc * 2 / PANELS
 		local middle: Part
+		local lane = Kit.styleOf(theme.propStyle).lane
+		-- where panel n of a ring crosses that ring's own end: side -1 is the far one
+		local function rim(s: TrackShape.Step, n: number, side: number): Vector3
+			local a = (n - 0.5 - PANELS / 2) * s.arc * 2 / PANELS * s.curl
+			local r = 1 / math.max(s.curl, 0.0005)
+			return s.mid * Vector3.new(math.sin(a) * r, THICKNESS / 2 + (1 - math.cos(a)) * r, side * s.length / 2)
+		end
+		-- how much further (or less far) a panel must reach to just meet the next ring's: on
+		-- a bend the walls are longer outside than inside. More than that shows as a dark line
+		local function short(n: number, side: number): number
+			local other = shape.steps[i - side]
+			if not other or other.run ~= step.run or other.curl <= 0.0005 then
+				return 0.6
+			end
+			local d = (rim(other, n, -side) - rim(step, n, side)):Dot(step.mid.LookVector * -side)
+			return math.clamp(d / 2, -1.5, 1.5) + 0.12
+		end
 		for n = 1, PANELS do
 			local a = (n - 0.5 - PANELS / 2) * wide * k
 			local at = step.mid * CFrame.new(math.sin(a) / k, THICKNESS / 2 + (1 - math.cos(a)) / k, 0) * CFrame.Angles(0, 0, a) * CFrame.new(0, -THICKNESS / 2, 0)
 			local window = k * step.arc > 2.4 and math.abs(a) > 1.1 and (i // 3 + n) % 3 ~= 0
-			local lane = (n + i // 6) % 4 == 0 -- a stripe that winds round as you drive
-			local p = makePart(Vector3.new(math.tan(wide * k / 2) * 2 / k + 0.5, THICKNESS, step.length + 1.2), at, lane and theme.railColor or theme.roadColor, "Road_" .. step.seg)
-			p.Material = window and Enum.Material.Glass or lane and Enum.Material.SmoothPlastic or theme.roadMaterial
+			local floor = n == PANELS // 2 or n == PANELS // 2 + 1 -- the road's middle lane runs on through
+			local far, near = short(n, -1), short(n, 1)
+			local size = Vector3.new(math.tan(wide * k / 2) * 2 / k + 0.5, THICKNESS, step.length + far + near)
+			local p = makePart(size, at * CFrame.new(0, 0, (near - far) / 2), floor and lane or theme.roadColor, "Road_" .. step.seg)
+			p.Material = window and Enum.Material.Glass or theme.roadMaterial
 			p.Transparency = window and 0.55 or 0
 			if n == PANELS // 2 then
 				middle = p

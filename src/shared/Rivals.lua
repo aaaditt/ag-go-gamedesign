@@ -2,6 +2,8 @@
 -- The Works League: one rival inventor per track. Beat them in their Showdown
 -- (twice) and you win their paint for your own rig, and their hat to wear with it.
 
+local HttpService = game:GetService("HttpService")
+
 local DriverModel = require(script.Parent:WaitForChild("DriverModel"))
 
 export type RivalDef = {
@@ -99,27 +101,62 @@ local STARTER_PAINTS = {
 }
 
 -- Prizes: for coming back on so many days, or for medals. Each leaves a ribbon of light
--- behind the rig, in two colours, which everyone in the race can see.
-export type PrizePaint = { id: string, name: string, color: Color3, days: number?, medals: number?, ribbon: { Color3 } }
+-- behind the rig, in two colours, which everyone in the race can see. A day's paint also
+-- brings a horn (GameConfig.horns) or a pose (VictoryPoses), called `extra` in words.
+-- `duo`: group races finished with the same friend.
+export type PrizePaint = {
+	id: string,
+	name: string,
+	color: Color3,
+	days: number?,
+	medals: number?,
+	duo: number?,
+	ribbon: { Color3 },
+	horn: string?,
+	pose: string?,
+	extra: string?,
+}
+local DUO_RACES = 3
 local PRIZE_PAINTS: { PrizePaint } = {
-	{ id = "sherbet", name = "Sherbet", days = 2, color = rgb(255, 150, 176), ribbon = { rgb(255, 214, 120), rgb(255, 110, 160) } },
-	{ id = "mint", name = "Mint Fizz", days = 3, color = rgb(150, 230, 190), ribbon = { rgb(240, 255, 200), rgb(70, 220, 160) } },
-	{ id = "firefly", name = "Firefly", days = 4, color = rgb(66, 78, 52), ribbon = { rgb(255, 250, 120), rgb(120, 255, 90) } },
-	{ id = "comet", name = "Comet", days = 5, color = rgb(74, 92, 214), ribbon = { rgb(150, 250, 255), rgb(120, 90, 255) } },
-	{ id = "blossom", name = "Blossom", days = 6, color = rgb(250, 206, 222), ribbon = { rgb(255, 240, 246), rgb(255, 130, 180) } },
-	{ id = "borealis", name = "Borealis", days = 7, color = rgb(34, 72, 92), ribbon = { rgb(110, 255, 190), rgb(180, 90, 240) } },
-	{ id = "ember", name = "Ember", days = 10, color = rgb(150, 34, 40), ribbon = { rgb(255, 210, 90), rgb(255, 60, 30) } },
-	{ id = "royal", name = "Royal", days = 14, color = rgb(88, 36, 124), ribbon = { rgb(255, 214, 110), rgb(190, 90, 255) } },
-	{ id = "eclipse", name = "Eclipse", days = 30, color = rgb(26, 24, 34), ribbon = { rgb(255, 250, 230), rgb(255, 120, 40) } },
+	{ id = "sherbet", horn = "toot", extra = "Double Toot horn", name = "Sherbet", days = 2, color = rgb(255, 150, 176), ribbon = { rgb(255, 214, 120), rgb(255, 110, 160) } },
+	{ id = "mint", pose = "salute", extra = "Salute victory pose", name = "Mint Fizz", days = 3, color = rgb(150, 230, 190), ribbon = { rgb(240, 255, 200), rgb(70, 220, 160) } },
+	{ id = "firefly", horn = "bell", extra = "Night Bell horn", name = "Firefly", days = 4, color = rgb(66, 78, 52), ribbon = { rgb(255, 250, 120), rgb(120, 255, 90) } },
+	{ id = "comet", pose = "banjo", extra = "Air Banjo victory pose", name = "Comet", days = 5, color = rgb(74, 92, 214), ribbon = { rgb(150, 250, 255), rgb(120, 90, 255) } },
+	{ id = "blossom", horn = "kazoo", extra = "Kazoo horn", name = "Blossom", days = 6, color = rgb(250, 206, 222), ribbon = { rgb(255, 240, 246), rgb(255, 130, 180) } },
+	{ id = "borealis", pose = "star", extra = "Sky Point victory pose", name = "Borealis", days = 7, color = rgb(34, 72, 92), ribbon = { rgb(110, 255, 190), rgb(180, 90, 240) } },
+	{ id = "ember", horn = "whistle", extra = "Steam Whistle horn", name = "Ember", days = 10, color = rgb(150, 34, 40), ribbon = { rgb(255, 210, 90), rgb(255, 60, 30) } },
+	{ id = "royal", pose = "flex", extra = "Champion victory pose", name = "Royal", days = 14, color = rgb(88, 36, 124), ribbon = { rgb(255, 214, 110), rgb(190, 90, 255) } },
+	{ id = "eclipse", horn = "conch", extra = "Conch horn", name = "Eclipse", days = 30, color = rgb(26, 24, 34), ribbon = { rgb(255, 250, 230), rgb(255, 120, 40) } },
 	{ id = "bronzeleaf", name = "Bronze Leaf", medals = 15, color = rgb(176, 112, 64), ribbon = { rgb(255, 190, 120), rgb(190, 96, 50) } },
 	{ id = "goldleaf", name = "Gold Leaf", medals = 60, color = rgb(244, 196, 70), ribbon = { rgb(255, 244, 180), rgb(255, 176, 40) } },
+	{ id = "duo", name = "Duo", duo = DUO_RACES, color = rgb(64, 156, 214), ribbon = { rgb(255, 236, 120), rgb(70, 200, 255) } },
 }
 local prizeById: { [string]: PrizePaint } = {}
 for _, p in PRIZE_PAINTS do
 	prizeById[p.id] = p
 end
-local function prizeWon(p: PrizePaint, days: number, medals: number): boolean
-	return (p.days ~= nil and days >= p.days) or (p.medals ~= nil and medals >= p.medals)
+local function prizeWon(p: PrizePaint, days: number, medals: number, duo: number): boolean
+	return (p.days ~= nil and days >= p.days) or (p.medals ~= nil and medals >= p.medals) or (p.duo ~= nil and duo >= p.duo)
+end
+-- the prize paint on a player's rig now, if it is one: their horn and pose come from it
+local function prizeOf(player: Player): PrizePaint?
+	local ok, id = pcall(function()
+		local cards = HttpService:JSONDecode(player:GetAttribute("CardsJson") :: string)
+		return cards[(player:GetAttribute("ActiveCard") :: number?) or 1].paint
+	end)
+	return ok and prizeById[id] or nil
+end
+-- what the next day you play brings, in words; `days` have been played so far
+local function tomorrow(days: number): string
+	for _, p in PRIZE_PAINTS do
+		local left = (p.days or 0) - days
+		if left == 1 then
+			return ("Tomorrow: %s paint and the %s. Miss a day and it waits for you."):format(p.name, p.extra or "")
+		elseif left > 1 then
+			return ("Tomorrow: more coins. %s paint and the %s after %d more days of play."):format(p.name, p.extra or "", left)
+		end
+	end
+	return "Tomorrow: three new jobs and more coins."
 end
 
 local function paintColor(id: string?): Color3
@@ -136,4 +173,4 @@ local function paintColor(id: string?): Color3
 	return r and r.color or STARTER_PAINTS[1].color
 end
 
-return { PRIZE_PAINTS = PRIZE_PAINTS, prizeById = prizeById, prizeWon = prizeWon, list = list, byId = byId, byName = byName, STARTER_PAINTS = STARTER_PAINTS, DEFAULT_PAINT = "coral", paintColor = paintColor }
+return { PRIZE_PAINTS = PRIZE_PAINTS, prizeById = prizeById, prizeWon = prizeWon, prizeOf = prizeOf, tomorrow = tomorrow, DUO_RACES = DUO_RACES, list = list, byId = byId, byName = byName, STARTER_PAINTS = STARTER_PAINTS, DEFAULT_PAINT = "coral", paintColor = paintColor }

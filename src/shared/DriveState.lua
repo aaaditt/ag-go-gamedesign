@@ -24,4 +24,7 @@ return {
 	railSide = 0, -- which side the rail is on: 1 right, -1 left
 	onFork = false, -- on a shortcut
 	wrongWay = false,
+	trick = "", -- being spun right now: rollLeft, rollRight, front or back
+	trickAt = 0, -- os.clock() when it began
+	style = 0, -- this race's stunt score (StyleScore)
 }

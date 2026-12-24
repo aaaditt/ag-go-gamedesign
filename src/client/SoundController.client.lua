@@ -300,6 +300,7 @@ for event, key in {
 	challenge = "uiClick", perfectLaunch = "perfectLaunch", overtook = "overtook",
 	overtaken = "overtaken", voteOpened = "gateBell", votePicked = "rankBell",
 	wipeShut = "wipeShut", wipeOpen = "wipeOpen", jobDone = "gatePassed",
+	trick = "gadget", trickLanded = "skidBoost", trickBailed = "bump",
 } do
 	Bus.on(event, function()
 		play(key)

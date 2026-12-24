@@ -21,6 +21,8 @@ local Bus = require(Shared:WaitForChild("ClientBus"))
 local InputState = require(Shared:WaitForChild("InputState"))
 local K = require(Shared:WaitForChild("UIKit"))
 local Quality = require(Shared:WaitForChild("Quality"))
+local State = require(Shared:WaitForChild("DriveState"))
+local Tuning = require(Shared:WaitForChild("Tuning"))
 
 local RANGE = 260 -- studs from the camera; further away nobody can tell
 local LEAN_RANGE = 130 -- moving a whole body costs more than a wheel, so only up close
@@ -561,6 +563,8 @@ mineDoes("bump", 3, 0, 0.7)
 mineDoes("crash", 4, 0.9, 1)
 mineDoes("loopDone", -3.5, 0.6, 0.2)
 mineDoes("gatePassed", 1.5, 0, 0)
+mineDoes("trickLanded", -3.5, 0.6, 0.3, "note")
+mineDoes("trickBailed", 4, 0.9, 1)
 mineDoes("skidStart", 3.5, 0, 0.15) -- a hop into the skid
 Bus.on("landed", function(impact: number)
 	if own then
@@ -604,6 +608,68 @@ local function flap(speed: number, now: number, seed: number): (number, number)
 	local droop = math.rad(62) * (1 - wind) ^ 2 + math.sin(now * 13 + seed) * 0.16 * wind
 	local sway = math.sin(now * (2 + wind * 9) + seed) * (0.05 + 0.2 * wind)
 	return droop, sway
+end
+
+-- ============ tricks ============
+-- Our own rig goes right round, rider and all, about its middle. The chassis stays level, so
+-- the camera and the physics never notice. The axles are fixed to the chassis: they hide.
+local SPIN_AT, SPIN_BACK = CFrame.new(0, 1.2, 0), CFrame.new(0, -1.2, 0)
+local SPINS: { [string]: Vector3 } = {
+	rollLeft = Vector3.zAxis,
+	rollRight = -Vector3.zAxis,
+	front = -Vector3.xAxis,
+	back = Vector3.xAxis,
+}
+local spinAt, spinTurn, spinAxis = 0, 1, Vector3.zAxis -- turn: 0 to 1, once round
+local riderWeld: Weld? = nil
+local riderC0, seatAt = CFrame.identity, CFrame.identity
+local hiddenBits: { BasePart } = {}
+
+local function endSpin()
+	if riderWeld then
+		riderWeld.C0 = riderC0
+		riderWeld = nil
+	end
+	for _, p in hiddenBits do
+		p.LocalTransparencyModifier = 0
+	end
+	table.clear(hiddenBits)
+end
+local function startSpin(model: Model, root: BasePart)
+	endSpin()
+	spinAt, spinTurn, spinAxis = State.trickAt, 0, SPINS[State.trick] or Vector3.zAxis
+	local seat = model:FindFirstChildOfClass("Seat")
+	local weld = seat and seat:FindFirstChild("SeatWeld")
+	if seat and weld and weld:IsA("Weld") then
+		riderWeld, riderC0, seatAt = weld, weld.C0, root.CFrame:ToObjectSpace(seat.CFrame)
+	end
+	for _, p in model:GetChildren() do
+		if p:IsA("BasePart") and p ~= root and p ~= seat then
+			p.LocalTransparencyModifier = 1
+			table.insert(hiddenBits, p)
+		end
+	end
+end
+-- the turn to give everything now, or nil when there is none
+local function spinNow(model: Model, root: BasePart, dt: number): CFrame?
+	if State.trick ~= "" and State.trickAt ~= spinAt then
+		startSpin(model, root)
+	end
+	if spinTurn >= 1 then
+		return nil
+	end
+	-- landed too soon: whip round the rest of the way
+	spinTurn = math.min(spinTurn + dt / (State.trick == "" and 0.12 or Tuning.TrickTime), 1)
+	if spinTurn >= 1 then
+		endSpin()
+		return CFrame.identity
+	end
+	local eased = (spinTurn + spinTurn * spinTurn * (3 - 2 * spinTurn)) / 2
+	local spin = SPIN_AT * CFrame.fromAxisAngle(spinAxis, eased * 2 * math.pi) * SPIN_BACK
+	if riderWeld then
+		riderWeld.C0 = seatAt:Inverse() * spin * seatAt * riderC0
+	end
+	return spin
 end
 
 -- every piece of every carried rig, sent to the engine together
@@ -826,6 +892,7 @@ RunService.RenderStepped:Connect(function(dt)
 			end
 		end
 		-- where the body and driver are now, measured from the chassis
+		local spin = isMine and spinNow(model :: Model, rig.root, dt) or nil
 		local bodyAt, driverAt = CFrame.identity, CFrame.identity
 		local bodyMoved, driverMoved = false, false
 		for _, m in rig.movers do
@@ -888,9 +955,15 @@ RunService.RenderStepped:Connect(function(dt)
 			end
 
 			local still = math.abs(a - m.shown) < 0.002 and math.abs(b - m.shown2) < 0.002 and math.abs(c - m.shown3) < 0.002
+			if spin and not m.on then
+				still = false
+			end
 			local carrier = m.on == "body" and bodyAt or m.on == "driver" and driverAt or CFrame.identity
 			local carried = m.on == "body" and bodyMoved or m.on == "driver" and driverMoved
 			local place = m.rest * pose
+			if spin and not m.on then -- the rest ride on these
+				place = spin * place
+			end
 			if m.kind == "body" then
 				bodyAt, bodyMoved = place, not still
 			elseif m.kind == "driver" then

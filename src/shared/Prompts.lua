@@ -21,6 +21,11 @@ local WORDS: { [string]: { [Enum.PreferredInput]: string } } = {
 		[Enum.PreferredInput.Gamepad] = "Hold R1 in a corner to skid. Let go for a boost!",
 		[Enum.PreferredInput.Touch] = "Hold SKID in a corner. Let go for a boost!",
 	},
+	trick = {
+		[Enum.PreferredInput.KeyboardAndMouse] = "In the air, tap SHIFT for a trick. Land it for a boost!",
+		[Enum.PreferredInput.Gamepad] = "In the air, tap R1 for a trick. Land it for a boost!",
+		[Enum.PreferredInput.Touch] = "In the air, tap SKID for a trick. Land it for a boost!",
+	},
 	glide = {
 		[Enum.PreferredInput.KeyboardAndMouse] = "You're flying! Hold SPACE to glide.",
 		[Enum.PreferredInput.Gamepad] = "You're flying! Hold A to glide.",

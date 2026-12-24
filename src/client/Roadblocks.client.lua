@@ -177,6 +177,8 @@ local function burst(stack: Stack, push: Vector3)
 	Debris:AddItem(stack.model, 1.6)
 end
 
+local NEAR = TOUCH + 2.4 -- past a stack by no more than this: a near miss
+local closeAt, hitAt = 0, 0
 local sinceRivals = 0
 RunService.Heartbeat:Connect(function(dt)
 	if built == "" then
@@ -185,18 +187,27 @@ RunService.Heartbeat:Connect(function(dt)
 	local chassis = State.chassis
 	if chassis and State.phase == "rolling" then
 		local pos = chassis.Position
-		local hit = false
+		local hit, close = false, false
+		local now = os.clock()
 		for _, s in stacks do
 			if not s.broken then
 				local off = pos - s.at.Position
 				if math.abs(off.Y) < 8 and off.X * off.X + off.Z * off.Z < TOUCH * TOUCH then
 					burst(s, chassis.AssemblyLinearVelocity)
 					hit = true
+				elseif math.abs(off.Y) < 8 and off.X * off.X + off.Z * off.Z < NEAR * NEAR then
+					close = true
 				end
 			end
 		end
 		if hit then -- a boosting rig goes straight through
 			Bus.fire("smash", State.boost > 0)
+			closeAt, hitAt = 0, now
+		elseif close and now - hitAt > 1 and State.speed > 40 then
+			closeAt = now
+		elseif closeAt > 0 and now - closeAt > 0.2 then -- clean past it
+			closeAt = 0
+			Bus.fire("nearMiss")
 		end
 		for _, s in strips do
 			if not s.used then

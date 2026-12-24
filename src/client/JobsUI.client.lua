@@ -13,6 +13,7 @@ local Bus = require(Shared:WaitForChild("ClientBus"))
 local Course = require(Shared:WaitForChild("Course"))
 local Goals = require(Shared:WaitForChild("Goals"))
 local Prompts = require(Shared:WaitForChild("Prompts"))
+local Rivals = require(Shared:WaitForChild("Rivals"))
 local Tracks = require(Shared:WaitForChild("Tracks"))
 local K = require(Shared:WaitForChild("UIKit"))
 
@@ -84,7 +85,7 @@ end
 
 -- ============ jobs ============
 local CARD_W = 316
-local jobs = K.frame(gui, UDim2.fromOffset(CARD_W, 322), UDim2.new(1, -18, 0.5, -10))
+local jobs = K.frame(gui, UDim2.fromOffset(CARD_W, 392), UDim2.new(1, -18, 0.5, -10))
 jobs.AnchorPoint = Vector2.new(1, 0.5)
 K.fit(jobs)
 local jobsAt = jobs.Position
@@ -186,6 +187,10 @@ local function drawJobs()
 			punch(row, pay, paid, 0.35 + news * 0.3)
 		end
 	end
+	local note = K.frame(rows, UDim2.new(1, 0, 0, 62), UDim2.new(), K.INK, 10)
+	note.LayoutOrder = 10
+	note.BackgroundTransparency = 0.15
+	K.text(note, Rivals.tomorrow((player:GetAttribute("DaysVisited") :: number?) or 1), 16, { Position = UDim2.fromOffset(12, 3), Size = UDim2.new(1, -24, 1, -6), FontFace = K.BODY_BOLD, TextWrapped = true })
 	if news > 0 and not open then -- on a phone: come out for it, then go back
 		fold(false)
 		local mine = folding
@@ -203,6 +208,7 @@ for _, attr in { "SettingsJson", "CourseId", "TotalStars", "Coins", "OwnedJson",
 	player:GetAttributeChangedSignal(attr):Connect(drawRace)
 end
 player:GetAttributeChangedSignal("JobsJson"):Connect(drawJobs)
+player:GetAttributeChangedSignal("DaysVisited"):Connect(drawJobs)
 drawRace()
 drawJobs()
 

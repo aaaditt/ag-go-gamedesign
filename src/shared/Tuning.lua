@@ -75,6 +75,13 @@ return {
 	GlideFallSpeed = 14, -- max fall rate while gliding (studs/s)
 	GlideAirSteerMult = 2.0,
 
+	-- Tricks (airborne, tap skid). A landed one pays like a skid stage, by how many
+	TrickTime = 0.55, -- s for one spin
+	TrickRoom = 0.35, -- s of flight that must be left to start one
+	TrickAfter = 0.12, -- s off the ground before the skid button means a trick
+	TrickNearly = 0.85, -- landing this far round still counts
+	TrickBail = 0.92, -- speed kept when the road comes up before that
+
 	-- Airborne (not gliding)
 	AirControlDeg = 25,
 	LevelOutRate = 2.5,

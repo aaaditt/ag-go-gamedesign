@@ -1,20 +1,35 @@
 --!strict
--- The Big Wheel
+-- The Big Wheel: every ride at the harvest fair is a piece of road.
 
 local Kit = require(script.Parent.Parent:WaitForChild("RouteKit"))
-local run, sweep, esses, rollers, switchback, jump, loopSet, finishRun = Kit.run, Kit.sweep, Kit.esses, Kit.rollers, Kit.switchback, Kit.jump, Kit.loopSet, Kit.finishRun
+local run, sweep, place = Kit.run, Kit.sweep, Kit.place
 
 local route: Kit.Route = {
 	segments = Kit.chain({
-	run(50, -6), run(80, -18, { boostPad = true }),
-	loopSet(95), -- first big loop of the game
-	esses(2, 46), rollers(2), switchback(-10),
-	run(84, -8), jump(46),
-	esses(3, 48), run(80, -14, { boostPad = true }), sweep(70, -6, -50),
-	rollers(3), switchback(-8, -1),
-	esses(2, 50), run(84, -10), jump(48),
-	finishRun(),
+		run(70, -5), run(50, -8),
+		place("rails"), Kit.rollers(2), run(80, -7),
+		place("wall"), Kit.wallRide(430, -7, 200, 62), run(90, -6),
+		place("lift"), Kit.overTop(85), run(150, -7),
+		place("slide"), Kit.spiral(-1.25, 88, -12), run(80, -7),
+		Kit.split("alley"),
+		run(60, -6), sweep(150, -7, 75), sweep(230, -7, -150), sweep(150, -7, 75), run(70, -6),
+		Kit.merge("alley", { lane = 36, pads = { 0.4 } }),
+		run(60, -7), sweep(170, -8, 85), place("midway"), run(100, -7),
+		place("topsy"), Kit.upsideDown(110, -9), run(60, -6),
+		place("cups"), run(90, -6, { width = 80 }), sweep(360, -6, 130, { width = 80, bank = 5 }), run(100, -4),
+		place("wheel"), Kit.loopSet(120), run(80, -8),
+		Kit.finishRun(),
 	}),
+	hazards = {
+		{ kind = "stomper", at = "alley", along = 230, lane = 15, period = 4 },
+		{ kind = "stomper", at = "alley", along = 280, lane = 0, period = 4, phase = 0.33 },
+		{ kind = "stomper", at = "alley", along = 330, lane = -15, period = 4, phase = 0.66 },
+		{ kind = "pendulum", at = "alley", along = 235, fork = true, period = 4, size = 0.8 },
+		{ kind = "roller", at = "midway", along = 40, period = 4 },
+		{ kind = "sweeper", at = "cups", along = 130, period = 5 },
+		{ kind = "bumpers", at = "cups", along = 240, lane = 18 },
+		{ kind = "sweeper", at = "cups", along = 350, period = 5, phase = 0.5 },
+	},
 }
 
 return route

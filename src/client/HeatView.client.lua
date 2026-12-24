@@ -22,6 +22,7 @@ local KartModel = require(Shared:WaitForChild("KartModel"))
 local Quality = require(Shared:WaitForChild("Quality"))
 local RaceLine = require(Shared:WaitForChild("RaceLine"))
 local RoadRun = require(Shared:WaitForChild("RoadRun"))
+local Hazards = require(Shared:WaitForChild("Hazards"))
 local Rivals = require(Shared:WaitForChild("Rivals"))
 local SplineUtil = require(Shared:WaitForChild("SplineUtil"))
 
@@ -174,6 +175,7 @@ type Rival = {
 }
 local bots: { Rival } = {}
 local runs: { RoadRun.Run } = {} -- the stacks on this course
+local hazards: { Hazards.Placed } = {}
 local forks: { RaceLine.Fork } = {}
 local heatId = 0
 local gridKey = ""
@@ -366,6 +368,10 @@ local function pose(bot: Rival, i: number, dt: number, now: number, mine: Vector
 	if curl > 0.02 then -- up the walls of a pipe, each their own way
 		want += math.sin(d / 80 + i * 2.1) * EDGE * 0.7
 	end
+	if underWay == 1 then -- where the next moving thing won't be, each as near its own lane as it can
+		local onFork = fork and turnedOff
+		want = Hazards.steer(hazards, onFork and fd or d, bot.speed, workspace:GetServerTimeNow(), bot.lane, 110, onFork and which or 0) or want
+	end
 	if mine and underWay == 1 and curl == 0 then -- give the player room instead of driving through them
 		local at = road:PointToObjectSpace(mine)
 		local side = bot.across - at.X
@@ -466,6 +472,7 @@ gridRemote.OnClientEvent:Connect(function(id: number, courseId: string, looks: {
 	line = RaceLine.fromTrack(track)
 	forks = RaceLine.forksOf(track, line)
 	runs = track and line and RoadRun.of(track, line, track.Name) or {}
+	hazards = track and line and Hazards.of(track, line, track.Name) or {}
 	for i, look in looks do
 		bots[i] = makeBot(i, #looks, Grid.slot(first + i), look.name, look.color)
 		pose(bots[i], i, 0, os.clock(), nil)

@@ -112,6 +112,8 @@ type Profile = {
 	receipts: { string }, -- the last purchases granted, so none is granted twice
 	dailyStreak: number, -- days visited; a missed day takes nothing away
 	lastDailyDay: number,
+	bestStyle: { [string]: number }, -- by course
+	duos: { [string]: number }, -- group races finished with a friend, by their user id
 }
 
 local function defaultCards()
@@ -149,6 +151,8 @@ local function defaultProfile(): Profile
 		receipts = {},
 		dailyStreak = 0,
 		lastDailyDay = 0,
+		bestStyle = {},
+		duos = {},
 	}
 end
 
@@ -163,6 +167,15 @@ local function totalStars(p: Profile): number
 	return n
 end
 
+-- the most group races finished with any one friend
+local function duoRaces(p: Profile): number
+	local most = 0
+	for _, n in p.duos do
+		most = math.max(most, n)
+	end
+	return most
+end
+
 local function paintOwned(player: Player, p: Profile, id: string): boolean
 	for _, starter in Rivals.STARTER_PAINTS do
 		if starter.id == id then
@@ -172,7 +185,7 @@ local function paintOwned(player: Player, p: Profile, id: string): boolean
 	local prize = Rivals.prizeById[id]
 	if prize then
 		local _, medals = Challenges.medalsFrom(p.bestTimes)
-		return Rivals.prizeWon(prize, p.dailyStreak, medals) or player:GetAttribute("AdminUnlockAll") == true
+		return Rivals.prizeWon(prize, p.dailyStreak, medals, duoRaces(p)) or player:GetAttribute("AdminUnlockAll") == true
 	end
 	return Rivals.byId[id] ~= nil and (p.rivalsBeaten[id] == true or player:GetAttribute("AdminUnlockAll") == true)
 end
@@ -190,6 +203,7 @@ local function publish(player: Player)
 	end
 	player:SetAttribute("Coins", p.coins)
 	player:SetAttribute("DaysVisited", p.dailyStreak)
+	player:SetAttribute("DuoRaces", duoRaces(p))
 	player:SetAttribute("Rating", stats.rating)
 	player:SetAttribute("StatTopSpeed", stats.topSpeed)
 	player:SetAttribute("StatAccel", stats.accel)
@@ -569,7 +583,7 @@ selectGadgetRemote.OnServerEvent:Connect(function(player, id)
 end)
 
 -- ============ settings persistence (docs/15 P7) ============
-local ALLOWED_SETTINGS = { music = "number", sfx = "number", shake = "boolean", tutorialDone = "boolean", skidKnown = "boolean", fancy = "boolean", ghost = "boolean" }
+local ALLOWED_SETTINGS = { music = "number", sfx = "number", shake = "boolean", tutorialDone = "boolean", skidKnown = "boolean", trickKnown = "boolean", fancy = "boolean", ghost = "boolean" }
 saveSettingsRemote.OnServerEvent:Connect(function(player, json)
 	local p = profiles[player]
 	if not p or typeof(json) ~= "string" or #json > 500 then
@@ -688,10 +702,65 @@ local function payMilestones(p: Profile, news: { string }): number
 	return paid
 end
 
+-- Two friends home in the same group race: one more towards the Duo paint, for both. Each
+-- pair counts once a race, when the second of them arrives.
+local homeIn: { [any]: { Player } } = setmetatable({}, { __mode = "k" }) :: any -- by heat
+local function countDuos(player: Player)
+	local heat = RaceState.currentHeat(player)
+	if not (heat and heat.isGroup) then
+		return
+	end
+	local home = homeIn[heat] or {}
+	homeIn[heat] = home
+	if table.find(home, player) then
+		return
+	end
+	local before = table.clone(home)
+	table.insert(home, player)
+	for _, mate in before do
+		task.spawn(function()
+			-- Studio's test players can't be friends, so there everyone is
+			local ok, friends = true, RunService:IsStudio()
+			if not friends then
+				ok, friends = pcall(player.IsFriendsWithAsync, player, mate.UserId)
+			end
+			local a, b = profiles[player], profiles[mate]
+			if not (ok and friends and a and b) then
+				return
+			end
+			for _, pair in { { player, mate, a }, { mate, player, b } } do
+				local who, other, p = pair[1] :: Player, pair[2] :: Player, pair[3] :: Profile
+				local key = tostring(other.UserId)
+				local n = p.duos[key] or 0
+				if n < Rivals.DUO_RACES then
+					local had = duoRaces(p) >= Rivals.DUO_RACES
+					p.duos[key] = n + 1
+					publish(who)
+					if not had then
+						tell(who, n + 1 >= Rivals.DUO_RACES and ("You and %s won the Duo paint! It's in the Workshop."):format(other.DisplayName)
+							or ("Group races with %s: %d of %d for the Duo paint."):format(other.DisplayName, n + 1, Rivals.DUO_RACES))
+					end
+				end
+			end
+		end)
+	end
+end
+
+-- Stunts happen on the player's machine, so their score is only a claim: held to what a run
+-- this long could earn, and worth next to nothing.
+local STYLE_RATE, STYLE_MOST = 45, 6000 -- points a second, and in one race
+local STYLE_PER_COIN, STYLE_COINS = 100, 10
+local function believedStyle(claim: any, seconds: number): number
+	if type(claim) ~= "number" or claim ~= claim then
+		return 0
+	end
+	return math.floor(math.clamp(claim, 0, math.min(seconds * STYLE_RATE, STYLE_MOST)))
+end
+
 -- The client only says "I'm done, and I think I made it". Time, place, cogs, gates and
 -- whether the rig really got there all come from the server.
 local TIME_GRACE = 1 -- seconds of network delay that must not turn a win into a loss
-reportFinishRemote.OnServerEvent:Connect(function(player, success)
+reportFinishRemote.OnServerEvent:Connect(function(player, success, styleClaim)
 	local p = profiles[player]
 	local run = RaceState.get(player)
 	local def = run and Challenges.byId[run.challengeId]
@@ -702,7 +771,8 @@ reportFinishRemote.OnServerEvent:Connect(function(player, success)
 	local timeTaken = driven
 	local missed = def.mode == "GateRun" and math.max(run.gateCount - run.gatesPassed, 0) or 0
 	timeTaken += missed * (def.gatePenalty or 0)
-	if not RaceState.atFinish(player) then
+	local home = RaceState.atFinish(player)
+	if not home then
 		-- running out of time is the only honest way to end a race anywhere else
 		if success or not def.timeLimit or timeTaken < def.timeLimit - 2 then
 			return
@@ -793,6 +863,16 @@ reportFinishRemote.OnServerEvent:Connect(function(player, success)
 	if player:GetAttribute("FriendHere") then
 		coins = math.floor(coins * Config.friendCoinMultiplier)
 	end
+	local style, styleRecord = 0, false
+	if home and not tainted then
+		countDuos(player)
+		style = believedStyle(styleClaim, driven)
+		coins += math.min(style // STYLE_PER_COIN, STYLE_COINS)
+		if style > (p.bestStyle[def.trackId] or 0) then
+			p.bestStyle[def.trackId] = style
+			styleRecord = true
+		end
+	end
 	p.coins += coins
 	local races = def.mode == "GrandRace" or def.mode == "Duel" or def.mode == "Showdown"
 	local newCourse = success and not p.jobs.courses[def.trackId]
@@ -870,6 +950,9 @@ reportFinishRemote.OnServerEvent:Connect(function(player, success)
 		rankCoins = rankCoins,
 		medal = medal > medalBefore and medal or nil, -- 1 bronze, 2 silver, 3 gold: newly won
 		medalCoins = medalCoins,
+		style = style,
+		styleBest = p.bestStyle[def.trackId],
+		styleRecord = styleRecord,
 	})
 
 	-- per-challenge best-time leaderboard (validated runs only, docs/13 W7.4);

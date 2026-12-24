@@ -17,6 +17,7 @@ local SplineUtil = require(Shared:WaitForChild("SplineUtil"))
 local RaceLine = require(Shared:WaitForChild("RaceLine"))
 local Course = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Course"))
 local RoadRun = require(Shared:WaitForChild("RoadRun"))
+local Hazards = require(Shared:WaitForChild("Hazards"))
 
 local player = Players.LocalPlayer
 local LOOK_AHEAD = 42
@@ -24,6 +25,7 @@ local LOOK_AHEAD = 42
 local line: SplineUtil.Spline? = nil
 local hint: number? = nil
 local runs: { RoadRun.Run } = {}
+local hazards: { Hazards.Placed } = {}
 local forks: { RaceLine.Fork } = {}
 local lastPos: Vector3? = nil
 local racing = false
@@ -36,6 +38,7 @@ local function buildLine()
 	line = RaceLine.fromTrack(track)
 	forks = RaceLine.forksOf(track, line)
 	runs = track and line and RoadRun.of(track, line, Course.idOf(player)) or {}
+	hazards = track and line and Hazards.of(track, line, Course.idOf(player)) or {}
 end
 
 local function release()
@@ -115,12 +118,20 @@ RunService.Heartbeat:Connect(function(dt)
 	log.dist, log.total, log.time = math.floor(d), math.floor(l.total), os.clock() - startedAt
 	local facing = chassis.CFrame * CFrame.Angles(0, -State.slide, 0)
 	local to = math.min(d + LOOK_AHEAD, l.total)
-	local goal = (RaceLine.frameAt(l, to) * CFrame.new(RoadRun.laneAt(runs, to, 70) or 0, 0, 0)).Position
+	local clock = workspace:GetServerTimeNow()
+	local side = RaceLine.sideOf(RaceLine.frameAt(l, d), l:CurlAt(d), pos)
+	local lane = Hazards.steer(hazards, d, State.speed, clock, side, 150, 0, true) or RoadRun.laneAt(runs, to, 70) or 0
+	local goal = RaceLine.across(RaceLine.frameAt(l, to), lane, l:CurlAt(to)).Position
 	if player:GetAttribute("AutopilotFork") then -- takes every shortcut
-		local fork = RaceLine.forkAt(forks, to) or RaceLine.forkAt(forks, d)
+		local fork, _, which = RaceLine.forkAt(forks, to)
+		if not fork then
+			fork, _, which = RaceLine.forkAt(forks, d)
+		end
 		if fork then
 			local fd = fork.line:NearestDist(pos)
-			goal = fork.line:PosAt(fd + LOOK_AHEAD)
+			local across = RaceLine.frameAt(fork.line, fd):PointToObjectSpace(pos).X
+			local past = Hazards.steer(hazards, fd, State.speed, clock, across, 150, which, true) or 0
+			goal = (RaceLine.frameAt(fork.line, math.min(fd + LOOK_AHEAD, fork.line.total)) * CFrame.new(past, 0, 0)).Position
 			if fd + LOOK_AHEAD > fork.line.total then
 				goal = l:PosAt(fork.to + fd + LOOK_AHEAD - fork.line.total)
 			end

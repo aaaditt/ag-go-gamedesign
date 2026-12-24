@@ -162,6 +162,7 @@ local TIPS = {
 	"Hold the launcher and let go in the green for a perfect start.",
 	"Skid through a corner, then let go for a boost.",
 	"Off a jump you can glide. It carries you over the gaps.",
+	"In the air, tap skid and steer for a trick. Land it for a boost.",
 	"Glowing crates refill your gadget.",
 	"Stars open new worlds and new gadgets.",
 	"Better parts change how your rig drives, not just how it looks.",

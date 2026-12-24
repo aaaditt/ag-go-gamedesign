@@ -374,6 +374,9 @@ Bus.on("landed", function()
 	end
 	leftGroundAt = 0
 end)
+Bus.on("trickLanded", function(count: number)
+	cheer(math.min(0.6 + count * 0.15, 1), 2)
+end)
 Bus.on("playerFrozen", function(seconds: number?)
 	gasp(math.clamp(seconds or 1, 0.8, 1.6))
 end)

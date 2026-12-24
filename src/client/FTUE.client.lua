@@ -40,6 +40,11 @@ local function skidKnown(): boolean
 	return K.json(player:GetAttribute("SettingsJson")).skidKnown == true
 end
 
+local function trickKnown(): boolean
+	return K.json(player:GetAttribute("SettingsJson")).trickKnown == true
+end
+local jumped = false -- this race: the tip means something once they have flown
+
 local function calm(): boolean
 	return racing and not lastStretch and airTime < 0.35 and not State.wrongWay and os.clock() > busyUntil
 end
@@ -87,7 +92,7 @@ local function choose()
 end
 
 Bus.on("launch", function()
-	racing, raceTime = true, 0
+	racing, raceTime, jumped = true, 0, false
 	if not skidKnown() then
 		finished.skid, read.skid = nil, nil -- once more this race
 	end
@@ -104,11 +109,18 @@ Bus.on("incoming", function()
 end)
 Bus.on("airborne", function()
 	missedGlide = true -- until they glide
+	jumped = true
 end)
 Bus.on("skidBoost", function()
 	learn("skid")
 	if not skidKnown() then
 		saveRemote:FireServer(HttpService:JSONEncode({ skidKnown = true }))
+	end
+end)
+Bus.on("trickLanded", function()
+	learn("trick")
+	if not trickKnown() then
+		saveRemote:FireServer(HttpService:JSONEncode({ trickKnown = true }))
 	end
 end)
 Bus.on("laneBoost", function()
@@ -151,6 +163,8 @@ RunService.Heartbeat:Connect(function(dt)
 			choose()
 		elseif not finished.skid and not skidKnown() and raceTime > 5 and math.abs(InputState.shownSteer) > 0.5 then
 			offer("skid", Prompts.get("skid"))
+		elseif not finished.trick and not trickKnown() and jumped then
+			offer("trick", Prompts.get("trick"))
 		end
 	end
 end)

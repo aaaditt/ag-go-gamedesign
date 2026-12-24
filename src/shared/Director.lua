@@ -31,6 +31,7 @@ local KINDS: { [string]: Kind } = {
 	place = { rank = 3, stays = 1.1, wait = 1.2, size = 26, gap = 2.5 },
 	callout = { rank = 3, stays = 1.1, wait = 1.2, size = 28 },
 	tip = { rank = 2, stays = 6, wait = 1.5, size = 20 },
+	style = { rank = 1.5, stays = 0.9, wait = 1.8, size = 22 },
 	info = { rank = 1, stays = 2.4, wait = 6, size = 20 },
 }
 local COUNT_RANK = 5 -- the 3-2-1-GO, which RaceHud draws itself

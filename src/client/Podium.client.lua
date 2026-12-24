@@ -21,6 +21,7 @@ local KartModel = require(Shared:WaitForChild("KartModel"))
 local Quality = require(Shared:WaitForChild("Quality"))
 local RaceLine = require(Shared:WaitForChild("RaceLine"))
 local Rivals = require(Shared:WaitForChild("Rivals"))
+local VictoryPoses = require(Shared:WaitForChild("VictoryPoses"))
 local Tracks = require(Shared:WaitForChild("Tracks"))
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
 
@@ -136,6 +137,25 @@ local function cheerFor(rig: Model)
 	track:Play()
 end
 
+-- A pose that came with their paint. The copy kept the hand goals AvatarActs gave the avatar
+-- in its seat, so moving those moves its arms.
+local function poseHero(rig: Model, t: number)
+	local id = rig:GetAttribute("Pose")
+	local pose = type(id) == "string" and VictoryPoses[id]
+	local hero = rig:FindFirstChild("Hero")
+	local root = hero and hero:FindFirstChild("HumanoidRootPart")
+	if not (pose and root) then
+		return
+	end
+	local wave = math.sin(t * pose.beat) * pose.sway
+	for name, at in { LeftHandGoal = pose.left, RightHandGoal = pose.right } do
+		local goal = root:FindFirstChild(name)
+		if goal and goal:IsA("Attachment") then
+			goal.Position = Vector3.new(at.X + wave * 0.6, at.Y + wave * 0.35, -at.Z) * HERO
+		end
+	end
+end
+
 local function rigOf(name: string, detail: boolean, mine: boolean): Model
 	local model = Instance.new("Model")
 	model.Name = "PodiumRig"
@@ -165,6 +185,8 @@ local function rigOf(name: string, detail: boolean, mine: boolean): Model
 			driver = who.Character == nil,
 			detail = detail,
 		}, false)
+		local prize = Rivals.prizeOf(who)
+		model:SetAttribute("Pose", prize and prize.pose or nil)
 		addHero(model, who)
 	else
 		local paint = colors[name] or (rival and rival.color) or K.CORAL
@@ -392,6 +414,9 @@ local function show(s: Scene)
 				end)
 			end
 			dropped[i] = fall >= 1
+		end
+		for _, rig in s.rigs do
+			poseHero(rig, t)
 		end
 
 		if t >= WINNER_AT then

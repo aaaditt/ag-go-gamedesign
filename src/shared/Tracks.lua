@@ -61,8 +61,8 @@ export type TrackDef = {
 }
 
 local VALE: Theme = {
-	roadColor = Color3.fromRGB(112, 104, 112),
-	roadMaterial = Enum.Material.Cobblestone,
+	roadColor = Color3.fromRGB(76, 83, 118),
+	roadMaterial = Enum.Material.SmoothPlastic,
 	railColor = Color3.fromRGB(38, 142, 136),
 	padColor = Color3.fromRGB(236, 190, 92),
 	propStyle = "vale",
@@ -98,8 +98,8 @@ local VALE: Theme = {
 	},
 }
 local KILN: Theme = {
-	roadColor = Color3.fromRGB(236, 206, 168),
-	roadMaterial = Enum.Material.Brick,
+	roadColor = Color3.fromRGB(32, 98, 112),
+	roadMaterial = Enum.Material.SmoothPlastic,
 	railColor = Color3.fromRGB(48, 112, 140),
 	padColor = Color3.fromRGB(240, 196, 120),
 	propStyle = "kiln",
@@ -135,8 +135,8 @@ local KILN: Theme = {
 	},
 }
 local LANTERN: Theme = {
-	roadColor = Color3.fromRGB(190, 212, 234),
-	roadMaterial = Enum.Material.Ice,
+	roadColor = Color3.fromRGB(84, 130, 196),
+	roadMaterial = Enum.Material.SmoothPlastic,
 	railColor = Color3.fromRGB(255, 142, 74),
 	padColor = Color3.fromRGB(255, 206, 120),
 	ice = true,
@@ -174,8 +174,8 @@ local LANTERN: Theme = {
 	},
 }
 local REEF: Theme = {
-	roadColor = Color3.fromRGB(182, 172, 206),
-	roadMaterial = Enum.Material.Concrete,
+	roadColor = Color3.fromRGB(98, 78, 150),
+	roadMaterial = Enum.Material.SmoothPlastic,
 	railColor = Color3.fromRGB(236, 118, 158),
 	padColor = Color3.fromRGB(120, 240, 214),
 	propStyle = "reef",

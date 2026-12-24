@@ -39,7 +39,7 @@ local rankBefore = 0
 -- ============ the card ============
 local gui = K.screen("Results", 15)
 local CARD_AT = UDim2.new(1, -30, 0.5, 8)
-local card = K.frame(gui, UDim2.fromOffset(540, 468), CARD_AT, K.INK, 20)
+local card = K.frame(gui, UDim2.fromOffset(540, 488), CARD_AT, K.INK, 20)
 card.AnchorPoint = Vector2.new(1, 0.5)
 HudKit.fit(card, 280)
 local cardGlide = HudKit.glide(card, UDim2.fromScale(0.75, 0))
@@ -91,11 +91,13 @@ local xpLabel = K.text(rankRow, "", 17, { Size = UDim2.new(1, 0, 0, 24), FontFac
 local rankTrack = K.frame(rankRow, UDim2.new(1, 0, 0, 10), UDim2.fromOffset(0, 27), K.INK2, 5)
 local rankFill = K.frame(rankTrack, UDim2.fromScale(0, 1), UDim2.new(), K.TEAL, 5)
 
-local newsLabel = K.text(card, "", 16, { Size = UDim2.new(1, -48, 0, 42), Position = UDim2.fromOffset(24, 241), TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Center, TextColor3 = K.GOOD, FontFace = K.BODY_BOLD })
+local styleLabel = K.text(card, "", 18, { Size = UDim2.new(1, -48, 0, 24), Position = UDim2.fromOffset(24, 237), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center, TextColor3 = K.BRASS })
+local styleScale = HudKit.scaler(styleLabel)
+local newsLabel = K.text(card, "", 16, { Size = UDim2.new(1, -48, 0, 42), Position = UDim2.fromOffset(24, 261), TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Center, TextColor3 = K.GOOD, FontFace = K.BODY_BOLD })
 -- how close the next part is
-local partLabel = K.text(card, "", 16, { Size = UDim2.new(1, -108, 0, 22), Position = UDim2.fromOffset(84, 283), TextXAlignment = Enum.TextXAlignment.Left })
-local partTrack = K.frame(card, UDim2.new(1, -108, 0, 10), UDim2.fromOffset(84, 308), K.INK2, 5)
-local partDisc = K.frame(card, UDim2.fromOffset(48, 48), UDim2.fromOffset(26, 277), K.INK3, 24) -- a picture of it
+local partLabel = K.text(card, "", 16, { Size = UDim2.new(1, -108, 0, 22), Position = UDim2.fromOffset(84, 303), TextXAlignment = Enum.TextXAlignment.Left })
+local partTrack = K.frame(card, UDim2.new(1, -108, 0, 10), UDim2.fromOffset(84, 328), K.INK2, 5)
+local partDisc = K.frame(card, UDim2.fromOffset(48, 48), UDim2.fromOffset(26, 297), K.INK3, 24) -- a picture of it
 K.new("UIStroke", { Color = K.BRASS, Thickness = 2 }, partDisc)
 local pictured = "" -- the part in the picture
 local partFill = K.frame(partTrack, UDim2.fromScale(0, 1), UDim2.new(), K.BRASS, 4)
@@ -170,7 +172,7 @@ local function hide()
 end
 
 local nextDef: any = nil
-local nextButton = K.button(card, "", UDim2.new(1, -48, 0, 58), UDim2.fromOffset(24, 328), K.CORAL, function()
+local nextButton = K.button(card, "", UDim2.new(1, -48, 0, 58), UDim2.fromOffset(24, 348), K.CORAL, function()
 	local def = nextDef
 	hide()
 	Bus.fire("forceReset")
@@ -218,7 +220,7 @@ local function drawNext()
 end
 
 local function resultButton(text: string, x: number, event: string?): TextButton
-	local b = K.button(card, text, UDim2.fromOffset(156, 52), UDim2.fromOffset(x, 398), K.INK3, function()
+	local b = K.button(card, text, UDim2.fromOffset(156, 52), UDim2.fromOffset(x, 418), K.INK3, function()
 		hide()
 		Bus.fire("forceReset")
 		if event then
@@ -344,7 +346,7 @@ Bus.on("finished", function(t: number, place: number?, good: boolean, success: b
 	end
 	stamp.Visible = false
 	timeLabel.Text = ("Time  %.2f s"):format(t)
-	coinLabel.Text, newsLabel.Text, xpLabel.Text = "", "", ""
+	coinLabel.Text, newsLabel.Text, xpLabel.Text, styleLabel.Text = "", "", "", ""
 	coinIcon.Visible, double.Visible, medal.Visible = false, false, false
 	drawRank()
 	rankFill.Size = UDim2.fromScale(rankBefore, 1)
@@ -537,6 +539,16 @@ local function tell(data: any)
 		end
 	end
 
+	local style = data.style or 0
+	if style > 0 then
+		local words = data.styleRecord and "your best here!" or ("your best here: %s"):format(K.comma(data.styleBest or style))
+		styleLabel.Text = ("Style %s, %s"):format(K.comma(style), words)
+		HudKit.punch(styleScale, data.styleRecord and 1.3 or 1.1)
+		if not still(mine, 0.25) then
+			return
+		end
+	end
+
 	newsLabel.Text = table.concat(newsOf(data), " ")
 	newsLabel.TextTransparency = 1
 	K.tween(newsLabel, HudKit.T.enter, { TextTransparency = 0 })
@@ -572,10 +584,10 @@ rewardRemote.OnClientEvent:Connect(function(data)
 		for _, prize in data.daily and Rivals.PRIZE_PAINTS or {} do -- something to come back for
 			local left = (prize.days or 0) - data.daily
 			if left == 0 then
-				text = ("Day %d: +%d coins, and %s paint is yours! It's in the Workshop."):format(data.daily, data.coins, prize.name)
+				text = ("Day %d: +%d coins, and %s paint with the %s! It's in the Workshop."):format(data.daily, data.coins, prize.name, prize.extra or "")
 				break
 			elseif left > 0 then
-				text = ("Day %d: +%d coins.  %s"):format(data.daily, data.coins, left == 1 and ("Tomorrow: %s paint, with ribbons of light!"):format(prize.name) or ("%s paint in %d more days"):format(prize.name, left))
+				text = ("Day %d: +%d coins.  %s"):format(data.daily, data.coins, left == 1 and ("Tomorrow: %s paint and the %s!"):format(prize.name, prize.extra or "") or ("%s paint in %d more days"):format(prize.name, left))
 				break
 			end
 		end

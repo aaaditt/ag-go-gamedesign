@@ -9,6 +9,7 @@ local RunService = game:GetService("RunService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Bus = require(Shared:WaitForChild("ClientBus"))
 local Course = require(Shared:WaitForChild("Course"))
+local DriveState = require(Shared:WaitForChild("DriveState"))
 
 local player = Players.LocalPlayer
 
@@ -90,7 +91,7 @@ local function finishRace(success: boolean, failReason: string?)
 	end
 	local report = ReplicatedStorage.Remotes:FindFirstChild("ReportFinish")
 	if report and report:IsA("RemoteEvent") then
-		report:FireServer(success) -- the server times the run itself
+		report:FireServer(success, DriveState.style) -- the server times the run itself
 	end
 	Bus.fire("finished", t, place, good, success, failReason)
 end

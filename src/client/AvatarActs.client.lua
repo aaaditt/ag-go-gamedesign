@@ -15,6 +15,8 @@ local RunService = game:GetService("RunService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Bus = require(Shared:WaitForChild("ClientBus"))
 local InputState = require(Shared:WaitForChild("InputState"))
+local Rivals = require(Shared:WaitForChild("Rivals"))
+local VictoryPoses = require(Shared:WaitForChild("VictoryPoses"))
 
 local me = Players.LocalPlayer
 local NEAR = 130 -- studs from the camera; further off nobody can tell
@@ -33,6 +35,9 @@ local ACTS: { [string]: Act } = {
 	brace = { sway = 0, beat = 1, lean = 0.3, nod = -0.35 }, -- a hard landing
 	shakeFist = { right = Vector3.new(1.1, 2.3, 0.9), sway = 0.45, beat = 24, lean = 0.12, nod = 0 },
 }
+for id, pose in VictoryPoses do
+	ACTS[id] = pose :: any
+end
 local WHEEL = Vector3.new(0.62, 0.45, 1.35) -- a hand at rest, on the rim
 
 type Arm = { ik: IKControl, target: Attachment, side: number, at: Vector3 }
@@ -171,7 +176,13 @@ on("incoming", "shock", 0.6, 1)
 on("bump", "shakeFist", 0.8, 2)
 on("crash", "shock", 0.7, 3)
 on("loopDone", "cheer", 0.9, 1)
-on("finished", "cheer", 6, 5)
+on("trick", "duck", 0.5, 2) -- tucked in
+on("trickLanded", "punch", 0.9, 2)
+on("trickBailed", "shock", 0.6, 2)
+Bus.on("finished", function() -- a prize paint may bring a pose of its own
+	local prize = Rivals.prizeOf(me)
+	act(prize and prize.pose or "cheer", 6, 5)
+end)
 Bus.on("landed", function(impact: number)
 	if impact > 28 then
 		act("brace", 0.45, 1)

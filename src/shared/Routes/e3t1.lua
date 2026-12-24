@@ -1,21 +1,33 @@
 --!strict
--- Lamplighter Lane
+-- Lamplighter Lane: down round the great lantern, then back through its heart
 
 local Kit = require(script.Parent.Parent:WaitForChild("RouteKit"))
-local run, sweep, esses, rollers, switchback, jump, loopSet, spiral, finishRun = Kit.run, Kit.sweep, Kit.esses, Kit.rollers, Kit.switchback, Kit.jump, Kit.loopSet, Kit.spiral, Kit.finishRun
+local run, sweep, place, split, merge = Kit.run, Kit.sweep, Kit.place, Kit.split, Kit.merge
 
 local route: Kit.Route = {
 	segments = Kit.chain({
-	run(50, -8), sweep(70, -14, 35),
-	esses(2, 46), run(50, -3, { boostPad = true }),
-	spiral(1.25, 80), -- icy corkscrew
-	sweep(70, -14, -45), rollers(3), run(50, -10),
-	loopSet(95),
-	esses(3, 48), switchback(-9), run(80, -8, { boostPad = true }), jump(48),
-	esses(2, 50), rollers(3), switchback(-8, -1), sweep(74, -6, 55),
-	esses(3, 46), run(84, -10),
-	finishRun(),
+		run(60, -5), run(90, -12), run(70, -5),
+		place("spark"), Kit.leap(84, 48), run(80, -7),
+		place("eaves"), Kit.wallRide(360, -8, -100, 60), run(90, -7),
+		split("ropewalk"), run(60, -6), sweep(160, -6, -75), sweep(240, -6, 150), sweep(160, -6, -75), run(70, -6),
+		merge("ropewalk", { lane = 34, pads = { 0.4 } }), place("landing"), run(90, -7),
+		place("market"), run(250, -7, { width = 76 }), run(90, -7),
+		place("lantern"), Kit.funnel(2, 92, 136, -8, 30), run(90, -6),
+		place("under"), Kit.underNeath(85), -- the pipe bends right through the foot of the tower
+		place("heart"), Kit.pipe(720, -5, -90), run(90, -7),
+		Kit.finishRun(),
 	}),
+	hazards = {
+		{ kind = "pendulum", at = "ropewalk", along = 200, period = 3.2, fork = true },
+		{ kind = "pendulum", at = "ropewalk", along = 330, period = 3.2, phase = 0.5, fork = true },
+		{ kind = "geyser", at = "ropewalk", along = 270, lane = 12, period = 4 },
+		{ kind = "geyser", at = "ropewalk", along = 400, lane = -12, period = 4, phase = 0.5 },
+		{ kind = "stomper", at = "market", along = 80, lane = -24, period = 3.6 },
+		{ kind = "stomper", at = "market", along = 80, lane = 0, period = 3.6, phase = 0.33 },
+		{ kind = "stomper", at = "market", along = 80, lane = 24, period = 3.6, phase = 0.66 },
+		{ kind = "bumpers", at = "market", along = 190, lane = -16 },
+		{ kind = "bumpers", at = "market", along = 220, lane = 17 },
+	},
 }
 
 return route

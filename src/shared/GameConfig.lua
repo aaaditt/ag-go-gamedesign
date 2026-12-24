@@ -67,6 +67,15 @@ return {
 	} :: { [string]: { number } },
 
 	horn = { 9114661198, 0.9 }, -- bus horn, heard around the rig
+	-- Horns that come with a prize paint (Rivals). The same sounds as elsewhere in this file,
+	-- played as notes: { seconds in, pitch, seconds long }
+	horns = {
+		toot = { id = 9114661198, volume = 0.9, notes = { { 0, 1.12, 0.16 }, { 0.24, 1.12, 0.34 } } }, -- the bus horn, twice
+		bell = { id = 132377870366381, volume = 0.9, notes = { { 0, 1.1, 0.3 }, { 0.3, 0.88, 0.7 } } }, -- Clear Bell Ding, high then low
+		kazoo = { id = 9114898840, volume = 0.6, notes = { { 0, 1.1, 1.2 } } }, -- Kazoo Fanfare 9
+		whistle = { id = 9120252715, volume = 1, notes = { { 0, 1.1, 0.4 }, { 0.5, 1.1, 1.3 } } }, -- Train Steam, Lonely Whistle
+		conch = { id = 9113890366, volume = 0.9, notes = { { 0, 0.9, 1.8 } } }, -- Conch Shell, Long Notes
+	} :: { [string]: { id: number, volume: number, notes: { { number } } } },
 	-- rivals when they are hit or passed: cartoon yelps and grumbles (a person playing a
 	-- seahorse, Pro Sound Effects), pitched per rival
 	-- What rivals say without words, all from Pro Sound Effects. Laughs come in a high and a

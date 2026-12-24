@@ -572,12 +572,14 @@ local function paintInfo(id: string): (string, string, boolean, string)
 	if prize then
 		local days = (player:GetAttribute("DaysVisited") :: number?) or 0
 		local medals = (player:GetAttribute("MedalTotal") :: number?) or 0
-		local got, need = prize.days and days or medals, prize.days or prize.medals or 0
-		if Rivals.prizeWon(prize, days, medals) or player:GetAttribute("AdminUnlockAll") == true then
-			return prize.name, "A prize paint. It leaves two ribbons of light behind your rig.", true, "Yours"
+		local duo = (player:GetAttribute("DuoRaces") :: number?) or 0
+		local got, need = prize.days and days or prize.duo and duo or medals, prize.days or prize.duo or prize.medals or 0
+		if Rivals.prizeWon(prize, days, medals, duo) or player:GetAttribute("AdminUnlockAll") == true then
+			local with = prize.extra and (" It brings the %s."):format(prize.extra) or ""
+			return prize.name, "It leaves two ribbons of light behind your rig." .. with, true, "Yours"
 		end
-		local how = prize.days and ("Play on %d different days"):format(need) or ("Collect %d medals"):format(need)
-		return prize.name, ("%s to win it. It leaves ribbons of light behind your rig. %d of %d so far."):format(how, got, need), false, ("%d of %d"):format(got, need)
+		local how = prize.days and ("Play on %d different days"):format(need) or prize.duo and ("Finish %d group races with the same friend"):format(need) or ("Collect %d medals"):format(need)
+		return prize.name, ("%s to win it, with ribbons of light%s."):format(how, prize.extra and " and the " .. prize.extra or prize.duo and " for you both" or ""), false, ("%d of %d"):format(got, need)
 	end
 	local r = Rivals.byId[id]
 	local wins = K.json(player:GetAttribute("RivalWinsJson"))[id] or 0

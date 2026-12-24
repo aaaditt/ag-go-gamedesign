@@ -443,18 +443,6 @@ end)
 Bus.on("overtaken", function(name: string?)
 	callout(("%s got past you"):format(name or "A rival"), K.SAND, "place", "place")
 end)
-local leftRoadAt = 0
-Bus.on("airborne", function()
-	leftRoadAt = os.clock()
-end)
-Bus.on("landed", function()
-	-- the upper limit: a soft landing is silent, so a later one may answer for this jump
-	local air = os.clock() - leftRoadAt
-	leftRoadAt = 0
-	if air > 1.3 and air < 4 then
-		callout("Big air!", K.BRASS)
-	end
-end)
 local function showGates()
 	bigLabel.Text = ("%d/%d"):format(gatesPassed, challenge and challenge.gates or 0)
 	HudKit.punch(bigScale, 1.2)
