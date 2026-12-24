@@ -376,7 +376,7 @@ centre-line dashes, or reduce `BOT_COUNT`.
   Reviewed: young player 4 (was 3.5), critic 3.5 (unchanged). Acted on: race bar moved up
   beside Roblox's buttons, rigs right beside the camera fade, "in the lead" waits until you
   hold it, a hit names the gadget, no skid tip in a loop, nearer podium, lighter crevasse.
-  Not done: road wear and joints, more difference between the worlds' funnels and coils.
+  Road wear and joints, and funnels and coils of each world's own, came with P26.
   Data deletion: `duos` in WorksProfiles_v1 holds friends' user ids as keys, so a request
   from one player also means removing their id from their friends' saves.
   Fixed while testing: taking an old course away held the game near 10 fps for six seconds in
@@ -426,3 +426,10 @@ centre-line dashes, or reduce `BOT_COUNT`.
   Tested: autopilot on e1t1, e4t3, e2t2 without a fall; three clients voting, racing, rematch.
 - 2026-12-25: 1d64f55 published over the live place. Still open there: server size (50, wanted 12)
   and four thumbnails, both in the Creator Hub.
+- 2026-12-25: **Saving, tested against a stand-in store** (Studio has no real one here). The stand-in
+  sends everything through JSON and refuses what Roblox refuses. Passed: race, leave, come back with
+  everything; a lock left by a dead server is taken over after about 20 s; a save taken by another
+  server is not written; with the store down the visit isn't kept and the save isn't touched. Times,
+  weekly board and ghosts are written and read back. Not yet seen: the same on the live game.
+  Also: the signs of the yard's two toys stand in front of them (the cannon hid its own).
+  Not in the live game yet.

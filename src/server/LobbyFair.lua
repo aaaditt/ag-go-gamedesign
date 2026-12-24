@@ -285,7 +285,7 @@ local function toys(lobby: Folder)
 		solid(lobby, "CannonFoot", v(2.2, 1.4, 3), aim * at(s * 4.6, 0.7, 0.8), Kit.IRON, M.Metal)
 	end
 	for _, s in { -1, 1 } do
-		local sign = part(lobby, "ToySign", v(7, 1.7, 0.3), at(s * 14, 1.6, 21) * CFrame.Angles(math.rad(-15), 0, 0), Kit.INK, M.Metal)
+		local sign = part(lobby, "ToySign", v(7, 1.7, 0.3), at(s * 14, 1, 31.2) * CFrame.Angles(math.rad(-30), 0, 0), Kit.INK, M.Metal) -- in front: the barrels hid it
 		Kit.label(sign, Enum.NormalId.Back, s < 0 and "BOUNCE" or "STEAM CANNON", Kit.CREAM)
 	end
 
