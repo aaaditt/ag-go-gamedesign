@@ -23,6 +23,15 @@ adminRemote.Name = "AdminCommand"
 adminRemote.Parent = remotes
 
 local MAX_COIN_GRANT = 100000
+-- what one press of a progress button does; the client can't ask for another amount
+local TEST_MINUTES, TEST_RANKS = 10, 5
+
+local function test(player: Player, what: string, amount: number)
+	local bus = ServerStorage:FindFirstChild("AdminTestBus") :: BindableEvent?
+	if bus then
+		bus:Fire(player, what, amount)
+	end
+end
 
 local function isAdmin(player: Player): boolean
 	if RunService:IsStudio() then
@@ -63,6 +72,13 @@ adminRemote.OnServerEvent:Connect(function(player: Player, action: any, value: a
 		if bus then
 			bus:Fire(player, math.clamp(math.floor(value), 1, MAX_COIN_GRANT))
 		end
+	elseif action == "playMinutes" then
+		test(player, "minutes", TEST_MINUTES)
+	elseif action == "addRanks" then
+		test(player, "ranks", TEST_RANKS)
+	elseif action == "nextDay" and RunService:IsStudio() then -- Jobs.today reads it, in Studio only
+		workspace:SetAttribute("TestDayOffset", ((workspace:GetAttribute("TestDayOffset") :: number?) or 0) + 1)
+		test(player, "newDay", 1)
 	elseif action == "markSkipped" then
 		-- skipped ahead this run: DataService won't post a leaderboard time for it
 		player:SetAttribute("RunTainted", true)

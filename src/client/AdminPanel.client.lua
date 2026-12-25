@@ -4,11 +4,13 @@
 --   * Unlock everything (worlds, rated events, gadgets, paints) — a bypass
 --   * Play any track in one click
 --   * +10,000 coins for trying garage parts
+--   * +10 minutes played and +5 ranks, and in Studio the next day, for trying rewards
 --   * Skip ahead checkpoints mid-race to preview a track (no leaderboard time)
 -- Every action is re-validated on the server (AdminService.server.lua).
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
 local Tracks = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Tracks"))
 local Bus = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("ClientBus"))
@@ -179,6 +181,17 @@ heading("Test tools")
 button("+10,000 coins", Color3.fromRGB(150, 120, 40), function()
 	adminRemote:FireServer("giveCoins", 10000)
 end)
+button("+10 minutes played (gifts)", Color3.fromRGB(150, 120, 40), function()
+	adminRemote:FireServer("playMinutes")
+end)
+button("+5 ranks", Color3.fromRGB(150, 120, 40), function()
+	adminRemote:FireServer("addRanks")
+end)
+if RunService:IsStudio() then -- the live calendar can't be moved
+	button("Next day (jobs, visit, gifts, week)", Color3.fromRGB(150, 120, 40), function()
+		adminRemote:FireServer("nextDay")
+	end)
+end
 local pilot: TextButton
 pilot = button("Autopilot: OFF", Color3.fromRGB(60, 110, 120), function()
 	local now = not player:GetAttribute("Autopilot")
