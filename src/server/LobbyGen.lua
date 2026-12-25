@@ -2,7 +2,7 @@
 -- The Works yard: the walk-around lobby. Runs ONCE; if a Lobby exists in the
 -- saved place (hand-designed) it is never touched. Scripts only need the named
 -- anchor parts: SpawnPlatform, PlayPortal, GaragePortal, MultiplayerPortal,
--- MapBoard, GadgetStand. Nicer with, but fine without: ShowRig, Marquee, JobsBoard,
+-- MapBoard, GadgetStand. Nicer with, but fine without: HomeBay, ShowRig, Marquee, JobsBoard,
 -- TopBoard, BellLever, Bell. Whatever scripts look up in here by name must be solid, touchable
 -- or listed in NAMED: the rest goes into chunks that clients put away while racing.
 --
@@ -26,7 +26,7 @@ local v = Vector3.new
 local at = CFrame.new
 local WALL_TOP = 75 -- higher than any toy can throw you
 
-local NAMED = { Marquee = true, BellLever = true, Bell = true, Airship = true, ShowRig = true, Turntable = true }
+local NAMED = { Marquee = true, BellLever = true, Bell = true, Airship = true, ShowRig = true, Turntable = true, HomeBay = true }
 
 local LobbyGen = {}
 
