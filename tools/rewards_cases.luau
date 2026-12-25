@@ -445,9 +445,9 @@ race(old, 1, 1, "e1t1_race")
 check("nobody is believed beyond reason", old:GetAttribute("RaceForm") > pace and old:GetAttribute("RaceForm") <= 1.3)
 check("a damaged pace is forgotten", { Rules.fromSaved(oldSave({ form = 0 / 0 }), TODAY).form, Rules.fromSaved(oldSave({ form = "x" }), TODAY).form, Rules.fromSaved(oldSave({ form = 1.1 }), TODAY).form }, { 0, 0, 1.1 })
 r = race(old)
-check("old: a finish pays", { has(old) > c, old:GetAttribute("Finishes") }, { true, 61 })
+check("old: a finish pays", { has(old) > c, old:GetAttribute("Finishes") }, { true, 60 }) -- no cogs, no finish
 leave(old)
-check("old: saved as it was, plus the new", { disk.p_202.finishes, disk.p_202.receipts, disk.p_202.ownedParts.from_later, disk.p_202.mask }, { 61, { "a", "b" }, true, "bullfrog" })
+check("old: saved as it was, plus the new", { disk.p_202.finishes, disk.p_202.receipts, disk.p_202.ownedParts.from_later, disk.p_202.mask }, { 60, { "a", "b" }, true, "bullfrog" })
 check("old: the pace is saved", disk.p_202.form > 0)
 disk.p_303 = "broken"
 local broken = join(303)
