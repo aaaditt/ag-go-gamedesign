@@ -24,6 +24,8 @@ local Quality = require(Shared:WaitForChild("Quality"))
 local RaceLine = require(Shared:WaitForChild("RaceLine"))
 local RoadRun = require(Shared:WaitForChild("RoadRun"))
 local Hazards = require(Shared:WaitForChild("Hazards"))
+local MaskModel = require(Shared:WaitForChild("MaskModel"))
+local Masks = require(Shared:WaitForChild("Masks"))
 local Rivals = require(Shared:WaitForChild("Rivals"))
 local SplineUtil = require(Shared:WaitForChild("SplineUtil"))
 
@@ -131,7 +133,8 @@ local function makeTag(name: string, color: Color3, root: BasePart, nemesis: boo
 end
 
 -- ============ rivals ============
-local STALLED, SLOWED, BOOSTING, SLIPPING, BESIDE, BLOCKING = 1, 2, 4, 8, 16, 32 -- the server's moods
+local STALLED, SLOWED, BOOSTING, SLIPPING, BESIDE, BLOCKING, MASKED = 1, 2, 4, 8, 16, 32, 64 -- the server's moods
+local MASK_LIFT = 6 -- studs a hop or a float takes a rival off the road: only to look at
 type Rival = {
 	name: string,
 	nemesis: boolean,
@@ -141,6 +144,9 @@ type Rival = {
 	trickWay: number, -- 0 a front flip, or a roll to that side
 	color: Color3,
 	who: Character,
+	mask: Masks.MaskDef?,
+	maskLit: boolean, -- it is using it
+	rise: number, -- studs off the road because of it
 	root: BasePart,
 	holder: Model,
 	light: Model, -- always there
@@ -212,6 +218,16 @@ local function makeBody(name: string, color: Color3, detail: boolean): Model
 	return model
 end
 
+-- the glow is on the mask it is wearing; MaskFx, told once, does the rest
+local function lightMask(bot: Rival, on: boolean)
+	if not bot.mask or bot.maskLit == on then
+		return
+	end
+	bot.maskLit = on
+	MaskModel.light(bot.shownBody, on)
+	Bus.fire("rivalMask", bot.root, bot.mask.id, on)
+end
+
 -- back to the grid
 local function lineUp(bot: Rival, slot: Vector3)
 	bot.slot = slot
@@ -222,8 +238,10 @@ local function lineUp(bot: Rival, slot: Vector3)
 	bot.push, bot.bumpedAt, bot.bargeAt = 0, 0, os.clock() + 8 + math.random() * 8
 	bot.nose, bot.feltUntil, bot.idleUntil, bot.home = 0, 0, 0, 0
 	bot.cover, bot.coverUntil, bot.trickAt = 0, 0, 0
+	bot.rise = 0
 	homeCount = 0
 	bot.bubble.Visible = false
+	lightMask(bot, false)
 end
 
 local function makeBot(i: number, count: number, slot: Vector3, name: string, color: Color3, nemesis: boolean): Rival
@@ -251,6 +269,9 @@ local function makeBot(i: number, count: number, slot: Vector3, name: string, co
 		trickWay = 0,
 		color = color,
 		who = CHARACTERS[rival and rival.id or ""] or CHARACTERS.odette,
+		mask = rival and Masks.byId[Masks.OF_RIVAL[rival.id] or ""] or nil,
+		maskLit = false,
+		rise = 0,
 		root = root,
 		holder = holder,
 		light = light,
@@ -416,7 +437,7 @@ local function pose(bot: Rival, i: number, dt: number, now: number, mine: Vector
 				bot.bargeAt = now + 9 + math.random() * 8
 			end
 		end
-		if level and math.abs(at.Z) < 8 and math.abs(side) < TOUCH and now - bot.bumpedAt > BUMP_EVERY then
+		if level and math.abs(at.Z) < 8 and math.abs(side) < TOUCH and bot.rise < MASK_LIFT / 2 and now - bot.bumpedAt > BUMP_EVERY then
 			bump(bot, road, side >= 0 and 1 or -1)
 		end
 	end
@@ -464,6 +485,12 @@ local function pose(bot: Rival, i: number, dt: number, now: number, mine: Vector
 		spin = bot.trickWay == 0 and -turn or 0
 		roll += bot.trickWay * turn
 	end
+	-- a hop or a float: up off the road and gently back, never up into a loop or a pipe
+	local mask = bot.mask
+	local flies = mask and (mask.move.kind == "hop" or mask.move.kind == "float")
+	local up = flies and has(bot, MASKED) and curl == 0 and road.UpVector.Y > 0.8
+	bot.rise += ((up and MASK_LIFT or 0) - bot.rise) * (1 - math.exp(-(up and 5 or 4) * dt))
+	hop += bot.rise
 	bot.nose += (pitch - bot.nose) * (1 - math.exp(-9 * dt))
 	local cf = RaceLine.across(road, bot.across + shake, curl) * CFrame.new(0, 1 + hop, math.max(-bot.shown, 0)) * CFrame.Angles(bot.nose + spin, yaw, roll)
 	bot.root.CFrame = cf
@@ -556,6 +583,7 @@ stateRemote.OnClientEvent:Connect(function(id: number, stamp: number, dists: { n
 		bot.target = d
 		local beside = has(bot, BESIDE)
 		bot.mood = moods[i] or 0
+		lightMask(bot, has(bot, MASKED))
 		if has(bot, BESIDE) and not beside and (bot.nemesis or bot.who.gloats == "punch") and os.clock() - bot.bumpedAt > 6 then
 			bot.bargeAt = os.clock() + 0.5 -- first alongside, then across at you
 		end
@@ -975,8 +1003,10 @@ local function swapBody(bot: Rival, body: Model)
 	if body == bot.shownBody then
 		return
 	end
+	MaskModel.light(bot.shownBody, false)
 	bot.shownBody.Parent = nil
 	bot.shownBody = body
+	MaskModel.light(body, bot.maskLit)
 	body:SetAttribute("Mood", bot.feeling)
 	body:PivotTo(bot.root.CFrame)
 	body.Parent = bodiesFolder

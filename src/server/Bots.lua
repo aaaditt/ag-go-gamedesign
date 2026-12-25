@@ -17,6 +17,7 @@ local Grid = require(Shared:WaitForChild("Grid"))
 local Challenges = require(Shared:WaitForChild("Challenges"))
 local Tuning = require(Shared:WaitForChild("Tuning"))
 local Rivals = require(Shared:WaitForChild("Rivals"))
+local Masks = require(Shared:WaitForChild("Masks"))
 local Courses = require(script.Parent:WaitForChild("Courses"))
 local Pack = require(script.Parent:WaitForChild("Pack"))
 local RaceState = require(script.Parent:WaitForChild("RaceState"))
@@ -43,6 +44,8 @@ type Bot = {
 	name: string,
 	run: Pack.Rival, -- its place on the road and its race
 	attackAt: number,
+	attackedAt: number, -- when its last attack landed
+	mask: Masks.MaskDef?,
 }
 type BotGrid = {
 	line: SplineUtil.Spline,
@@ -84,13 +87,15 @@ local function sendState(heat: RaceState.Heat, grid: BotGrid)
 		local run = bot.run
 		dists[i] = run.dist
 		-- what HeatView should act out: 1 stalled, 2 slowed, 4 boosting, 8 slipping,
-		-- 16 alongside somebody and leaning on them, 32 in front of them and in the way
+		-- 16 alongside somebody and leaning on them, 32 in front of them and in the way,
+		-- 64 using its mask
 		moods[i] = (now < run.frozenUntil and 1 or 0)
 			+ (now < run.slowUntil and 2 or 0)
 			+ (now < run.boostUntil and 4 or 0)
 			+ (now < run.slipUntil and 8 or 0)
 			+ (rough and run.play == "side" and 16 or 0)
 			+ (rough and run.play == "lead" and (run.nemesis or i % 2 == 0) and 32 or 0)
+			+ (now < run.maskUntil and 64 or 0)
 	end
 	for player in heat.members do
 		stateRemote:FireClient(player, heat.id, now, dists, moods)
@@ -107,6 +112,7 @@ local function lineUp(grid: BotGrid)
 	for i, bot in grid.bots do
 		Pack.lineUp(bot.run, -Grid.slot(grid.first + i).Z)
 		bot.attackAt = now + 9 + i * 3
+		bot.attackedAt = 0
 	end
 end
 
@@ -202,7 +208,7 @@ function Bots.setUp(heat: RaceState.Heat, config: Config)
 	local looks = {}
 	for i = 1, count do
 		local who = (i == count and lead or names[i]) :: Rivals.RivalDef
-		grid.bots[i] = { name = who.name, run = field.rivals[i], attackAt = 0 }
+		grid.bots[i] = { name = who.name, run = field.rivals[i], attackAt = 0, attackedAt = 0, mask = Masks.byId[Masks.OF_RIVAL[who.id] or ""] }
 		looks[i] = { name = who.name, color = who.color, nemesis = who == lead }
 	end
 	lineUp(grid)
@@ -316,6 +322,7 @@ local function maybeAttack(heat: RaceState.Heat, grid: BotGrid, index: number, n
 			continue
 		end
 		bot.attackAt = now + 22 + math.random() * 12
+		bot.attackedAt = now + WARNING + (Gadgets.byId[weapon].travel or 0)
 		grid.nextAttack = now + 14 + math.random() * 7
 		local me, who = "b" .. index, "p" .. player.UserId
 		local remote = fx()
@@ -345,6 +352,19 @@ local function maybeAttack(heat: RaceState.Heat, grid: BotGrid, index: number, n
 		return
 	end
 	bot.attackAt = now + 3
+end
+
+-- Rivals' masks never touch anybody, so nobody is warned. Not among newcomers or against the
+-- clock, and never within two seconds of the same rival's attack, before or after.
+local MASK_REST = 2
+local function maybeMask(grid: BotGrid, bot: Bot, now: number)
+	local mask = bot.mask
+	if not mask or grid.field.gentle or now < bot.attackedAt + MASK_REST then
+		return
+	end
+	if Pack.useMask(grid.field, bot.run, mask.move.seconds, now) then
+		bot.attackAt = math.max(bot.attackAt, now + MASK_REST)
+	end
 end
 
 -- ============ gadget effects (from GadgetService) ============
@@ -477,6 +497,7 @@ local function moveBots(heat: RaceState.Heat, grid: BotGrid, racers: { Pack.Race
 		end
 		if now >= run.frozenUntil then
 			maybeAttack(heat, grid, i, now)
+			maybeMask(grid, bot, now)
 		end
 		if run.dist >= length - PAD_HALF then
 			grid.home[bot] = grid.home[bot] or now

@@ -11,6 +11,7 @@ local ServerStorage = game:GetService("ServerStorage")
 local Tuning = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Tuning"))
 local Rivals = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Rivals"))
 local DriverModel = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("DriverModel"))
+local MaskModel = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("MaskModel"))
 local RigKit = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("RigKit"))
 local KartModel = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("KartModel"))
 local Grid = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Grid"))
@@ -60,7 +61,36 @@ end
 local kartsByPlayer: { [Player]: Model } = {}
 
 -- A rival's paint comes with their hat. It stays on in the yard, where people can see it.
-local DRIVER_HEAD = 2.1 -- the hats are made for a driver with a head this wide
+local DRIVER_HEAD = 2.1 -- hats and masks are made for a driver with a head this wide
+local HAT_SIZE = 1.2 -- a little large, to go over hair
+-- an empty model to build one in, round the middle of a head
+local function headPiece(name: string): (Model, Part)
+	local model = Instance.new("Model")
+	model.Name = name
+	local middle = Instance.new("Part")
+	middle.Name = "Middle"
+	middle.Size = Vector3.one * 0.2
+	middle.Transparency = 1
+	middle.CanCollide, middle.CanQuery, middle.CanTouch = false, false, false
+	middle.Anchored = true
+	middle.CFrame = CFrame.new()
+	middle.Parent = model
+	model.PrimaryPart = middle
+	return model, middle
+end
+local function putOn(piece: Model, character: Model, head: BasePart)
+	for _, p in piece:GetDescendants() do
+		if p:IsA("BasePart") then
+			local weld = Instance.new("WeldConstraint")
+			weld.Part0, weld.Part1 = head, p
+			weld.Parent = p
+			p.Massless = true
+			p.Anchored = false
+		end
+	end
+	piece.Parent = character
+end
+
 local function wearHat(player: Player, character: Model)
 	local old = character:FindFirstChild("TrophyHat")
 	if old then
@@ -76,30 +106,64 @@ local function wearHat(player: Player, character: Model)
 	if not (rival and rival.look.hat ~= "none" and head and head:IsA("BasePart")) then
 		return
 	end
-	local hat = Instance.new("Model")
-	hat.Name = "TrophyHat"
-	local middle = Instance.new("Part")
-	middle.Name = "Middle"
-	middle.Size = Vector3.one * 0.2
-	middle.Transparency = 1
-	middle.CanCollide, middle.CanQuery, middle.CanTouch = false, false, false
-	middle.Anchored = true
-	middle.CFrame = CFrame.new()
-	middle.Parent = hat
-	hat.PrimaryPart = middle
+	local hat, middle = headPiece("TrophyHat")
 	DriverModel.hat(RigKit.new(hat, middle, false, rival.color, false, 0), rival.look)
-	hat:ScaleTo(head.Size.Y * 1.2 / DRIVER_HEAD) -- a little large, to go over hair
+	hat:ScaleTo(head.Size.Y * HAT_SIZE / DRIVER_HEAD)
 	hat:PivotTo(head.CFrame)
-	for _, p in hat:GetDescendants() do
-		if p:IsA("BasePart") then
-			local weld = Instance.new("WeldConstraint")
-			weld.Part0, weld.Part1 = head, p
-			weld.Parent = p
-			p.Massless = true
-			p.Anchored = false
+	putOn(hat, character, head)
+	hat:SetAttribute("Reach", DriverModel.reach(rival.look)) -- for the mask, which keeps clear of it
+end
+
+-- The mask a player has on: always, in the yard and in a race. Nothing at all while MaskId
+-- is "" or not there yet.
+local MASK_SIZE = 1.08 -- just clear of the skin
+local MASK_FRONT = 1.05 -- where the face is on the head it was made for
+local function wearMask(player: Player, character: Model)
+	for _, old in character:GetChildren() do
+		if old.Name == "Mask" and old:IsA("Model") then -- never an accessory that happens to be called that
+			old:Destroy()
 		end
 	end
-	hat.Parent = character
+	local id = player:GetAttribute("MaskId")
+	local head = character:FindFirstChild("Head")
+	if type(id) ~= "string" or not MaskModel.exists(id) or not (head and head:IsA("BasePart")) then
+		return
+	end
+	local size = head.Size
+	-- An old block head is a wide part with a narrow mesh in it, so its height is the one to go
+	-- by; a modern head is as wide as it says, within reason.
+	local wide = head:IsA("MeshPart") and math.clamp(size.X, size.Y * 0.8, size.Y * 1.35) or size.Y
+	local scale = wide * MASK_SIZE / DRIVER_HEAD
+	local hat = character:FindFirstChild("TrophyHat")
+	local reach = hat and hat:GetAttribute("Reach") :: number?
+	if reach then
+		reach = reach * head.Size.Y * HAT_SIZE / DRIVER_HEAD / scale -- the hat has a size of its own
+	end
+	local mask, middle = headPiece("Mask")
+	local finish = player:GetAttribute("MaskFinish")
+	MaskModel.build(RigKit.new(mask, middle, false, Color3.new(), false, 0), id, type(finish) == "string" and finish or nil, reach)
+	mask:ScaleTo(scale)
+	-- against the front of the face, however deep the head is
+	local face = head:FindFirstChild("FaceFrontAttachment")
+	local front = face and face:IsA("Attachment") and face.Position.Z or -size.Z / 2
+	mask:PivotTo(head.CFrame * CFrame.new(0, size.Y * 0.05, front + MASK_FRONT * scale))
+	putOn(mask, character, head)
+end
+
+-- several changes at once (a mask and its finish, a head arriving in pieces) dress them once
+local dressing: { [Player]: boolean } = {}
+local function dress(player: Player)
+	if dressing[player] then
+		return
+	end
+	dressing[player] = true
+	task.delay(0.1, function()
+		dressing[player] = nil
+		local character = player.Character
+		if player.Parent and character and character.Parent then
+			wearMask(player, character)
+		end
+	end)
 end
 
 local function buildKart(player: Player): Model
@@ -262,6 +326,7 @@ local function spawnKartFor(player: Player, character: Model)
 
 	task.wait(0.2) -- let physics settle before seating
 	wearHat(player, character)
+	wearMask(player, character) -- after the hat: it makes room for the brim
 	seatRider(player, kart, character)
 	-- NOTE: network ownership is granted at launch — SetNetworkOwner errors on anchored parts
 end
@@ -298,7 +363,21 @@ Players.PlayerAdded:Connect(function(player)
 	player.CharacterAdded:Connect(function(character)
 		despawnKart(player)
 		makeRacer(character)
+		character.ChildAdded:Connect(function(child) -- the avatar's own head may replace the first one
+			if child.Name == "Head" then
+				dress(player)
+			end
+		end)
+		dress(player)
 	end)
+	player.CharacterAppearanceLoaded:Connect(function()
+		dress(player)
+	end)
+	for _, attr in { "MaskId", "MaskFinish" } do -- written by DataService when the choice changes
+		player:GetAttributeChangedSignal(attr):Connect(function()
+			dress(player)
+		end)
+	end
 end)
 
 Players.PlayerRemoving:Connect(function(player)

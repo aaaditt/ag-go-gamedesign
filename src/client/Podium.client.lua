@@ -184,6 +184,8 @@ local function rigOf(name: string, detail: boolean, mine: boolean): Model
 			levels = K.json(who:GetAttribute("OwnedJson")) :: any,
 			driver = who.Character == nil,
 			detail = detail,
+			mask = who:GetAttribute("MaskId") :: string?, -- an avatar brings its own along
+			finish = who:GetAttribute("MaskFinish") :: string?,
 		}, false)
 		local prize = Rivals.prizeOf(who)
 		model:SetAttribute("Pose", prize and prize.pose or nil)

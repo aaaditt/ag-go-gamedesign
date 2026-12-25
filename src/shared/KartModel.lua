@@ -6,7 +6,8 @@
 --
 -- Wheels sit on the chassis; everything else rides on one "body" mover, so RigMotion can
 -- bounce and lean it. A full rig is at most 110 pieces, the light one (detail = false) 45;
--- one made only of showpieces (Showpieces.lua) comes to about 180 and 60.
+-- one made only of showpieces (Showpieces.lua) comes to about 180 and 60. A mask on the driver
+-- adds up to 14, or 11.
 -- Metal trim follows each part's level: iron, steel, brass, gold, then gold with a glow.
 --
 -- The rig faces -Z. Origin = centre of the 6x2x9 chassis; road is at y = -3.5.
@@ -14,6 +15,7 @@
 local KartParts = require(script.Parent:WaitForChild("KartParts"))
 local RigKit = require(script.Parent:WaitForChild("RigKit"))
 local DriverModel = require(script.Parent:WaitForChild("DriverModel"))
+local Masks = require(script.Parent:WaitForChild("Masks"))
 local Rivals = require(script.Parent:WaitForChild("Rivals"))
 local Showpieces = require(script.Parent:WaitForChild("Showpieces"))
 
@@ -24,6 +26,8 @@ export type Look = {
 	who: string?, -- a rival's id or name; anyone else gets a made-up driver of their own
 	levels: { [string]: number }?, -- part id -> level. Left out: everything in tidy brass (3)
 	detail: boolean?, -- false = the light version, for crowds and far away
+	mask: string?, -- on the driver, and its finish: ids from Masks. A rival always wears their own
+	finish: string?,
 }
 
 local KartModel = {}
@@ -710,7 +714,11 @@ function KartModel.Build(model: Model, root: BasePart, look: Look, welded: boole
 		fit("frame", layout.seat, function()
 			cockpit(k, look.driver == true)
 			if look.driver then
-				DriverModel.build(k, rival and rival.look or DriverModel.random(seed, look.paint))
+				if rival then
+					DriverModel.build(k, rival.look, Masks.OF_RIVAL[rival.id], rival.finish)
+				else
+					DriverModel.build(k, DriverModel.random(seed, look.paint), look.mask, look.finish)
+				end
 			end
 		end)
 	end)

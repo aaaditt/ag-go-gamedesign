@@ -32,6 +32,9 @@ Pack.BURST = 0.94 -- of a full skid boost, with flames showing
 Pack.BURST_EVERY = 7 -- seconds, for one trying to catch up
 Pack.SETTLE = { 0.8, 0.96 } -- share of the course over which fights give way to the honest order
 Pack.ATTACK_EVERY = { 3.5, 6.5 } -- seconds between two attacks on the same racer
+Pack.MASK_FIRST = { 12, 20 } -- seconds after the off before a rival uses its mask...
+Pack.MASK_EVERY = { 22, 34 } -- ...and between two uses
+Pack.MASK_MOST = 1.7 -- seconds an ability lasts, at most
 
 -- ============ the road's own pace ============
 export type Profile = { speed: { number }, time: { number }, flight: { boolean }, total: number, clean: number }
@@ -118,6 +121,8 @@ export type Rival = {
 	frozenUntil: number,
 	slowUntil: number,
 	boostUntil: number,
+	maskUntil: number, -- its mask is lit: a boost by another name
+	maskAt: number, -- when it may be used next; 0 = not worked out yet
 	slipUntil: number,
 	slipAt: number,
 	recoverUntil: number, -- hit just now: no fighting
@@ -145,6 +150,7 @@ function Pack.lineUp(rival: Rival, dist: number)
 	rival.dist, rival.u, rival.speed, rival.finished = dist, dist / Tuning.DownhillMaxSpeed, 0, false
 	rival.frozenUntil, rival.slowUntil, rival.boostUntil, rival.slipUntil, rival.recoverUntil = 0, 0, 0, 0, 0
 	rival.slipAt = 0
+	rival.maskUntil, rival.maskAt = 0, 0
 	rival.mark, rival.play, rival.playUntil, rival.offset, rival.burstAt, rival.burst = nil, "none", 0, 0, 0, false
 	-- everyone leaves hard: the nemesis with you, two who may beat you away, the rest in a bunch
 	local quick = rival.nemesis or rival.index % 3 == 1
@@ -162,7 +168,7 @@ function Pack.newField(profile: Profile, count: number, world: number, shade: nu
 		local rival: Rival = {
 			index = i, nemesis = nemesis, skill = base + shade + 0.005 * (world - 1) + (math.random() * 2 - 1) * Pack.FORM,
 			react = 0, surge = 0, hold = 0, u = 0, dist = 0, speed = 0, finished = false,
-			frozenUntil = 0, slowUntil = 0, boostUntil = 0, slipUntil = 0, slipAt = 0, recoverUntil = 0,
+			frozenUntil = 0, slowUntil = 0, boostUntil = 0, maskUntil = 0, maskAt = 0, slipUntil = 0, slipAt = 0, recoverUntil = 0,
 			mark = nil, play = "none", playUntil = 0, offset = 0, burstAt = 0, burst = false,
 		}
 		rivals[i] = rival
@@ -427,10 +433,33 @@ function Pack.step(field: Field, racers: { Racer }, now: number, dt: number)
 	end
 end
 
+-- A rival's mask. It only lifts the limit on its pace for a moment, as a skid boost of its own
+-- does, so where it is trying to be, and who beats whom, stay as they were. True if used.
+function Pack.useMask(field: Field, rival: Rival, seconds: number, now: number): boolean
+	if rival.maskAt == 0 then
+		if field.startedAt then
+			rival.maskAt = (field.startedAt :: number) + between(Pack.MASK_FIRST)
+		end
+		return false
+	end
+	if now < rival.maskAt or rival.finished then
+		return false
+	end
+	local busy = now < math.max(rival.frozenUntil, rival.slowUntil, rival.slipUntil, rival.boostUntil, rival.recoverUntil)
+	local spot = math.clamp(math.floor(rival.dist / STEP) + 1, 1, #field.profile.speed)
+	if busy or rival.play == "attack" or field.profile.flight[spot] then
+		return false -- as soon as that is over
+	end
+	seconds = math.min(seconds, Pack.MASK_MOST)
+	rival.boostUntil, rival.maskUntil = now + seconds, now + seconds
+	rival.maskAt = now + between(Pack.MASK_EVERY)
+	return true
+end
+
 -- ground lost to a gadget: twice over in the honest race, or the squeeze would hand it back
 function Pack.lose(rival: Rival, studs: number, now: number)
 	rival.u -= 2 * studs / STUDS
-	rival.boostUntil, rival.recoverUntil = 0, now + 4
+	rival.boostUntil, rival.maskUntil, rival.recoverUntil = 0, 0, now + 4
 	rival.play = "none"
 end
 
