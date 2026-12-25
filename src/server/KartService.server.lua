@@ -232,14 +232,29 @@ local function buildKart(player: Player): Model
 	seatWeld.Parent = chassis
 
 	-- Lock the rider in: Space is the launch key, NOT "jump out of the kart"
+	-- until they get out: on foot they jump as before
+	local giveBack: (() -> ())? = nil
+	local function release()
+		if giveBack then
+			giveBack()
+			giveBack = nil
+		end
+	end
 	seat:GetPropertyChangedSignal("Occupant"):Connect(function()
 		local occupant = seat.Occupant
+		release()
 		if occupant then
+			local power, usesPower = occupant.JumpPower, occupant.UseJumpPower
+			giveBack = function()
+				occupant.JumpPower, occupant.UseJumpPower = power, usesPower
+				occupant:SetStateEnabled(Enum.HumanoidStateType.Jumping, true)
+			end
 			occupant.JumpPower = 0
 			occupant.UseJumpPower = true
 			occupant:SetStateEnabled(Enum.HumanoidStateType.Jumping, false)
 		end
 	end)
+	kart.Destroying:Connect(release)
 
 	-- movers the client drives (forces start zeroed)
 	local att = Instance.new("Attachment")
