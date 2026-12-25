@@ -510,3 +510,4 @@ centre-line dashes, or reduce `BOT_COUNT`.
   and any Robux purchase (no products exist yet).
 - 2026-12-25: found on the way, and live until now: after the first race nobody could jump in the yard.
   The kart took the rider's jump away and never gave it back.
+- 2026-12-25 15:27 UTC: 3c6363a (progression) published to the live place after a three-player test of that code.
