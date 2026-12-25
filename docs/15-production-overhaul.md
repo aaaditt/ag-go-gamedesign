@@ -512,3 +512,4 @@ centre-line dashes, or reduce `BOT_COUNT`.
   The kart took the rider's jump away and never gave it back.
 - 2026-12-25 15:27 UTC: 3c6363a (progression) published to the live place after a three-player test of that code.
 - 2026-12-25: the mask dial's hop/dash badge sat half behind the gadget dial; now at its upper left. Checked in Studio: both badge states, a real E press gave the hop it promised, masks change on the start line, a menu opened over a rank plate covers it. Not yet published.
+- 2026-12-25 17:56 UTC: 29c149b published: the Robux shop (four coin packs, two passes) and the mask dial badge. Tested on that code: pouch bought twice in Studio (+2,500 each), both passes gave their goods, three-player race and rematch. Open: the content questionnaire (sent in 12:31 by Aadit) declares media sharing and a continuous media feed, which the game does not have; Roblox therefore blocks the UAE, Saudi Arabia and 10+ more places.
