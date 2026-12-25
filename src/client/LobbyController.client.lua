@@ -356,15 +356,20 @@ end)
 local quit: TextButton
 local sureUntil = 0
 local nothingToLose = false -- the race is over: one tap will do
+local QUIT_AT = UDim2.new(1, -66, 0, 8)
 Bus.on("finished", function()
 	nothingToLose = true
+	if gui.AbsoluteSize.Y < 500 then -- a phone: the results card fills the right side
+		quit.AnchorPoint, quit.Position = Vector2.zero, UDim2.fromOffset(12, 8)
+	end
 end)
 for _, event in { "launch", "reset", "travel" } do
 	Bus.on(event, function()
 		nothingToLose = false
+		quit.AnchorPoint, quit.Position = Vector2.new(1, 0), QUIT_AT
 	end)
 end
-quit = K.button(gui, "LEAVE", UDim2.fromOffset(92, 44), UDim2.new(1, -66, 0, 8), K.INK2, function()
+quit = K.button(gui, "LEAVE", UDim2.fromOffset(92, 44), QUIT_AT, K.INK2, function()
 	if nothingToLose or os.clock() < sureUntil then
 		sureUntil = 0
 		quit.Text = "LEAVE"

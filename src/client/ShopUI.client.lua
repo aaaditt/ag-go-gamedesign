@@ -188,7 +188,7 @@ K.text(panel, "Everything that makes a rig faster can be earned by racing.", 23,
 -- shrinks a little rather than run out of its place
 local function snug(label: TextLabel, largest: number)
 	label.TextScaled = true
-	K.new("UITextSizeConstraint", { MaxTextSize = largest, MinTextSize = 16 }, label)
+	K.new("UITextSizeConstraint", { MaxTextSize = largest, MinTextSize = 9 }, label)
 end
 
 -- ============ pictures ============
