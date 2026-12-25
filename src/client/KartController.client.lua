@@ -1110,8 +1110,8 @@ RunService.Heartbeat:Connect(function(dt)
 		-- engine/coast/brake (docs/12 speed model)
 		local engineTop = Tuning.EngineTopSpeed * statTop
 		local accel = slopeAccel
-		if braking then
-			accel -= Tuning.BrakeDecel
+		if braking then -- always slows you: a steep hill used to pull harder than the brake
+			accel = math.min(accel, 0) - Tuning.BrakeDecel
 		elseif throttle then
 			if speed < engineTop then
 				accel += Tuning.EngineAccel * statAccel

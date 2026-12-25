@@ -89,6 +89,24 @@ for i = 1, ROWS do
 		gap = K.text(f, "", 16, { Position = UDim2.new(1, -68, 0, 0), Size = UDim2.new(0, 60, 1, 0), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Right }),
 	}
 end
+-- Five rows are too small to read on a phone: there, only you and the two beside you, larger
+local shown = ROWS
+local PHONE_ROWS, PHONE_ROW_H = 3, 46
+Prompts.watch(function()
+	local touch = Prompts.onTouch()
+	shown = touch and PHONE_ROWS or ROWS
+	local h, text = touch and PHONE_ROW_H or ROW_H, touch and 25 or 16
+	for i, row in rows do
+		row.frame.Size = UDim2.fromOffset(232, h - 3)
+		row.frame.Position = UDim2.fromOffset(0, 86 + (i - 1) * h)
+		row.name.TextSize, row.gap.TextSize, row.rank.TextSize = text, text, text + 1
+		row.gap.Position, row.gap.Size = UDim2.new(1, touch and -82 or -68, 0, 0), UDim2.new(0, touch and 74 or 60, 1, 0)
+		row.name.Size = UDim2.new(1, touch and -120 or -108, 1, 0)
+		if i > shown then
+			row.frame.Visible = false
+		end
+	end
+end)
 
 -- ============ callouts ============
 -- the Director decides when each is seen, on its ribbon under the clock
@@ -194,10 +212,10 @@ local function drawPlace(place: number, total: number, now: number)
 end
 
 local function drawStandings(place: number)
-	local first = math.clamp(place - 2, 1, math.max(#order - ROWS + 1, 1))
+	local first = math.clamp(place - shown // 2, 1, math.max(#order - shown + 1, 1))
 	for i, row in rows do
 		local rank = first + i - 1
-		local racer = order[rank]
+		local racer = i <= shown and order[rank] or nil
 		row.frame.Visible = racer ~= nil and #order > 1
 		if not racer then
 			continue

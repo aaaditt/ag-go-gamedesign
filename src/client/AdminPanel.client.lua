@@ -13,6 +13,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Tracks = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Tracks"))
 local Bus = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("ClientBus"))
 local Course = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Course"))
+local Prompts = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Prompts"))
 
 local player = Players.LocalPlayer
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
@@ -72,6 +73,25 @@ list.Parent = panel
 toggle.Activated:Connect(function()
 	panel.Visible = not panel.Visible
 end)
+
+-- On a touchscreen the corner belongs to the thumbs (walking, steering, the steam button):
+-- the button sits under the settings gear in the yard and is gone while racing.
+local racing = false
+local function place()
+	local touch = Prompts.onTouch()
+	toggle.AnchorPoint = Vector2.new(touch and 1 or 0, 0)
+	toggle.Position = touch and UDim2.new(1, -10, 0, 62) or UDim2.new(0, 18, 1, -54)
+	toggle.Visible = not (touch and racing)
+	if not toggle.Visible then
+		panel.Visible = false
+	end
+end
+Bus.on("playMode", function(active: boolean)
+	racing = active
+	place()
+end)
+Prompts.watch(place)
+place()
 
 local order = 0
 local function place(item: GuiObject)

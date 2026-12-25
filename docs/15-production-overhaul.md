@@ -444,3 +444,11 @@ centre-line dashes, or reduce `BOT_COUNT`.
   races where the word and the paid place agreed (all firsts; no close one came up).
 - 2026-12-25: 1a3ddc4 published over the live place, after three clients voted, raced e4t3 and
   started a rematch. It carries the toy signs too. Still open there: server size, four thumbnails.
+- 2026-12-25: **Phones, and a brake that brakes.** Seen in Studio's device simulator (iPhone 7,
+  iPhone 16, iPad A16), with simulated touches. The gauge lay on top of HOLD FOR STEAM on
+  phones, so the button moved to the bottom left. The owner's ADMIN button covered the left
+  steering arrow; on touch it now sits under the gear and is gone while racing. Standings show
+  three large rows on touch instead of five tiny ones. A touch held on steam, left and right
+  does what it should. The brake was a fixed 30 and a steep hill pulls harder, so braking there
+  did nothing; the slope no longer counts while braking (85 to 40 mph in 1.2 s).
+  Not seen: a real phone, its frame rate, two thumbs at once.

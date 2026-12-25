@@ -12,7 +12,7 @@ return {
 	EngineAccel = 18, -- studs/s^2 while holding W
 	CatchUpAccel = 16, -- at least this below the hill's own limit while holding W: a mistake stings, then you surge back
 	CoastDecel = 4, -- studs/s^2 bleed when not holding W on flat/uphill
-	BrakeDecel = 30, -- studs/s^2 while holding S
+	BrakeDecel = 36, -- studs/s^2 while holding S, however steep the hill
 	FinishDecel = 150, -- after the finish line: stops a 72-speed rig in ~17 studs
 	DownhillMaxSpeed = 80, -- absolute ceiling from gravity alone
 	DownhillStatShare = 0.45, -- how much of a rig's top-speed stat lifts that ceiling

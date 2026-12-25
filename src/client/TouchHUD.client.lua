@@ -163,9 +163,9 @@ control("horn", nil, 0.17, true, 0.66, K.SAND, function()
 	Bus.fire("horn")
 end, function() end)
 
--- At the start line the event list covers the right side, so there is one wide button, in
--- the middle under the gauge. The driving buttons come out once the rig is rolling.
-local steam = control("steam", "HOLD FOR STEAM", 0.5, false, 1, K.CORAL, liftDown, liftUp)
+-- At the start line the event list covers the right side, so there is one wide button, at
+-- the bottom left: in the middle the gauge would lie on top of it. The driving buttons come out once the rig is rolling.
+local steam = control("steam", "HOLD FOR STEAM", 0.16, false, 1, K.CORAL, liftDown, liftUp)
 steam.icon.Size = UDim2.fromScale(0.62, 0.62)
 steam.icon.SizeConstraint = Enum.SizeConstraint.RelativeYY
 steam.icon.Position = UDim2.fromScale(0.17, 0.5)
@@ -183,8 +183,8 @@ local function resize()
 	local gap = math.min(screen.Y * 0.085, GADGET_BOTTOM - 6 - thumb)
 	for _, c in controls do
 		if c == steam then
-			c.button.Position = UDim2.fromScale(c.x, 0.92)
-			c.button.Size = UDim2.fromScale(0.22, 0.14)
+			c.button.Position = UDim2.fromScale(c.x, 0.89)
+			c.button.Size = UDim2.fromScale(0.26, 0.18)
 			continue
 		end
 		local d = math.floor(thumb * c.size)
