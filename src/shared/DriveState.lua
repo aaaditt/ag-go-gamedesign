@@ -32,5 +32,6 @@ return {
 	maskFlight = false, -- off the ground by a mask's hop or float, until it lands
 	maskId = "", -- the mask we race with, "" for none (MaskController)
 	nerve = 0, -- how full the mask's meter is, 0 to 1 (MaskController)
+	maskFlies = nil :: boolean?, -- would a hop or float find room here? nil: this mask does neither (KartController)
 	maskReady = false, -- full, and the pause after the last use is over (MaskController)
 }

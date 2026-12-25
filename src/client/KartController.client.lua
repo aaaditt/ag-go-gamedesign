@@ -606,6 +606,39 @@ local function skyClear(path: { Vector3 }): boolean
 	return true
 end
 
+-- The highest hop or float that would come down on open road, if any: its road, its rise
+local function wayToFly(move: Masks.Move): (MaskFlight.Flight?, number)
+	local way = roadToFollow()
+	if not (way and chassis) then
+		return nil, 0
+	end
+	local rise = prevGrounded and move.up or move.kind == "hop" and Masks.AIR_HOP or 0
+	local going = math.max(prevGrounded and surfFwd.Y * speed or airVy, 0)
+	local fast = math.max(speed, scaled(move.cap or 0) * 0.92)
+	for _, share in Masks.RISES do
+		local up = rise * share
+		way.low = share < 1
+		if MaskFlight.mayFly(way, chassis.Position, move, going + up, fast, Tuning.AirGravity)
+			and skyClear(MaskFlight.path(way, chassis.Position, going + up, move.fall, move.seconds, fast, Tuning.AirGravity)) then
+			return way, up
+		end
+	end
+	return nil, 0
+end
+
+-- for the dial: what a press would give right here
+local lookedAt = 0
+local function lookAhead(now: number)
+	local mask = Masks.byId[State.maskId]
+	local flies = mask and (mask.move.kind == "hop" or mask.move.kind == "float")
+	if not flies then
+		State.maskFlies = nil
+	elseif State.maskReady and State.maskOk and now - lookedAt > 0.25 then
+		lookedAt = now
+		State.maskFlies = wayToFly(mask.move) ~= nil
+	end
+end
+
 -- The one way in for every ability.
 local function startMask(asked: Masks.Move)
 	if not (State.maskOk and chassis) then
@@ -613,26 +646,14 @@ local function startMask(asked: Masks.Move)
 	end
 	local move = asked
 	if move.kind == "hop" or move.kind == "float" then
-		local rise = prevGrounded and move.up or move.kind == "hop" and Masks.AIR_HOP or 0
-		local going = math.max(prevGrounded and surfFwd.Y * speed or airVy, 0)
-		local way = roadToFollow()
-		local fast = math.max(speed, scaled(move.cap or 0) * 0.92)
-		local flies = false
-		for _, share in way and Masks.RISES or {} do
-			local up = rise * share
-			local f = way :: MaskFlight.Flight
-			f.low = share < 1
-			if MaskFlight.mayFly(f, chassis.Position, move, going + up, fast, Tuning.AirGravity)
-				and skyClear(MaskFlight.path(f, chassis.Position, going + up, move.fall, move.seconds, fast, Tuning.AirGravity)) then
-				flight, hopUp, hopUntil = f, up, os.clock() + 0.25
-				State.maskFlight, flies = true, true
-				if drifting then
-					releaseDrift() -- paid now, on the ground
-				end
-				break
+		local way, up = wayToFly(move)
+		if way then
+			flight, hopUp, hopUntil = way, up, os.clock() + 0.25
+			State.maskFlight = true
+			if drifting then
+				releaseDrift() -- paid now, on the ground
 			end
-		end
-		if not flies then
+		else
 			move = Masks.INSTEAD -- a loop, pipe, ramp or gap is too close: never thrown off one
 		end
 	end
@@ -1557,6 +1578,7 @@ RunService.Heartbeat:Connect(function(dt)
 		and now >= flyingUntil
 		and now >= frozenUntil
 		and now - launchedAt >= Masks.FIRST_USE
+	lookAhead(now)
 
 	-- recovery (docs/15 P12): fell well below the last checkpoint, or stuck resting
 	-- on scenery (terrain/ocean) instead of the track. FallY stays as a backstop.
