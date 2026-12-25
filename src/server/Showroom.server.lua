@@ -50,6 +50,7 @@ local function rigModel(name: string, player: Player, card: any, at: CFrame, win
 		who = player.Name,
 		mask = player:GetAttribute("MaskId") :: string?,
 		finish = player:GetAttribute("MaskFinish") :: string?,
+		topper = player:GetAttribute("TopperId") :: string?,
 	}, false)
 	for _, p in model:GetDescendants() do
 		if p:IsA("BasePart") then
@@ -131,7 +132,7 @@ local function arrive(player: Player)
 			break
 		end
 	end
-	for _, attr in { "CardsJson", "ActiveCard", "OwnedJson", "TotalStars", "RankTitle" } do
+	for _, attr in { "CardsJson", "ActiveCard", "OwnedJson", "TotalStars", "RankTitle", "TopperId" } do
 		player:GetAttributeChangedSignal(attr):Connect(function()
 			park(player)
 		end)

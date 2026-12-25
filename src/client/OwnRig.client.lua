@@ -132,25 +132,6 @@ local function drawBay()
 end
 
 -- ============ the rig ============
--- For the toppers: a module Shared/Toppers with `fit(model, root, id)` puts one on. Until
--- there is one, nothing happens.
-local function fitTopper(model: Model, root: BasePart)
-	local id = player:GetAttribute("TopperId")
-	local module = Shared:FindFirstChild("Toppers")
-	if type(id) ~= "string" or id == "" or not (module and module:IsA("ModuleScript")) then
-		return
-	end
-	local ok, problem = pcall(function()
-		local toppers = (require :: any)(module)
-		if type(toppers.fit) == "function" then
-			toppers.fit(model, root, id)
-		end
-	end)
-	if not ok then
-		warn("[OwnRig] topper: " .. tostring(problem))
-	end
-end
-
 local rig: Model? = nil
 local rigKey = ""
 local beam: SpotLight? = nil
@@ -174,8 +155,7 @@ local function drawRig(card: any, levels: { [string]: number })
 	-- the box the rig is measured from; it also takes the clicks
 	local root = add(model, "Chassis", v(6, 2, 9), at(0, floor + 3.5, 0), INK, M.SmoothPlastic)
 	model.PrimaryPart = root
-	KartModel.Build(model, root, { loadout = loadout, paint = Rivals.paintColor(paint), levels = levels, detail = false, who = player.Name }, false)
-	fitTopper(model, root)
+	KartModel.Build(model, root, { loadout = loadout, paint = Rivals.paintColor(paint), levels = levels, detail = false, who = player.Name, topper = player:GetAttribute("TopperId") :: string? }, false)
 	for _, d in model:GetDescendants() do -- the light rig casts none: its largest pieces ground it
 		if d:IsA("BasePart") and d.Transparency < 0.5 and math.max(d.Size.X, d.Size.Y, d.Size.Z) > 4 then
 			d.CastShadow = true
