@@ -414,6 +414,12 @@ for _ = 1, 30 do spot[1] += 10; advance(10) end
 local minutes = plain:GetAttribute("PlayMinutes")
 check("moving is", minutes >= 4 and minutes <= 5)
 
+-- the server closes: everybody is saved
+local lastCoins = has(plain)
+for _, f in closing do task.spawn(f) end
+advance(30)
+check("saved at the end", { disk.p_606.coins, disk.p_606.play.minutes, meta.p_606.lock }, { lastCoins, minutes, nil })
+
 -- what the result card and the day's card say (client/RewardWords)
 do
 	local Words = load_(node("Client/RewardWords"))
@@ -453,12 +459,6 @@ do
 	check("day 1 has no extras", #Words.today({ daily = 1 }), 0)
 	leave(pl)
 end
-
--- the server closes: everybody is saved
-local lastCoins = has(plain)
-for _, f in closing do task.spawn(f) end
-advance(30)
-check("saved at the end", { disk.p_606.coins, disk.p_606.play.minutes, meta.p_606.lock }, { lastCoins, minutes, nil })
 
 print(bad == 0 and ("ok: %d checks"):format(checks) or ("%d of %d checks failed"):format(bad, checks))
 if #warnings > 0 and bad > 0 then print("warnings:\n" .. table.concat(warnings, "\n")) end
