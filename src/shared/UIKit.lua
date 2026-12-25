@@ -374,13 +374,15 @@ local ICONS: { [string]: (Bit, Color3, Frame) -> () } = {
 	end,
 }
 -- a small drawing, `px` square
-function K.icon(parent: Instance, name: string, px: number, pos: UDim2, color: Color3?): Frame
+-- `hole` is what shows through its cut-outs, for a drawing that is ink itself
+function K.icon(parent: Instance, name: string, px: number, pos: UDim2, color: Color3?, hole: Color3?): Frame
 	local holder = K.new("Frame", { Name = "Icon", Size = UDim2.fromOffset(px, px), Position = pos, BackgroundTransparency = 1 }, parent) :: Frame
 	local c = color or K.CREAM
+	local line = hole and Color3.new(c.R, c.G, c.B + 0.001) or c -- told apart from the ink of the cut-outs
 	ICONS[name](function(x, y, w, h, tint, round, rotation)
 		local radius = round and round > 0 and round * px * (round == 1 and 0.5 or 1) or nil
-		return K.shape(holder, x * px, y * px, w * px, h * px, tint or c, radius, rotation)
-	end, c, holder)
+		return K.shape(holder, x * px, y * px, w * px, h * px, tint == K.INK and hole or tint or c, radius, rotation)
+	end, line, holder)
 	return holder
 end
 

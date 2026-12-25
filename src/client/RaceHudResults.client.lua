@@ -95,9 +95,9 @@ local styleLabel = K.text(card, "", 18, { Size = UDim2.new(1, -48, 0, 24), Posit
 local styleScale = HudKit.scaler(styleLabel)
 local newsLabel = K.text(card, "", 16, { Size = UDim2.new(1, -48, 0, 42), Position = UDim2.fromOffset(24, 261), TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Center, TextColor3 = K.GOOD, FontFace = K.BODY_BOLD })
 -- how close the next part is
-local partLabel = K.text(card, "", 16, { Size = UDim2.new(1, -108, 0, 22), Position = UDim2.fromOffset(84, 303), TextXAlignment = Enum.TextXAlignment.Left })
-local partTrack = K.frame(card, UDim2.new(1, -108, 0, 10), UDim2.fromOffset(84, 328), K.INK2, 5)
-local partDisc = K.frame(card, UDim2.fromOffset(48, 48), UDim2.fromOffset(26, 297), K.INK3, 24) -- a picture of it
+local partLabel = K.text(card, "", 16, { Size = UDim2.new(1, -108, 0, 22), Position = UDim2.fromOffset(84, 298), TextXAlignment = Enum.TextXAlignment.Left })
+local partTrack = K.frame(card, UDim2.new(1, -108, 0, 10), UDim2.fromOffset(84, 323), K.INK2, 5)
+local partDisc = K.frame(card, UDim2.fromOffset(48, 48), UDim2.fromOffset(26, 291), K.INK3, 24) -- a picture of it
 K.new("UIStroke", { Color = K.BRASS, Thickness = 2 }, partDisc)
 local pictured = "" -- the part in the picture
 local partFill = K.frame(partTrack, UDim2.fromScale(0, 1), UDim2.new(), K.BRASS, 4)
@@ -459,7 +459,10 @@ local function tell(data: any)
 	local held = def and Challenges.medalFor(def, data.best) or 0
 	local par = def and def.par and def.par[held + 1]
 	if data.success and par then
-		subtitle.Text = ("%s.  %s medal: under %.1f s"):format(def.name, Challenges.MEDAL_NAMES[held + 1], par)
+		local short = (data.best or data.time) - par
+		local metal = Challenges.MEDAL_NAMES[held + 1]
+		subtitle.Text = short < 10 and ("%s.  %.2f s short of the %s medal"):format(def.name, math.max(short, 0.01), metal:lower())
+			or ("%s.  %s medal: under %.1f s"):format(def.name, metal, par)
 	end
 	timeLabel.Text = ("Time  %.2f s"):format(data.time)
 	drawNext()

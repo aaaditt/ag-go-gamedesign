@@ -343,7 +343,7 @@ function Wild.pipeRib(ctx: Ctx, hub: CFrame, r: number, a: number, count: number
 	local lamp = neon(even and ctx.boost or style.glow)
 	if ctx.world == "kiln" then
 		-- vents in the wall, brick teeth outside
-		pen:ring("PipeBand", hub, r - 0.25, -a, a, 14, 0.5, 2.6, { lamp }, 2)
+		pen:ring("PipeBand", hub, r - 0.25, -a, a, 14, 0.5, 1.7, { lamp }, 2)
 		pen:ring("PipeRib", hub, r + 3.2, -a, a, 11, even and 7 or 4.6, 7, { style.pier, style.pier, style.rail }, even and 2 or 1)
 	elseif ctx.world == "lantern" then
 		-- bulbs inside, a six-sided iron frame standing off the wall, lanterns below
@@ -357,7 +357,7 @@ function Wild.pipeRib(ctx: Ctx, hub: CFrame, r: number, a: number, count: number
 		end
 	elseif ctx.world == "reef" then
 		-- half a ring of light, one side and then the other; ribs that leave the belly open
-		pen:ring("PipeBand", hub, r - 0.25, even and a * 0.08 or -a, even and a or -a * 0.08, 7, 0.5, 1.4, { lamp })
+		pen:ring("PipeBand", hub, r - 0.25, even and a * 0.08 or -a, even and a or -a * 0.08, 7, 0.5, 0.8, { lamp })
 		for _, side in { -1, 1 } do
 			for k = 0, 2 do
 				pen:ring("PipeRib", hub, r + 3.1, side * a * (0.22 + k * 0.26), side * a * (0.48 + k * 0.26), 1, 5 - k * 1.2, 4 - k * 0.6, { BONE })
@@ -367,7 +367,7 @@ function Wild.pipeRib(ctx: Ctx, hub: CFrame, r: number, a: number, count: number
 		end
 	else
 		-- a full ring of light, and heavy staves in a five-sided frame
-		pen:ring("PipeBand", hub, r - 0.25, -a, a, math.max(7, math.ceil(a * 3.4)), 0.5, 1.2, { lamp })
+		pen:ring("PipeBand", hub, r - 0.25, -a, a, math.max(7, math.ceil(a * 3.4)), 0.5, 0.7, { lamp }) -- thin: the rig drives right over it
 		pen:ring("PipeRib", hub, r + 3.2, -a, a, 5, 3, 4, { even and TIMBER or style.frame })
 	end
 end

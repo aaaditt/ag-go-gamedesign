@@ -186,7 +186,11 @@ local function dress(view: View, item: Item)
 	if msg.cap then
 		right = 42
 	end
-	local words = math.min(widthOf(msg.text, size, 0.5), 260)
+	local room = view.room - left - right -- "<rival>'s <gadget> got you" is long: smaller, never cut
+	local words = widthOf(msg.text, size, 0.5)
+	if words > room then
+		size, words = math.floor(size * room / words), room
+	end
 	view.pill.Size = UDim2.fromOffset(left + words + right, 36)
 	view.pillText.Position = UDim2.fromOffset(left, 0)
 	view.pillText.Size = UDim2.new(1, -left - right, 1, -2)

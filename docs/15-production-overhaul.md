@@ -475,3 +475,13 @@ centre-line dashes, or reduce `BOT_COUNT`.
   gamepad wording are not tested.
 - 2026-12-25: 359f846 (gamepad menus) published over the live place at 05:04 UTC, after three clients voted,
   raced e4t3 and started a rematch without a script error. Still open there: server size, four thumbnails.
+- 2026-12-25: **A blind critic on 14 screenshots: 6.5/10 for finish.** Fixed from its list: hit messages
+  were cut off ("Ferro Quill's Thunder Clapper got..."), now they shrink to fit; the light rings in the pipes
+  are about half as wide; standings are nearly solid; the results card says how far the next medal is
+  ("1.07 s short of the gold medal"); a shouting rival's bubble no longer covers another name. Workshop:
+  prices clear of the dark lip, bulbs are bulbs, the blank number disc is gone from the preview, the
+  selected Wheels icon has its spokes. Map: course 12's dot is whole, medal lamps stay on their labels.
+  Not done: flat pipe walls, a crowd that looks broken up very close to the rail, flat light in the
+  Workshop preview, many small dots on the map.
+  Tested: autopilot e1t1, e2t1, e4t2 without a rescue or script error, 39 to 42 fps. The bubble rule
+  was not seen in action.

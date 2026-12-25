@@ -1054,8 +1054,12 @@ local function sharePlates(cam: Camera)
 		for _ = 1, i - 1 do -- moving clear of one can run into another
 			for j = 1, i - 1 do
 				local other = order[j]
-				if math.abs(other.screenX - bot.screenX) < TAG_W + 6 and math.abs(other.screenY - y) < PLATE_H then
-					y = other.screenY - PLATE_H
+				-- whoever is shouting needs room for the bubble over the plate too
+				local over = other.bubble.Visible and TAG_H or PLATE_H
+				local under = bot.bubble.Visible and TAG_H or PLATE_H
+				local above = other.screenY - y
+				if math.abs(other.screenX - bot.screenX) < TAG_W + 6 and above < over and above > -under then
+					y = other.screenY - over
 				end
 			end
 		end

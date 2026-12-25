@@ -222,7 +222,7 @@ local function drawStandings(place: number)
 		end
 		local mine = racer == me
 		row.frame.BackgroundColor3 = mine and K.TEAL or K.INK
-		row.frame.BackgroundTransparency = mine and 0.1 or 0.35
+		row.frame.BackgroundTransparency = mine and 0.05 or 0.15
 		row.rank.Text = tostring(rank)
 		row.chip.BackgroundColor3 = racer.color
 		row.name.Text = racer.name

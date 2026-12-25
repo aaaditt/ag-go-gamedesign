@@ -104,7 +104,7 @@ for i, id in SLOT_IDS do
 		end
 	end)
 	-- one drawing per state: recolouring every piece of an icon isn't worth it
-	local icons = { K.icon(b, id, 38, UDim2.fromOffset(12, 17), K.SAND), K.icon(b, id, 38, UDim2.fromOffset(12, 17), K.INK) }
+	local icons = { K.icon(b, id, 38, UDim2.fromOffset(12, 17), K.SAND), K.icon(b, id, 38, UDim2.fromOffset(12, 17), K.INK, K.BRASS) }
 	for _, icon in icons do
 		K.wiggleOn(b, icon)
 	end
@@ -151,7 +151,7 @@ standPart(Vector3.new(1.1, 25.6, 25.6), CFrame.new(0, -4.25, 0) * LYING, Color3.
 standPart(Vector3.new(0.05, 15, 15), CFrame.new(0, -3.46, 0) * LYING, Color3.fromRGB(40, 28, 24), Enum.Material.SmoothPlastic, Enum.PartType.Cylinder).Transparency = 0.6
 for i = 1, 14 do
 	local a = i / 14 * 2 * math.pi
-	standPart(Vector3.one * 0.8, CFrame.new(math.cos(a) * 12.8, -4.25, math.sin(a) * 12.8), Color3.fromRGB(255, 226, 150), Enum.Material.Neon, Enum.PartType.Ball)
+	standPart(Vector3.one * 0.8, CFrame.new(math.cos(a) * 12.8, -4.25, math.sin(a) * 12.8), Color3.fromRGB(255, 206, 104), Enum.Material.SmoothPlastic, Enum.PartType.Ball)
 end
 
 local previewKey = ""
@@ -177,6 +177,11 @@ local function drawPreview(loadout: { [string]: string }, paint: string, levels:
 	root.Parent = model
 	model.PrimaryPart = root
 	KartModel.Build(model, root, { loadout = loadout, paint = Rivals.paintColor(paint), levels = levels }, false)
+	for _, d in model:GetDescendants() do
+		if d:IsA("SurfaceGui") and d.Parent and d.Parent:IsA("BasePart") then
+			d.Parent.Transparency = 1 -- a picture shows no writing, and a race number is nothing without it
+		end
+	end
 	model.Parent = view
 end
 
@@ -247,7 +252,8 @@ local showPlate = K.frame(stage, UDim2.fromOffset(170, 40), UDim2.new(1, -182, 0
 K.edge(showPlate, 2)
 K.text(showPlate, "SHOWPIECE", 25, { Size = UDim2.new(1, 0, 1, -2), FontFace = K.DISPLAY, TextColor3 = K.INK, TextXAlignment = Enum.TextXAlignment.Center })
 showPlate.Visible = false
-local turnHint = K.text(stage, "", 21, { AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -14, 1, -8), Size = UDim2.fromOffset(300, 28), TextXAlignment = Enum.TextXAlignment.Right, TextTransparency = 0.25 })
+local turnHint = K.text(stage, "", 21, { AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -12, 1, -12), Size = UDim2.fromOffset(204, 30), BackgroundTransparency = 0.25, BackgroundColor3 = K.INK, TextXAlignment = Enum.TextXAlignment.Center })
+K.corner(turnHint, 15)
 Prompts.watch(function()
 	turnHint.Text = UserInputService.PreferredInput == Enum.PreferredInput.Gamepad and "Right stick turns it" or "Drag to turn it"
 end)
@@ -327,9 +333,9 @@ local function makeCard(tray: Tray, id: string, name: string, w: number, h: numb
 	local i = #tray.order
 	local b = K.new("TextButton", { Name = id, Position = UDim2.fromOffset(i % cols * (w + gap), i // cols * (h + gap)), Size = UDim2.fromOffset(w, h), BackgroundColor3 = K.PAPER, Text = "" }, tray.frame) :: TextButton
 	K.corner(b, 8)
-	local holder = K.frame(b, UDim2.new(1, -8, 0, h - 58), UDim2.fromOffset(4, 4))
-	local label = K.text(b, name, 22, { Position = UDim2.new(0, 6, 1, -56), Size = UDim2.new(1, -12, 0, 26), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center, TextTruncate = Enum.TextTruncate.AtEnd })
-	local foot = K.frame(b, UDim2.new(1, 0, 0, 26), UDim2.new(0, 0, 1, -29))
+	local holder = K.frame(b, UDim2.new(1, -8, 0, h - 65), UDim2.fromOffset(4, 4))
+	local label = K.text(b, name, 22, { Position = UDim2.new(0, 6, 1, -63), Size = UDim2.new(1, -12, 0, 26), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center, TextTruncate = Enum.TextTruncate.AtEnd })
+	local foot = K.frame(b, UDim2.new(1, 0, 0, 26), UDim2.new(0, 0, 1, -37)) -- clear of the lip
 	foot.ZIndex = 3 -- over the lip that `dress` adds
 	K.dress(b, 8)
 	local rim = K.edge(b, 4)
@@ -379,6 +385,7 @@ local function trayFor(which: string): Tray
 			local card = makeCard(tray, id, name, 79, 68, 6, 8)
 			card.name.Visible = false -- the ticket below says it, larger
 			card.holder.Size = UDim2.new(1, -8, 1, -34)
+			card.foot.Position = UDim2.new(0, 0, 1, -29)
 			card.holder.BackgroundTransparency = 0
 			card.holder.BackgroundColor3 = color
 			K.corner(card.holder, 6)

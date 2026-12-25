@@ -182,7 +182,7 @@ local LANDS: { Land } = {
 -- neighbours sit high and low in turn, so every name has room
 local spots: { Vector2 } = {}
 for i in Tracks.list do
-	spots[i] = Vector2.new((i - 0.5) * MAP_W / #Tracks.list, i % 2 == 0 and 124 or 288)
+	spots[i] = Vector2.new(math.clamp((i - 0.5) * MAP_W / #Tracks.list, 54, MAP_W - 50), i % 2 == 0 and 124 or 288)
 end
 local function curve(a: Vector2, b: Vector2, c: Vector2, d: Vector2, t: number): Vector2
 	return ((b * 2) + (c - a) * t + (a * 2 - b * 5 + c * 4 - d) * t * t + (b * 3 - a - c * 3 + d) * t * t * t) / 2
@@ -285,7 +285,7 @@ local function build()
 		tag.BackgroundTransparency = 0.18
 		tag.ZIndex = 4
 		K.new("UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10) }, tag)
-		K.text(tag, t.name, 22, { Size = UDim2.fromOffset(0, 28), AutomaticSize = Enum.AutomaticSize.X, FontFace = K.DISPLAY })
+		K.text(tag, t.name, 22, { Size = UDim2.fromOffset(94, 28), AutomaticSize = Enum.AutomaticSize.X, FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center }) -- never narrower than the lamps
 		local got = K.text(tag, "", 21, { Position = UDim2.fromOffset(0, 26), Size = UDim2.new(1, 0, 0, 25), FontFace = K.DISPLAY, TextColor3 = K.BRASS, TextXAlignment = Enum.TextXAlignment.Center })
 		-- one lamp per event, in the metal of its medal
 		local row = K.frame(tag, UDim2.fromOffset(93, 12), UDim2.new(0.5, -46, 0, 52))
