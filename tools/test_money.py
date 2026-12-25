@@ -8,7 +8,7 @@ middle of a purchase and turn up on the other server at once.
 What must hold, whatever happens:
   - when Roblox hears "granted", those coins and that receipt are already in the saved file;
   - what a saved player is worth (coins and the parts bought with them) never goes down;
-  - in the end every purchase was given exactly once;
+  - in the end every purchase was given exactly once, the starter pack's things included;
   - after a visit that ends normally, the saved file holds everything the player had.
 
 Run:  python tools/test_money.py [runs]
@@ -111,16 +111,26 @@ local USERS = 4
 local servers, made = {}, 0
 local where, player, receipts, bought = {}, {}, {}, {}
 local worth, packIds
-local stats = { crash = 0, bought = 0, again = 0, visits = 0, lateGrant = 0 }
+local stats = { crash = 0, bought = 0, again = 0, visits = 0, lateGrant = 0, packs = 0 }
 
 local function as(srv, f, ...) local was = current; current = srv; f(...); current = was end
+
+local PACK = CONFIG_STARTER
+local hasPack = {} -- who bought the starter pack, and when
+-- Roblox may fail to answer, and goes on saying no for a while after the purchase
+local function ownsPack(p)
+	task.wait(random())
+	if chance(trouble / 2) then error("Roblox does not answer") end
+	local since = hasPack[p.UserId]
+	return since ~= nil and clockNow - since > 8
+end
 
 local function open(i)
 	made += 1
 	local srv = { n = made, market = {} }
-	local function sig() local s = { list = {} }; function s:Connect(f) table.insert(s.list, f) end; return s end
+	local function sig() local s = { list = {} }; function s:Connect(f) table.insert(s.list, f) end; function s:fire(...) for _, f in s.list do task.spawn(f, ...) end end; return s end
 	srv.market.PromptGamePassPurchaseFinished = sig()
-	srv.market.GetPassOwnershipAsync = function() return { Owned = false } end
+	srv.market.GetPassOwnershipAsync = function(_, p) return { Owned = ownsPack(p) } end
 	srv.market.UserOwnsGamePassAsync = function() return false end
 	servers[i] = newServer(srv)
 	return srv
@@ -189,6 +199,12 @@ local function buy(user)
 	stats.bought += 1
 	deliver(srv, r)
 end
+local function buyPack(user)
+	if hasPack[user] or player[user]:GetAttribute("SaveReady") ~= true then return end
+	hasPack[user] = clockNow
+	local srv, p = where[user], player[user]
+	as(srv, function() srv.market.PromptGamePassPurchaseFinished:fire(p, PACK, true) end)
+end
 local function spend(user)
 	local srv = where[user]
 	as(srv, function() srv.remotes.children.BuyPart.OnServerEvent:fire(player[user], pick(srv.parts.list or srv.partList).id) end)
@@ -213,6 +229,7 @@ do
 	for _, item in first.shop.COINS do table.insert(packIds, { id = CONFIG_PRODUCTS[item.id], coins = item.coins }) end
 end
 onWrite = function(key, before, after)
+	if before and before.grants.starter then must(after.grants.starter == true, key .. " lost the starter pack") end
 	if before then must(worth(after) >= worth(before), ("%s went from %d down to %d"):format(key, worth(before), worth(after))) end
 end
 
@@ -230,6 +247,9 @@ for step = 1, 400 do
 	elseif dice < 0.4 then
 		buy(user)
 		if chance(0.3) then goes(user) end -- gone in the same moment
+	elseif dice < 0.42 then
+		buyPack(user)
+		if chance(0.5) then goes(user) end
 	elseif dice < 0.55 then
 		spend(user)
 	elseif dice < 0.85 then
@@ -259,6 +279,13 @@ for user = 1, USERS do
 	local file = saved(user)
 	local due = base + (bought[user] or 0)
 	must(worth(file) == due, ("player %d is worth %d and should be %d"):format(user, worth(file), due))
+	local got = file.grants.starter == true
+	must(got == (hasPack[user] ~= nil), "player " .. user .. (got and " has a pack nobody paid for" or " paid for the starter pack and never got it"))
+	if got then
+		stats.packs += 1
+		must(file.finishesOwned.copper == true, "the pack came without its finish")
+		must(first.rules.paintEarned(file, "copperline"), "the pack came without its paint")
+	end
 	local seen = {}
 	for _, id in file.receipts do must(not seen[id], "twice in the list"); seen[id] = true end
 end
@@ -279,7 +306,7 @@ for i = 1, 20 do
 	advance(20)
 	must(saved(user).coins == had, "the save has less than the player had")
 end
-print(("ok: %d checks, %d purchases, %d visits, %d crashes, %d handed over again"):format(checks, stats.bought, stats.visits, stats.crash, stats.again))
+print(("ok: %d checks, %d purchases, %d visits, %d crashes, %d handed over again, %d packs"):format(checks, stats.bought, stats.visits, stats.crash, stats.again, stats.packs))
 """
 
 
@@ -291,11 +318,12 @@ def main() -> int:
     runs = int(sys.argv[1]) if len(sys.argv) > 1 else 40
     config = (ROOT / "src/shared/GameConfig.lua").read_text(encoding="utf-8")
     products = re.search(r"products = (\{[^}]*\})", config).group(1)
+    starter = re.search(r"starterPack = (\d+)", config).group(1)
     source = build()
     with tempfile.TemporaryDirectory() as tmp:
         def one(seed: int) -> str:
             file = Path(tmp) / f"run{seed}.luau"
-            file.write_text(f"local SEED, CONFIG_PRODUCTS = {seed}, {products}\n" + source, encoding="utf-8")
+            file.write_text(f"local SEED, CONFIG_PRODUCTS, CONFIG_STARTER = {seed}, {products}, {starter}\n" + source, encoding="utf-8")
             run = subprocess.run([str(exe), str(file)], capture_output=True, text=True, encoding="utf-8")
             return (run.stdout + run.stderr).strip()
 
@@ -304,12 +332,12 @@ def main() -> int:
     bad = [r for r in results if not re.search(r"^ok: ", r, re.M)]
     for r in bad[:5]:
         print(r[-1500:])
-    sums = [0] * 5
+    sums = [0] * 6
     for r in results:
-        found = re.search(r"^ok: (\d+) checks, (\d+) purchases, (\d+) visits, (\d+) crashes, (\d+) ", r, re.M)
+        found = re.search(r"^ok: (\d+) checks, (\d+) purchases, (\d+) visits, (\d+) crashes, (\d+) handed over again, (\d+) ", r, re.M)
         if found:
             sums = [a + int(b) for a, b in zip(sums, found.groups())]
-    print(f"{len(results) - len(bad)} of {len(results)} runs passed: {sums[0]} checks, {sums[1]} purchases, {sums[2]} visits, {sums[3]} crashes, {sums[4]} receipts handed over again")
+    print(f"{len(results) - len(bad)} of {len(results)} runs passed: {sums[0]} checks, {sums[1]} purchases, {sums[2]} visits, {sums[3]} crashes, {sums[4]} receipts handed over again, {sums[5]} starter packs")
     return 1 if bad else 0
 
 
