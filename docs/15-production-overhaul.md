@@ -498,3 +498,4 @@ centre-line dashes, or reduce `BOT_COUNT`.
 - 2026-12-25: Workshop preview: the lamp follows the camera over its left shoulder and the shade side is
   darker, so the rig has form from every angle. Map: one drawn road instead of dots between courses, and a
   course shows its row of medal lamps only once it has a medal.
+- 2026-12-25 09:07 UTC: c585e9d (Workshop light, map road) published after a three-player test.
