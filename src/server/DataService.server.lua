@@ -292,7 +292,8 @@ local LOCK_STALE = 600 -- seconds; a server that is alive refreshes its lock eve
 local LOCK_WAIT = 4 -- seconds between looks at a save another server still holds...
 local LOCK_LOOKS = 6 -- ...and how often to look before taking it over (that server crashed)
 local READ_TRIES = RunService:IsStudio() and 1 or 5 -- Studio without API access never gets better
-local AUTOSAVE = 180
+local AUTOSAVE = 60 -- a crash costs at most this much play; paid coins are saved before Roblox hears "granted"
+local LAST_TRIES = 6 -- for the write that ends a visit: about half a minute of trying
 
 local here: { [Player]: boolean } = {} -- from joining to leaving
 local canSave: { [Player]: boolean } = {}
@@ -363,7 +364,7 @@ local function writeSave(player: Player, p: Profile, last: boolean): boolean
 	end
 	busy[userId] = true
 	local saved, lost = false, false
-	local tries = last and 4 or 2
+	local tries = last and LAST_TRIES or 2
 	for try = 1, tries do
 		local ok, err = pcall(function()
 			(store :: any):UpdateAsync("p_" .. userId, function(_: any, info: DataStoreKeyInfo?)
@@ -386,6 +387,7 @@ local function writeSave(player: Player, p: Profile, last: boolean): boolean
 	busy[userId] = nil
 	if lost and canSave[player] then
 		canSave[player] = nil
+		player:SetAttribute("SaveReady", nil)
 		warn(("[DataService] %s's save now belongs to another server; not writing it from here"):format(player.Name))
 		tell(player, "Your save is open somewhere else. Rejoin to keep your progress.")
 	end
@@ -445,10 +447,12 @@ local function load(player: Player)
 		return
 	end
 	if not whole or (store and not opened) then
-		tell(player, "Your save couldn't be loaded, so this visit won't be kept. Try rejoining.")
+		tell(player, "Roblox couldn't load your save. Your coins are safe: rejoin to get them back. This visit won't be kept.")
 	end
 	profiles[player] = profile
 	canSave[player] = (opened and whole) or nil
+	-- the shop asks for Robux only while this is on: whatever is paid can be kept at once
+	player:SetAttribute("SaveReady", canSave[player] or (store == nil and RunService:IsStudio()) or nil)
 	packsSaved[player] = table.clone(profile.grants)
 	-- today's visit, gifts, jobs and goals. Somebody from before the masks may have several at once
 	local veteran = whole and saved ~= nil and saved.mask == nil

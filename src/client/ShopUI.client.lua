@@ -473,6 +473,10 @@ mainAction = function()
 	if owns(ware) or not price or price.state ~= "known" or (waiting[ware.key] or 0) > os.clock() then
 		return
 	end
+	if player:GetAttribute("SaveReady") ~= true then -- they would pay now and get it only at a later visit
+		Bus.fire("toast", "Your save isn't loaded, so nothing can be bought right now. Rejoin and try again.")
+		return
+	end
 	local ok, err = pcall(function()
 		if ware.kind == "pass" then
 			MarketplaceService:PromptGamePassPurchase(player, ware.id)
