@@ -1,8 +1,8 @@
 --!strict
 -- Everything that moves in the yard, run on each player's own machine and only while the
 -- camera is there: steam, lamps, the clock, the bell, the airship, paper planes and
--- birds, and the toys (bounce pad, steam cannon, organ keys). A finished job or a new rank
--- rings the bell and blows every whistle in the yard.
+-- birds, and the toys (bounce pad, steam cannon, organ keys). A finished job, a collected
+-- gift or a new rank rings the bell and blows every whistle in the yard.
 --
 -- A toy moves only the local player's own character, which this machine already
 -- controls, so the server has nothing to check. Everyone else's steps are watched here
@@ -123,8 +123,31 @@ local function celebrate()
 		end
 	end
 end
-Bus.on("jobDone", celebrate)
+Bus.on("giftClaim", celebrate)
 Bus.on("rankUp", celebrate)
+
+-- Jobs are mostly finished on the road, where nobody hears the bell: it rings once you are
+-- back in the yard and the shutters are open.
+local jobsDone: { [string]: boolean }? = nil
+local owedRing = false
+local function countJobs(rows: { any })
+	local before, now = jobsDone, {}
+	for _, job in rows do
+		if job.have >= job.goal then
+			now[job.text] = true
+			owedRing = owedRing or (before ~= nil and not before[job.text])
+		end
+	end
+	if #rows > 0 then -- no rows: the save isn't here yet
+		jobsDone = now
+	end
+end
+local function ringIfOwed()
+	if owedRing and not player:GetAttribute("Covered") and not player:GetAttribute("Arriving") then
+		owedRing = false
+		celebrate()
+	end
+end
 
 -- ============ toys ============
 local COOLDOWN = 0.9
@@ -269,7 +292,9 @@ local function row(board: string, name: string): TextLabel?
 end
 
 local function drawJobs()
-	for i, job in K.json(player:GetAttribute("JobsJson")) :: { any } do
+	local rows = K.json(player:GetAttribute("JobsJson")) :: { any }
+	countJobs(rows)
+	for i, job in rows do
 		local t = row("JobsBoard", "Row" .. i)
 		if t then
 			local done = job.have >= job.goal
@@ -279,6 +304,7 @@ local function drawJobs()
 	end
 end
 player:GetAttributeChangedSignal("JobsJson"):Connect(drawJobs)
+drawJobs()
 
 local function clockTime(ms: number): string
 	return ("%d:%05.2f"):format(math.floor(ms / 60000), ms % 60000 / 1000)
@@ -368,6 +394,7 @@ RunService.RenderStepped:Connect(function(dt)
 		sinceSlow = 0
 		drawClock()
 		askWeekly(eye)
+		ringIfOwed()
 	end
 	for bell in bells do
 		local home, t = homes[bell], now - swingFrom
