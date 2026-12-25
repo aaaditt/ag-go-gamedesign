@@ -23,6 +23,7 @@ local player = Players.LocalPlayer
 local SIGHT = 240 -- studs from the camera
 local OTHERS = 4 -- other racers with a trail at the same time
 local OWN_MOST, OTHER_MOST = 18, 8 -- loose pieces for one rig; half with light graphics
+local CLEAR = 9 -- studs before the camera: a piece this close would hide the road
 local CARRY = 0.84 -- share of the rig's speed a loose piece starts with
 local DASHES = { dash = true, twin = true, charge = true } -- mask abilities that burn like a boost
 
@@ -186,7 +187,7 @@ local function moveBits(dt: number, now: number, eye: CFrame)
 		local bit = bits[i]
 		local flight = FLIGHTS[bit.kind]
 		local age = now - bit.born
-		if age >= flight.life then
+		if age >= flight.life or (bit.pos - eye.Position):Dot(eye.LookVector) < CLEAR then
 			dropBit(i)
 			continue
 		end

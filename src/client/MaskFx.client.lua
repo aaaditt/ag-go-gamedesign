@@ -237,15 +237,16 @@ type Effect = { move: (cf: CFrame, now: number, shown: number) -> (), done: () -
 type Make = (root: BasePart, color: Color3, own: boolean) -> Effect
 local make: { [string]: Make } = {}
 
-function make.dash(root, color)
+function make.dash(root, color, own)
 	local back = root.CFrame * CFrame.new(0, 1, 6)
 	shock(back * BEHIND, 2, 12, 0.35, color, 1.8)
 	shock(back * BEHIND, 1, 7, 0.45, WHITE, 0.8)
 	burst("puff", back, 10, color:Lerp(WHITE, 0.6))
 	local spots = { Vector3.new(4.6, 0, 2), Vector3.new(-4.6, 0, 2), Vector3.new(3.6, 3, 4), Vector3.new(-3.6, 3, 4), Vector3.new(5.2, -1.8, 4), Vector3.new(-5.2, -1.8, 4) }
 	local list: { Ribbon } = {}
+	local life = own and 0.12 or 0.42 -- our own end short of the camera, 18 studs back
 	for i = 1, fancy and 6 or 2 do
-		list[i] = takeRibbon(color, 0.42, true, root.CFrame * spots[i], root.CFrame * (spots[i] + Vector3.yAxis * 0.8))
+		list[i] = takeRibbon(color, life, true, root.CFrame * spots[i], root.CFrame * (spots[i] + Vector3.yAxis * 0.8))
 	end
 	return {
 		move = function(cf, _, shown)
