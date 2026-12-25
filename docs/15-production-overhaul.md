@@ -433,3 +433,12 @@ centre-line dashes, or reduce `BOT_COUNT`.
   weekly board and ghosts are written and read back. Not yet seen: the same on the live game.
   Also: the signs of the yard's two toys stand in front of them (the cannon hid its own).
   Not in the live game yet.
+- 2026-12-25: **No more freeze when a course loads; the finish says one place.** One frame used to
+  carry the whole road surface, rails and lane, and then the lake (0.11 s in one call). Both now
+  take several frames, and a course is only found once its surface is out (`Course.surfaced`).
+  Worst frame on e4t3, one run each: server 303 to 77 ms, player's side 432 to 91 ms.
+  Finish: the big place on the line was the live one, while the paid place forgives 10 studs, so
+  a close finish could show "3RD!" and then "2nd place". The last stretch now uses the paid rule
+  and the big word waits up to 0.4 s for the server. The podium's names stand on dark plates.
+  Tested: autopilot on all 12 courses without a rescue (before the finish change), then four
+  races where the word and the paid place agreed (all firsts; no close one came up).

@@ -35,7 +35,7 @@ local DROP_TIME, FALL = 0.7, 26
 -- left to right as the camera sees them: second, first, third
 type Block = { x: number, height: number, color: Color3, turn: number, drop: number, mood: string }
 local BLOCKS: { Block } = {
-	{ x = 0, height = 7.5, color = BRASS, turn = 0.3, drop = 1.65, mood = "cheer" },
+	{ x = 0, height = 7.5, color = Color3.fromRGB(214, 150, 42), turn = 0.3, drop = 1.65, mood = "cheer" },
 	{ x = -12.4, height = 5.2, color = Color3.fromRGB(176, 188, 204), turn = 0.55, drop = 1.25, mood = "calm" },
 	{ x = 12.4, height = 3.6, color = Color3.fromRGB(198, 124, 78), turn = -0.45, drop = 0.85, mood = "cheer" },
 }
@@ -220,11 +220,19 @@ local function label(on: BasePart, place: number, name: string)
 	gui.Face = Enum.NormalId.Back
 	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
 	gui.PixelsPerStud = 24
-	gui.LightInfluence = 0.3
+	gui.LightInfluence = 0
 	gui.Parent = on
+	-- on a dark plate: the winner's step shines in the lamp and would swallow its name
 	local tall = on.Size.Y * 24
-	K.text(gui, tostring(place), math.min(tall * 0.62, 84), { Size = UDim2.new(1, 0, 1, -34), FontFace = K.DISPLAY, TextColor3 = K.INK, TextXAlignment = Enum.TextXAlignment.Center })
-	K.text(gui, name, 28, { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -4), Size = UDim2.new(1, -12, 0, 32), FontFace = K.DISPLAY, TextColor3 = K.INK, TextTruncate = Enum.TextTruncate.AtEnd, TextXAlignment = Enum.TextXAlignment.Center })
+	local color = place == 1 and BRASS or CREAM
+	local stacked = tall > 120 -- a low step has room for one line only
+	local plate = K.frame(gui, UDim2.new(1, -20, 0, stacked and 100 or 44), UDim2.new(0, 10, 1, stacked and -108 or -50), K.INK, 10)
+	if stacked then
+		K.text(plate, tostring(place), 60, { Position = UDim2.fromOffset(0, 2), Size = UDim2.new(1, 0, 0, 60), FontFace = K.DISPLAY, TextColor3 = color, TextXAlignment = Enum.TextXAlignment.Center })
+		K.text(plate, name, 30, { Position = UDim2.new(0, 6, 1, -38), Size = UDim2.new(1, -12, 0, 34), FontFace = K.DISPLAY, TextColor3 = CREAM, TextTruncate = Enum.TextTruncate.AtEnd, TextXAlignment = Enum.TextXAlignment.Center })
+	else
+		K.text(plate, tostring(place) .. "   " .. name, 30, { Position = UDim2.fromOffset(6, 0), Size = UDim2.new(1, -12, 1, 0), FontFace = K.DISPLAY, TextColor3 = color, TextTruncate = Enum.TextTruncate.AtEnd, TextXAlignment = Enum.TextXAlignment.Center })
+	end
 end
 
 local function makeTrophy(parent: Instance): Model

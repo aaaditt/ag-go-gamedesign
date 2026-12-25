@@ -35,6 +35,7 @@ export type Course = {
 	pads: { { first: number, wide: boolean, width: number } }, -- the step each boost pad starts on
 	start: CFrame,
 	finish: CFrame,
+	surfaced: boolean?, -- set once the surface, the rails, the lane and the start are out
 }
 
 local TOP = 1.5 -- the driving surface, above a piece's centre
@@ -45,6 +46,7 @@ local MAX_PIECE = 20 -- steps one long part may cover
 local CHUNK = 40 -- steps of road whose decoration clients show and hide together
 local FINE, BROAD = 2.6, 7 -- what counts as detail and as big (LodChunks.split)
 local SLICE = 0.004 -- seconds of a frame that decorating may take
+local SURFACE_SLICE = 0.008 -- the same for the surface, which somebody is waiting for
 -- a long part cuts the corner on a curve; how far it may stray from the true line
 local TILE_BOW, LANE_BOW, STRIP_BOW, KERB_BOW, LOOP_BOW = 0.08, 0.08, 0.42, 0.3, 1
 local POST_EVERY, DASH_EVERY, SIGN_EVERY, FLAG_EVERY, PIER_EVERY = 14, 9, 10, 11, 15
@@ -63,7 +65,8 @@ local M = Enum.Material
 
 local RoadArt = {}
 
--- yields once the surface and the start are done: run it in a thread of its own
+-- Yields: run it in a thread of its own. While it lays the surface the plain road under it is
+-- already unseen, so show the course to nobody before `surfaced`.
 function RoadArt.dress(course: Course)
 	local steps, theme = course.steps, course.def.theme
 	local style = Kit.styleOf(theme.propStyle)
@@ -77,6 +80,7 @@ function RoadArt.dress(course: Course)
 		pen.folder = loose[n // CHUNK]
 	end
 	local pause = LodChunks.pacer(SLICE)
+	local pauseSurface = LodChunks.pacer(SURFACE_SLICE)
 	local rng = Random.new(course.def.world * 100 + course.def.order)
 	local neon = function(color: Color3): Paint
 		return { color = color, material = M.Neon }
@@ -364,6 +368,7 @@ function RoadArt.dress(course: Course)
 			end
 		end
 		i = last + 1
+		pauseSurface()
 	end
 
 	-- a place on the visible surface of step n: z runs back from the middle of the step
@@ -423,6 +428,7 @@ function RoadArt.dress(course: Course)
 			end
 		end
 		i = last + 1
+		pauseSurface()
 	end
 
 	-- where everybody drives: towards the inside of a bend
@@ -441,6 +447,7 @@ function RoadArt.dress(course: Course)
 			i += 1
 			continue
 		end
+		pauseSurface()
 		drawAt(i)
 		if step.kind == "loop" then
 			-- rungs of two tones, so you see how fast it turns; the edges run on in one piece
@@ -467,15 +474,17 @@ function RoadArt.dress(course: Course)
 		i = last + 1
 	end
 
-	-- The surface and the start go out with the shape itself: they are the first things
-	-- anybody sees. The rest may take a few frames, nearest the start first.
+	-- The surface and the start go out before anybody may come here: they are the first
+	-- things anybody sees. The rest follows, nearest the start first.
 	for c, folder in loose do
 		loose[c] = Instance.new("Folder")
 		LodChunks.send(root, folder, "Big")
+		pauseSurface()
 	end
 	pen.folder = Instance.new("Folder")
 	Gates.start(pen, style, theme, course.start, course.def.name)
 	LodChunks.split(root, pen.folder, FINE, BROAD)
+	course.surfaced = true
 	task.wait()
 
 	-- ============ kerbs, edge lines and rail caps ============

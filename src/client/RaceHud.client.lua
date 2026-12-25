@@ -423,10 +423,30 @@ Bus.on("launch", function()
 	end
 end)
 Bus.on("reset", hideHud)
+local SETTLE_WAIT = 0.4
+local settled: number? = nil -- the place we were paid for
+;(remotes:WaitForChild("RewardFx") :: RemoteEvent).OnClientEvent:Connect(function(data: any)
+	if type(data) == "table" and data.finish then
+		settled = tonumber(data.place)
+	end
+end)
+Bus.on("launch", function()
+	settled = nil
+end)
 Bus.on("finished", function(seconds: number, place: number?, good: boolean?, success: boolean?)
 	hideHud()
 	-- the place, as big as it gets, while the rig is still rolling
 	if success then
+		if isRace() then -- the server settles a close one: a moment's wait beats the wrong place
+			local since = os.clock()
+			while not settled and os.clock() - since < SETTLE_WAIT do
+				task.wait()
+			end
+			if settled then
+				place = settled
+				good = settled == 1 or settled <= 3 and (challenge and challenge.mode or "GrandRace") == "GrandRace"
+			end
+		end
 		local won = place == 1
 		local text = isRace() and place and HudKit.place(place):upper() .. (place <= 3 and "!" or "") or ("%.2f s"):format(seconds or 0)
 		slam(text, (won or not isRace()) and K.BRASS or good and K.GOOD or K.CREAM, 1.35, true)

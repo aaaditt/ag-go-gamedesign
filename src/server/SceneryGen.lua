@@ -40,6 +40,7 @@ local TILE = 480 -- ground is laid in squares this wide: each square of terrain 
 local STEEP = 40 -- a neighbour this much lower would show a gap under a cell's ball
 local FILL_SLICE = 0.006 -- seconds of a frame for laying ground: one ball takes about 0.002
 local NEAR_START = 1000 -- this much is finished first, with all that stands on it
+local LAKE_STRIP = 160 -- studs of water filled or drained at once
 local SLICE = 0.004 -- seconds of a frame that building may take
 local PROP_CELL = 480 -- props this near each other are shown and hidden together (LodChunks)
 local SPOTS_PER_CHUNK = 5 -- the same for the things beside the road
@@ -304,8 +305,16 @@ function SceneryGen.Build(def: TracksConfig.TrackDef, track: Instance)
 				cf = CFrame.new(middle + Vector3.new(0, minY - GROUND_DEPTH - 25, 0)),
 				size = Vector3.new(maxX - minX, 12, maxZ - minZ),
 			}
-			terrain:FillBlock(lake.cf, lake.size, palette.lake)
 			scenery.lake = lake
+			local strips = math.max(math.ceil(lake.size.X / LAKE_STRIP), 1) -- a tenth of a second in one go
+			for i = 1, strips do
+				local x = lake.size.X * ((i - 0.5) / strips - 0.5)
+				terrain:FillBlock(lake.cf * CFrame.new(x, 0, 0), Vector3.new(lake.size.X / strips + 8, lake.size.Y, lake.size.Z), palette.lake) -- overlapping: no seams
+				task.wait()
+				if not alive() then
+					return
+				end
+			end
 		end
 		-- the floor of the world, far below; falling rigs are rescued before they land
 		local ocean = decor(folder, Vector3.new(2048, 4, 2048), CFrame.new(middle - Vector3.new(0, 200, 0)), def.theme.groundColor, Enum.Material.SmoothPlastic)
@@ -577,7 +586,7 @@ function SceneryGen.Remove(id: string)
 		local terrain = workspace.Terrain
 		if scenery.lake then
 			local size = scenery.lake.size + Vector3.one * 16
-			local strips = math.max(math.ceil(size.X / 160), 1) -- in one go it stalls everybody's game
+			local strips = math.max(math.ceil(size.X / LAKE_STRIP), 1) -- in one go it stalls everybody's game
 			for i = 1, strips do
 				local x = size.X * ((i - 0.5) / strips - 0.5)
 				terrain:FillBlock(scenery.lake.cf * CFrame.new(x, 0, 0), Vector3.new(size.X / strips + 8, size.Y, size.Z), Enum.Material.Air)

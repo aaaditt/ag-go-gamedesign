@@ -555,13 +555,15 @@ function Bots.standings(player: Player): { string }
 	return names
 end
 
+-- On the last stretch places are told as they will be paid, or a close finish would show one
+-- place on the line and another on the card.
 local function publishPlaces(heat: RaceState.Heat, grid: BotGrid)
 	local started = 0
 	for player in heat.members do
 		started += progressOf(player).dist > 5 and 1 or 0
 	end
 	for player in heat.members do
-		player:SetAttribute("RacePosition", progressOf(player).place or placeOf(heat, grid, player, false))
+		player:SetAttribute("RacePosition", progressOf(player).place or placeOf(heat, grid, player, RaceState.nearFinish(player)))
 		player:SetAttribute("RacersTotal", #grid.bots + math.max(started, 1))
 	end
 end

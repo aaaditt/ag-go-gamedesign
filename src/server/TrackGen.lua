@@ -203,7 +203,11 @@ function TrackGen.Build(def: TracksConfig.TrackDef, origin: Vector3, parent: Ins
 	local finishPad = makePart(Vector3.new(WIDTH + 20, THICKNESS, 50), shape.finish, deck.color, "FinishPad")
 	finishPad.Material = deck.material
 
-	task.spawn(RoadArt.dress, { def = def, folder = trackFolder, steps = laid, mainSteps = shape.mainSteps, forks = shape.forks, pads = shape.pads, start = start, finish = shape.finish })
+	local course: RoadArt.Course = { def = def, folder = trackFolder, steps = laid, mainSteps = shape.mainSteps, forks = shape.forks, pads = shape.pads, start = start, finish = shape.finish }
+	local dressing = task.spawn(RoadArt.dress, course)
+	while not course.surfaced and coroutine.status(dressing) ~= "dead" do -- dead: it broke; race on the plain road
+		task.wait()
+	end
 	task.spawn(SetPieces.build, def, trackFolder, shape)
 
 	trackFolder:SetAttribute("Marks", #shape.marks) -- lets clients tell when it has all arrived
