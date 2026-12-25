@@ -452,3 +452,8 @@ centre-line dashes, or reduce `BOT_COUNT`.
   does what it should. The brake was a fixed 30 and a steep hill pulls harder, so braking there
   did nothing; the slope no longer counts while braking (85 to 40 mph in 1.2 s).
   Not seen: a real phone, its frame rate, two thumbs at once.
+- 2026-12-25: 9ca7163 (phones and brake) published over the live place.
+- 2026-12-25: **The lighting it was designed for.** `LightingStyle` was Realistic in the project file,
+  but without `Technology` Studio took the place for an old one, moved it to Soft on opening, and that
+  is what went live. With `Technology = Future` it stays Realistic: cast shadows, lamps that light
+  things. Costs 0 to 3 fps in four races here. Devices that don't get the fancy look keep Soft.

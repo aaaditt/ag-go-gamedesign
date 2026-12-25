@@ -38,6 +38,8 @@
         "ClockTime": 9.2,
         "GlobalShadows": true,
         "LightingStyle": "Realistic",
+        "PrioritizeLightingQuality": false,
+        "Technology": "Future",
         "EnvironmentDiffuseScale": 0.3,
         "EnvironmentSpecularScale": 0.7
       }

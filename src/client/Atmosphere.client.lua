@@ -83,6 +83,7 @@ depth.FarIntensity = 0.14
 depth.FocusDistance = 40
 depth.InFocusRadius = 70
 Lighting.GlobalShadows = true
+Lighting.PrioritizeLightingQuality = false -- a racer needs to see far before it needs fine shading
 Lighting.EnvironmentDiffuseScale = 0.3
 Lighting.EnvironmentSpecularScale = 0.7 -- brass and iron need something to reflect
 pcall(function()
@@ -100,6 +101,8 @@ local function applyQuality()
 	rays.Enabled = fancy and look.sunRays > 0
 	depth.Enabled = fancy and look == YARD
 	Lighting.GlobalShadows = fancy
+	-- crisp shadows and lamps that light things; the soft, cheaper look where they'd cost too much
+	Lighting.LightingStyle = fancy and Enum.LightingStyle.Realistic or Enum.LightingStyle.Soft
 	pcall(function() -- grass blades: some clients may not let scripts switch them
 		terrain.Decoration = fancy
 	end)
