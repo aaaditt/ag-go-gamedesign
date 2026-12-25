@@ -83,18 +83,24 @@ local function has(player: Player, pass: Pass)
 end
 
 -- on joining: until Roblox answers, because one failed call must not cost somebody their VIP
+local SECOND_LOOK = 45 -- seconds: bought just before they left, Roblox may not know it yet as they return
 local function checkPass(player: Player, pass: Pass)
-	local pause = 2
+	local pause, looked = 2, false
 	while player.Parent do
 		local answered, owns = ask(player, pass)
 		if answered then
 			if owns then
 				has(player, pass)
 			end
-			return
+			if owns or looked then
+				return
+			end
+			looked = true
+			task.wait(SECOND_LOOK)
+		else
+			task.wait(pause)
+			pause = math.min(pause * 2, 60)
 		end
-		task.wait(pause)
-		pause = math.min(pause * 2, 60)
 	end
 end
 local function welcome(player: Player)

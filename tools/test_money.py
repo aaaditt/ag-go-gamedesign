@@ -290,6 +290,16 @@ for user = 1, USERS do
 	for _, id in file.receipts do must(not seen[id], "twice in the list"); seen[id] = true end
 end
 
+-- bought, gone at once and back before Roblox knows: it still comes during that visit
+do
+	local user = 20
+	join(user, 1); advance(20)
+	buyPack(user); goes(user); advance(1)
+	join(user, 2); advance(120)
+	must(player[user]:GetAttribute("StarterOwned") == true, "back at once, and no starter pack in that visit")
+	goes(user); advance(20)
+end
+
 -- a normal visit keeps what was earned too, even when they leave right away
 for i = 1, 20 do
 	local user = i % USERS + 1
