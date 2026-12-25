@@ -1,5 +1,9 @@
 # 20. Setting up the shop: four products, two passes
 
+**Done on 2026-12-25** with Aadit's OK: all four products and both passes exist, are on sale at the prices below, and their ids are in
+`GameConfig.lua`. Managed pricing and free trials are off on all six. Pictures: `docs/shop-icons`. In Studio a pouch bought twice paid
+2,500 coins each time, and both passes gave their goods. Still open: one real purchase in the live game.
+
 The shop works without any of this: it sells mask finishes for coins. Each item below appears in it by itself
 once its id is in the game. Allow about half an hour, plus the questionnaire.
 

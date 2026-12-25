@@ -271,11 +271,11 @@ return {
 		-- [123456789] = 1000,
 	} :: { [number]: number },
 	-- The shop's coin packs (Shop.COINS): product id by pack; 0 hides the pack.
-	products = { pouch = 0, crate = 0, cart = 0, vault = 0 } :: { [string]: number },
+	products = { pouch = 3752178784, crate = 3752179041, cart = 3752179296, vault = 3752179483 } :: { [string]: number },
 	-- Game passes (one-time); what each holds is in Shop.PASSES. 0 hides it.
 	gamepasses = {
-		starterPack = 0, -- a mask finish and a rig paint
-		vipDoubleCoins = 0, -- event coins times vipCoinMultiplier while owned, and a mask finish
+		starterPack = 2133069429, -- a mask finish and a rig paint
+		vipDoubleCoins = 2133079564, -- event coins times vipCoinMultiplier while owned, and a mask finish
 	},
 
 	-- ===== Admin / test panel (docs/15 P16) =====
