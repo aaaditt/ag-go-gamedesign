@@ -405,11 +405,8 @@ local NEWS_MOST = 2
 local function newsOf(data: any): { string }
 	local news = {}
 	local masks = data.masks or {}
-	local mask = Masks.byId[masks[1] or ""]
-	if #masks > 1 then
+	if #masks > 1 then -- RankUp's plate shows a single one
 		table.insert(news, ("%d new masks! They're in your KIT."):format(#masks))
-	elseif mask then
-		table.insert(news, data.maskFitted and ("New mask: %s! %s in a race."):format(mask.name, maskKey()) or ("New mask: %s! It's in your KIT."):format(mask.name))
 	end
 	if data.world and Tracks.WORLDS[data.world] then
 		local name = Tracks.WORLDS[data.world].name

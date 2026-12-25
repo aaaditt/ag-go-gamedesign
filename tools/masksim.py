@@ -113,11 +113,17 @@ local function fly(c, move, dt)
 	for i, s in f.survey.line.samples do -- the hint the game would have
 		if f.survey.line.cumDist[i] <= d then f.hint = i end
 	end
-	if not Flight.mayFly(f, at, move, vy, speed, T.AirGravity) then return "dash" end
-	for i, p in Flight.path(f, at, vy, move.fall, move.seconds, speed, T.AirGravity) do -- what the game looks along for beams
-		local step, off = touching(c, p)
-		if i > 1 and step and off.Y < 3.5 then return "dash" end -- the ball it sends is 2.5 across the middle
+	local base, flies = vy - rise, false
+	for _, share in Masks.RISES do
+		f.low, vy = share < 1, base + rise * share
+		flies = Flight.mayFly(f, at, move, vy, speed, T.AirGravity)
+		for i, p in flies and Flight.path(f, at, vy, move.fall, move.seconds, speed, T.AirGravity) or {} do -- what the game looks along for beams
+			local step, off = touching(c, p)
+			if i > 1 and step and off.Y < 3.5 then flies = false; break end -- the ball it sends is 2.5 across the middle
+		end
+		if flies then break end
 	end
+	if not flies then return "dash" end
 	local glides, cut = rnd() < 0.3, false
 	local stick, stickFor, t = 0, 0, 0
 	while t < 12 do

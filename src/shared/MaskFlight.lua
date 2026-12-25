@@ -9,9 +9,10 @@ local SplineUtil = require(script.Parent:WaitForChild("SplineUtil"))
 
 type Line = SplineUtil.Spline
 export type Gap = { cf: CFrame, length: number } -- as TrackGen marks them: the middle, and how long
-export type Survey = { line: Line, clear: { number } } -- studs of open road from each station
+export type Survey = { line: Line, clear: { number }, low: { number } } -- studs of open road from each station; `low` for lower flights
 export type Flight = {
 	survey: Survey,
+	low: boolean?, -- a lower flight: a road high above is no trouble
 	hint: number?,
 	yaw: number?, -- the road's own direction, last step
 	next: Survey?, -- the road a shortcut runs into...
@@ -25,6 +26,7 @@ local LEAST_UP = 0.7 -- leaning further than this it is a wall, a loop or a drop
 local RAMP = 62 -- studs before the lip of a gap that belong to its ramp
 local FAR_SIDE = 12 -- and past its far edge
 local CEILING_LOW, CEILING_HIGH = 9, 44 -- another road this far above is in the way of a hop
+local CEILING_LOWER = 26 -- and of a lower one
 local NOT_THE_SAME = 130 -- studs down the road before it can pass over itself
 local FINISH = 70 -- be on the ground by then: the line is only looked for near the road
 local LAND_ROOM = 40 -- studs of open road to land on
@@ -58,6 +60,7 @@ end
 function MaskFlight.survey(line: Line, others: { Line }, gaps: { Gap }, ends: boolean, pause: (() -> ())?): Survey
 	local count = math.floor(line.total / STATION) + 1
 	local shut: { boolean } = table.create(count, false)
+	local under: { boolean } = table.create(count, false) -- only a road well above is in the way
 	for i = 1, count do
 		local d = (i - 1) * STATION
 		shut[i] = line:UpAt(d).Y < LEAST_UP or line:CurlAt(d) > 0.0005
@@ -91,8 +94,11 @@ function MaskFlight.survey(line: Line, others: { Line }, gaps: { Gap }, ends: bo
 				if over > CEILING_LOW and over < CEILING_HIGH and (other ~= line or math.abs((j - 1) * STATION * 2 - d) > NOT_THE_SAME) then
 					local x, z, reach = p.X - here.X, p.Z - here.Z, half + halves[j]
 					if x * x + z * z < reach * reach then
-						shut[i] = true
-						break
+						if over < CEILING_LOWER then
+							shut[i] = true
+							break
+						end
+						under[i] = true
 					end
 				end
 			end
@@ -101,26 +107,28 @@ function MaskFlight.survey(line: Line, others: { Line }, gaps: { Gap }, ends: bo
 			end
 		end
 	end
-	local clear: { number } = table.create(count, 0)
+	local clear: { number }, low: { number } = table.create(count, 0), table.create(count, 0)
 	local room = ends and -FINISH or 0
+	local lowRoom = room
 	for i = count, 1, -1 do
-		room = shut[i] and 0 or room + STATION
-		clear[i] = math.max(room, 0)
+		room = (shut[i] or under[i]) and 0 or room + STATION
+		lowRoom = shut[i] and 0 or lowRoom + STATION
+		clear[i], low[i] = math.max(room, 0), math.max(lowRoom, 0)
 	end
-	return { line = line, clear = clear }
+	return { line = line, clear = clear, low = low }
 end
 
-local function clearAt(survey: Survey, d: number): number
-	local i = math.clamp(math.floor(d / STATION) + 1, 1, #survey.clear)
-	return survey.clear[i]
+local function clearAt(survey: Survey, d: number, low: boolean?): number
+	local rooms = low and survey.low or survey.clear
+	return rooms[math.clamp(math.floor(d / STATION) + 1, 1, #rooms)]
 end
 
 -- open road from `d` on, and on past the end of a shortcut
 function MaskFlight.clearFrom(f: Flight, d: number): number
-	local room = clearAt(f.survey, d)
+	local room = clearAt(f.survey, d, f.low)
 	local after = f.next
 	if after and d + room >= f.survey.line.total - STATION * 2 then
-		room += clearAt(after, f.nextAt)
+		room += clearAt(after, f.nextAt, f.low)
 	end
 	return room
 end
@@ -167,7 +175,7 @@ function MaskFlight.place(f: Flight, at: Vector3): (number, number, number)
 	return d, aside, to.Y - leanOf(line:UpAt(d), right, aside)
 end
 
--- May this hop or float begin here? If not, the button gives a dash instead.
+-- May this hop or float begin here? If not, a lower one may (Masks.RISES), or else a dash.
 function MaskFlight.mayFly(f: Flight, at: Vector3, move: Masks.Move, up: number, speed: number, gravity: number): boolean
 	local d, aside, height = MaskFlight.place(f, at)
 	if math.abs(aside) > f.survey.line:HalfAt(d) + 4 or height < -8 then
@@ -175,7 +183,7 @@ function MaskFlight.mayFly(f: Flight, at: Vector3, move: Masks.Move, up: number,
 	end
 	-- a float can be cut short, so only its rise has to fit; a hop is thrown and must land
 	local far = MaskFlight.landing(f, d, height, speed, up, nil, 0, gravity)
-	return MaskFlight.clearFrom(f, d) >= math.max(Masks.LOOK_AHEAD, far + LAND_ROOM)
+	return MaskFlight.clearFrom(f, d) >= far + LAND_ROOM
 end
 
 -- The way a flight will go, a tenth of a second at a time, down to just above the road:

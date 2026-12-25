@@ -66,7 +66,7 @@ Masks.NERVE = {
 Masks.FIRST_USE = 5 -- seconds after the launch
 Masks.COOLDOWN = 10 -- seconds between uses
 Masks.SERVER_SLACK = 1 -- the server allows both this much earlier: messages do not arrive evenly
-Masks.LOOK_AHEAD = 300 -- studs of road that must be free of loops, pipes, ramps, gaps and cannons for a hop or float
+Masks.RISES = { 1, 0.74, 0.52 } -- a hop or float with no room to land goes lower, and so shorter, before it becomes a dash
 Masks.INSTEAD = { kind = "dash", seconds = 1, cap = 100 } :: Move -- a hop or float in a loop or pipe
 Masks.AIR_HOP = 40 -- a hop that starts in the air
 

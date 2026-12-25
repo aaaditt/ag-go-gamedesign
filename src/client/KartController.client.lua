@@ -617,14 +617,22 @@ local function startMask(asked: Masks.Move)
 		local going = math.max(prevGrounded and surfFwd.Y * speed or airVy, 0)
 		local way = roadToFollow()
 		local fast = math.max(speed, scaled(move.cap or 0) * 0.92)
-		if way and MaskFlight.mayFly(way, chassis.Position, move, going + rise, fast, Tuning.AirGravity)
-			and skyClear(MaskFlight.path(way, chassis.Position, going + rise, move.fall, move.seconds, fast, Tuning.AirGravity)) then
-			flight, hopUp, hopUntil = way, rise, os.clock() + 0.25
-			State.maskFlight = true
-			if drifting then
-				releaseDrift() -- paid now, on the ground
+		local flies = false
+		for _, share in way and Masks.RISES or {} do
+			local up = rise * share
+			local f = way :: MaskFlight.Flight
+			f.low = share < 1
+			if MaskFlight.mayFly(f, chassis.Position, move, going + up, fast, Tuning.AirGravity)
+				and skyClear(MaskFlight.path(f, chassis.Position, going + up, move.fall, move.seconds, fast, Tuning.AirGravity)) then
+				flight, hopUp, hopUntil = f, up, os.clock() + 0.25
+				State.maskFlight, flies = true, true
+				if drifting then
+					releaseDrift() -- paid now, on the ground
+				end
+				break
 			end
-		else
+		end
+		if not flies then
 			move = Masks.INSTEAD -- a loop, pipe, ramp or gap is too close: never thrown off one
 		end
 	end
