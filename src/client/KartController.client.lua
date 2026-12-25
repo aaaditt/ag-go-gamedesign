@@ -22,6 +22,8 @@ local State = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Dri
 local RaceLine = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("RaceLine"))
 local SplineUtil = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("SplineUtil"))
 local Course = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Course"))
+local Masks = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Masks"))
+local MaskFlight = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("MaskFlight"))
 local Hud = require(script.Parent:WaitForChild("DriveHud"))
 
 local player = Players.LocalPlayer
@@ -95,6 +97,34 @@ local flownFrom, flownAt = Vector3.zero, 0 -- where and when the cannon fired
 local draftLift, draftPull = 0, 0 -- in the calm air behind a rival: see Slipstream
 local crashAt = 0
 local launchedAt = 0
+
+-- A mask's ability (docs/19). `running` is nil unless one is: nothing below does anything
+-- to the driving without it. MaskController decides when; it begins in startMask only and
+-- ends in endMask only. `flight` outlives it: a hop or float follows the road until it lands.
+type Running = { move: Masks.Move, untilAt: number, added: number, bursts: number, baseCap: number }
+local running: Running? = nil
+local flight: MaskFlight.Flight? = nil
+local hopUp: number? = nil -- leave the road with this much upward speed, on the next step
+local hopUntil = 0 -- the wheels don't look for the road before then
+local surveys: { MaskFlight.Survey } = {} -- the main road, then each shortcut
+local surveyedTrack: Instance? = nil
+
+-- `grounding`: it is somewhere else now, so the flight is over as well
+local function endMask(grounding: boolean?)
+	State.maskOk = false
+	if grounding then
+		flight, hopUp, hopUntil = nil, nil, 0
+		State.maskFlight = false
+	end
+	if running then
+		running = nil
+		State.mask = ""
+		Bus.fire("maskEnd")
+	end
+end
+local function using(kind: string): Masks.Move? -- the ability, if it is this one
+	return running and running.move.kind == kind and running.move or nil
+end
 
 -- each of these is announced once when it starts and once when it stops
 local function setSkid(on: boolean)
@@ -170,6 +200,7 @@ local function findKart()
 	shove, inLoop = Vector3.zero, false
 	regain, slide = 0, 0
 	restCF, posedCF = nil, nil
+	endMask(true)
 	syncHeadingFromChassis()
 	quiet()
 	noTricks()
@@ -193,6 +224,7 @@ workspace.ChildRemoved:Connect(function(child)
 		State.chassis, State.phase = nil, "none"
 		State.drifting, State.wrongWay, State.boost, State.speed = false, false, 0, 0
 		State.slide = 0
+		endMask(true)
 		quiet()
 		noTricks()
 	end
@@ -206,6 +238,7 @@ local respawning = false
 -- twisting the chassis to the old heading, so reading it back would preserve
 -- whatever bad angle the rig fell at (and miss the same jump forever).
 local function faceNode(idx: number)
+	endMask(true) -- every rescue, restart and skip comes through here
 	local track = Course.of(player)
 	local nodes = track and track:FindFirstChild("RespawnNodes")
 	local anchor = nodes and nodes:FindFirstChild("NodeAnchor")
@@ -261,8 +294,12 @@ end
 
 -- the most a hill alone gives this rig
 local slopeLift = 1 -- see Tuning.SlopeCeiling; eased, so a crest isn't a jerk
+-- in a group race slower rigs get a lift (MultiplayerService says how much)
+local function topStat(): number
+	return math.max((player:GetAttribute("StatTopSpeed") :: number?) or 1, (player:GetAttribute("LiftTop") :: number?) or 0)
+end
 local function ceiling(): number
-	local top = (player:GetAttribute("StatTopSpeed") :: number?) or 1
+	local top = topStat()
 	return Tuning.DownhillMaxSpeed * (1 + (top - 1) * Tuning.DownhillStatShare)
 end
 -- fixed boosts are written for a starter rig; a faster one gets more in proportion
@@ -315,6 +352,7 @@ Bus.on("finished", function()
 	raceOver = true
 	State.phase, State.wrongWay = "over", false
 	boostTimer, boostCap, regain = 0, 0, 0
+	endMask()
 end)
 
 -- admin panel (docs/15 P16): jump ahead a few checkpoints to preview a track
@@ -363,6 +401,9 @@ Bus.on("bump", function(away: Vector3)
 	if os.clock() < flyingUntil then
 		return -- fired from a cannon: nobody can knock you short of the far side
 	end
+	if using("charge") then
+		return -- nothing slows a charging ram
+	end
 	shove = away * Tuning.BumpPush
 	if boostTimer <= 0 or os.clock() - launchedAt > 2 then -- bursting out of the grid costs nothing
 		speed *= Tuning.BumpCost
@@ -372,6 +413,20 @@ end)
 -- through a stack on the road: a boosting rig doesn't feel it
 local smashedAt = 0 -- one wall of stacks costs once, however many of them were hit
 Bus.on("smash", function(free: boolean)
+	local r, ram = running, using("charge")
+	if r and ram then -- every stack keeps it going a little longer, and says so loudly
+		local more = math.min(ram.longer or 0, (ram.longest or 0) - r.added)
+		if more > 0 then
+			r.added += more
+			r.untilAt += more
+			boostTimer += more
+		end
+		r.bursts += 1
+		speed = math.max(speed, boostCap)
+		Bus.fire("maskBurst", r.bursts)
+		Bus.fire("surge", 0.35)
+		return
+	end
 	if State.phase ~= "rolling" or raceOver or free or os.clock() - smashedAt < 0.6 then
 		return
 	end
@@ -398,6 +453,7 @@ Bus.on("playerFrozen", function(duration: number)
 	frozenUntil = os.clock() + duration / ((player:GetAttribute("StatTough") :: number?) or 1)
 	boostTimer = 0
 	boostCap = 0
+	endMask()
 end)
 
 -- ============ drift helpers ============
@@ -483,6 +539,112 @@ local function findRoad()
 	end
 end
 
+-- What a hop may meet on this course: worked out once, while the race's first seconds pass,
+-- and only for somebody who wears a mask.
+local function surveyRoad()
+	local track, l = Course.of(player), road
+	if not (track and l) or track == surveyedTrack then
+		return
+	end
+	surveyedTrack = track
+	table.clear(surveys)
+	local gaps: { MaskFlight.Gap } = {}
+	for _, p in track:GetChildren() do
+		if p.Name == "GapMarker" and p:IsA("BasePart") then
+			table.insert(gaps, { cf = p.CFrame, length = (p:GetAttribute("Length") :: number?) or 50 })
+		end
+	end
+	local lines = { l }
+	for _, fork in forks do
+		table.insert(lines, fork.line)
+	end
+	local done: { MaskFlight.Survey } = {}
+	for i, line in lines do
+		done[i] = MaskFlight.survey(line, lines, i == 1 and gaps or {}, i == 1, task.wait)
+		if surveyedTrack ~= track then
+			return -- another course by now
+		end
+	end
+	surveys = done
+end
+
+-- the road under us (or under a flight that begins in the air), for a hop to follow
+local function roadToFollow(): MaskFlight.Flight?
+	local main = surveys[1]
+	if not main or surveyedTrack ~= Course.of(player) then
+		return nil
+	end
+	if State.onFork then
+		for _, near in { roadDist, roadDist + 30, roadDist - 30 } do
+			local fork, _, which = RaceLine.forkAt(forks, near)
+			if fork and surveys[which + 1] then
+				return { survey = surveys[which + 1], hint = nil, yaw = nil, next = main, nextAt = fork.to }
+			end
+		end
+	end
+	return { survey = main, hint = roadHint, yaw = nil, next = nil, nextAt = 0 }
+end
+
+-- anything solid in the way of a hop: a gate's beam, a bridge that isn't road
+local skyParams = RaycastParams.new()
+skyParams.FilterType = Enum.RaycastFilterType.Exclude
+skyParams.CollisionGroup = "Racers"
+skyParams.RespectCanCollide = true
+local function skyClear(path: { Vector3 }): boolean
+	local ignore: { Instance } = {}
+	for _, own in { chassis and chassis.Parent, player.Character, workspace:FindFirstChild("Bots"), workspace:FindFirstChild("ModeProps") } :: { any } do
+		if own then
+			table.insert(ignore, own)
+		end
+	end
+	skyParams.FilterDescendantsInstances = ignore
+	for i = 2, #path - 1 do
+		if workspace:Spherecast(path[i], 2.5, path[i + 1] - path[i], skyParams) then
+			return false
+		end
+	end
+	return true
+end
+
+-- The one way in for every ability.
+local function startMask(asked: Masks.Move)
+	if not (State.maskOk and chassis) then
+		return
+	end
+	local move = asked
+	if move.kind == "hop" or move.kind == "float" then
+		local rise = prevGrounded and move.up or move.kind == "hop" and Masks.AIR_HOP or 0
+		local going = math.max(prevGrounded and surfFwd.Y * speed or airVy, 0)
+		local way = roadToFollow()
+		local fast = math.max(speed, scaled(move.cap or 0) * 0.92)
+		if way and MaskFlight.mayFly(way, chassis.Position, move, going + rise, fast, Tuning.AirGravity)
+			and skyClear(MaskFlight.path(way, chassis.Position, going + rise, move.fall, move.seconds, fast, Tuning.AirGravity)) then
+			flight, hopUp, hopUntil = way, rise, os.clock() + 0.25
+			State.maskFlight = true
+			if drifting then
+				releaseDrift() -- paid now, on the ground
+			end
+		else
+			move = Masks.INSTEAD -- a loop, pipe, ramp or gap is too close: never thrown off one
+		end
+	end
+	running = { move = move, untilAt = os.clock() + move.seconds, added = 0, bursts = 0, baseCap = 0 }
+	State.mask, State.maskOk = move.kind, false
+	local cap = move.idleCap or move.cap
+	if cap then
+		Bus.fire("powerBoost", cap, move.seconds) -- the same push, camera and wind as a gadget's
+		if move.kind == "dash" or move.kind == "twin" or move.kind == "charge" then
+			speed = math.max(speed, boostCap)
+		end
+		local r = running
+		if r then
+			r.baseCap = boostCap
+		end
+	end
+	Bus.fire("surge", Tuning.MaskKick[move.kind] or 0.3)
+end
+Bus.on("maskMove", startMask)
+
 local function doLaunch()
 	charging = false
 	launched = true
@@ -515,6 +677,9 @@ local function doLaunch()
 	findRoad()
 	lastPos, covered, blockedFor, wrongWayFor = nil, speed, 0, 0
 	launchedAt = os.clock()
+	if State.maskId ~= "" then
+		task.delay(1, surveyRoad)
+	end
 	nodeAt = launchedAt
 	loop.top, loop.cued, loop.tapped, loop.hit, loop.chain = nil, false, false, false, 0
 	Bus.fire("launch")
@@ -744,7 +909,7 @@ local function landTricks()
 		Bus.fire("trickBailed")
 	elseif done > 0 then
 		if os.clock() >= frozenUntil then
-			stageBoost(math.min(done, 3))
+			stageBoost(State.maskFlight and 1 or math.min(done, 3)) -- a mask's own flight pays the least
 		end
 		Bus.fire("trickLanded", done)
 	end
@@ -896,6 +1061,7 @@ local function fire(ramp: BasePart, rig: BasePart)
 	flyingUntil = os.clock() + (ramp:GetAttribute("CannonTime") :: number)
 	flownFrom, flownAt = rig.Position, os.clock()
 	boostTimer, boostCap = 0, 0
+	endMask(true) -- the cannon wins
 	Bus.fire("airborne")
 	Bus.fire("cannon")
 end
@@ -968,12 +1134,20 @@ RunService.Heartbeat:Connect(function(dt)
 	if not road and os.clock() > roadRetry then -- launched before the course had all arrived
 		roadRetry = os.clock() + 0.5
 		findRoad()
+		if State.maskId ~= "" then
+			task.spawn(surveyRoad)
+		end
 	end
 
 	local grounded, groundDist, groundNormal, onBoostPad, onIce, onKicker, sceneryOnly = groundSample()
 
+	if hopUntil > 0 and os.clock() < hopUntil then
+		grounded = false -- a hop has just left it; the hover would pull it straight back
+	end
+	local gripping = using("grip")
+
 	-- inverted-stick rule: too slow on a wall/ceiling = peel off and fall
-	if grounded and groundNormal.Y < 0.15 and speed < Tuning.InvertMinSpeed then
+	if grounded and groundNormal.Y < 0.15 and speed < Tuning.InvertMinSpeed and not gripping then
 		grounded = false
 	end
 
@@ -984,6 +1158,12 @@ RunService.Heartbeat:Connect(function(dt)
 			Bus.fire("landed", impact)
 		end
 		landTricks()
+		if flight then
+			flight, hopUntil, State.maskFlight = nil, 0, false
+			if using("hop") or using("float") then
+				endMask()
+			end
+		end
 	end
 	airTime = grounded and 0 or airTime + dt
 	-- take-off (docs/15 P12): seed our own vertical velocity from the road we just
@@ -998,6 +1178,11 @@ RunService.Heartbeat:Connect(function(dt)
 		else
 			airVy = surfFwd.Y * speed
 		end
+	end
+	if hopUp and not grounded then
+		airVy = math.max(airVy, 0) + hopUp
+		hopUp = nil
+		Bus.fire("airborne")
 	end
 	if not grounded and not raceOver and os.clock() > flyingUntil then
 		local ramp = rampBelow(chassis.Position)
@@ -1034,6 +1219,22 @@ RunService.Heartbeat:Connect(function(dt)
 		end
 	end
 
+	-- a mask's ability: it runs out, or pulls
+	local r = running
+	if r and os.clock() >= r.untilAt then
+		endMask()
+	elseif r and r.move.kind == "pull" then
+		local pulled = scaled(r.move.cap or 0)
+		if InputState.racerAhead then
+			boostCap = math.max(boostCap, pulled)
+			if speed < boostCap and grounded and not braking then
+				speed = math.min(speed + Tuning.MaskPullRate * dt, boostCap)
+			end
+		elseif boostCap == pulled then
+			boostCap = r.baseCap -- nobody there any more
+		end
+	end
+
 	-- steering
 	local statHandlingPre = (player:GetAttribute("StatHandling") :: number?) or 1
 	local statAir = (player:GetAttribute("StatAir") :: number?) or 1
@@ -1055,7 +1256,8 @@ RunService.Heartbeat:Connect(function(dt)
 			turn = skidSide * math.rad(rate) * statHandlingPre * math.clamp(speed / Tuning.DownhillMaxSpeed, 0.6, 1.4)
 		end
 		local chargeRate = skidSide == 0 and 0 or into > -0.25 and 0.85 + (Tuning.DriftChargeSteerBonus - 0.85) * math.max(into, 0) or 0
-		driftTime += dt * chargeRate * ((player:GetAttribute("StatDrift") :: number?) or 1)
+		local boil = using("boil")
+		driftTime += dt * chargeRate * ((player:GetAttribute("StatDrift") :: number?) or 1) * (boil and boil.skid or 1)
 		local stage = currentDriftStage()
 		if stage > driftStage then
 			driftStage = stage
@@ -1066,15 +1268,28 @@ RunService.Heartbeat:Connect(function(dt)
 		if glideHeld then
 			steerRate *= Tuning.GlideAirSteerMult
 		end
+		if flight then
+			steerRate = math.rad(using("float") and Tuning.SteerRateDeg or Tuning.MaskHopSteerDeg)
+		end
 		turn = steerInput * steerRate
+	end
+	if gripping then
+		turn *= gripping.steer or 1
 	end
 	if not grounded and os.clock() > flyingUntil then
 		heading -= turn * dt
 	end
+	local flown: Vector3? = nil -- a mask's flight goes where the road goes
+	if flight and not grounded then
+		heading, flown = MaskFlight.follow(flight, chassis.Position, heading, speed, math.abs(steerInput) > 0.1, dt)
+		if road then -- keeps its place on the course meanwhile: it may land a long way on
+			roadDist, roadHint = road:NearestDist(chassis.Position, roadHint)
+		end
+	end
 	local headingDir = Vector3.new(-math.sin(heading), 0, -math.cos(heading))
 
 	-- kart stats from the equipped loadout (server-published attributes)
-	local statTop = (player:GetAttribute("StatTopSpeed") :: number?) or 1
+	local statTop = topStat()
 	local statAccel = (player:GetAttribute("StatAccel") :: number?) or 1
 	local statHandling = (player:GetAttribute("StatHandling") :: number?) or 1
 
@@ -1200,7 +1415,9 @@ RunService.Heartbeat:Connect(function(dt)
 
 		-- grip: velocity chases heading (loose in a skid; looser still on ice)
 		local grip = drifting and Tuning.DriftGrip or Tuning.Grip
-		if onIce then
+		if gripping then -- ice is only road to it
+			grip *= Tuning.MaskGrip
+		elseif onIce then
 			grip *= 0.5
 		end
 		velDir -= normal * (velDir:Dot(normal) * Tuning.CrestFollow) -- or a fast rig leaves the road at a crest
@@ -1251,11 +1468,18 @@ RunService.Heartbeat:Connect(function(dt)
 		end
 		flyTricks()
 		local gliding = glideHeld and os.clock() > flyingUntil
+		if flight then
+			-- something is coming that nobody should fly into: down in time for it
+			if running and MaskFlight.mustLand(flight, chassis.Position, airVy, speed, Tuning.AirGravity) then
+				endMask()
+			end
+			gliding = gliding and running ~= nil -- or holding glide would fly the whole course
+		end
 		if cannon and os.clock() < flyingUntil then
 			speed = cannon:GetAttribute("CannonFlat") :: number
 			shove = Vector3.zero
 		end
-		local flat = Vector3.new(headingDir.X, 0, headingDir.Z).Unit * speed
+		local flat = flown or Vector3.new(headingDir.X, 0, headingDir.Z).Unit * speed
 		velDir = Vector3.new(headingDir.X, 0, headingDir.Z).Unit -- landings re-project from this
 		surfFwd = velDir
 		mover.MaxForce = math.huge
@@ -1279,7 +1503,12 @@ RunService.Heartbeat:Connect(function(dt)
 			airVy = math.max(airVy - Tuning.AirGravity * dt, chassis.AssemblyLinearVelocity.Y - most, -Tuning.AirMaxFallSpeed)
 		end
 		if gliding then
-			airVy = math.max(airVy, -Tuning.GlideFallSpeed / statAir)
+			local worn = Masks.byId[State.maskId]
+			airVy = math.max(airVy, -Tuning.GlideFallSpeed * (worn and worn.glide or 1) / statAir)
+		end
+		local floating = using("float")
+		if floating then
+			airVy = math.max(airVy, -(floating.fall or Tuning.GlideFallSpeed))
 		end
 		mover.VelocityConstraintMode = Enum.VelocityConstraintMode.Vector
 		if cannon and os.clock() < flyingUntil then -- aim: drift a little to either side, never off the landing
@@ -1312,6 +1541,14 @@ RunService.Heartbeat:Connect(function(dt)
 	State.slide = slide
 	State.drifting, State.driftTime, State.stage = drifting, driftTime, driftStage
 	State.boost = math.max(boostTimer, 0)
+	local now = os.clock()
+	State.maskOk = running == nil
+		and flight == nil
+		and not raceOver
+		and not respawning
+		and now >= flyingUntil
+		and now >= frozenUntil
+		and now - launchedAt >= Masks.FIRST_USE
 
 	-- recovery (docs/15 P12): fell well below the last checkpoint, or stuck resting
 	-- on scenery (terrain/ocean) instead of the track. FallY stays as a backstop.

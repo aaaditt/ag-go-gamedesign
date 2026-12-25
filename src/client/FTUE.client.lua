@@ -44,6 +44,15 @@ end
 local function trickKnown(): boolean
 	return K.json(player:GetAttribute("SettingsJson")).trickKnown == true
 end
+local function maskKnown(): boolean
+	return K.json(player:GetAttribute("SettingsJson")).maskKnown == true
+end
+local function saveMask() -- told once, or found out by themselves: never again
+	finished.mask = true
+	if not maskKnown() then
+		saveRemote:FireServer(HttpService:JSONEncode({ maskKnown = true }))
+	end
+end
 local jumped = false -- this race: the tip means something once they have flown
 
 local function calm(): boolean
@@ -85,6 +94,9 @@ local function offer(tip: string, text: string)
 			read[tip] = (read[tip] or 0) + shownFor
 			if read[tip] >= READ then
 				finished[tip] = true
+				if tip == "mask" then
+					saveMask()
+				end
 			end
 			current = nil
 			busyUntil = math.max(busyUntil, os.clock() + 2) -- a breath before the next
@@ -156,6 +168,10 @@ Bus.on("trickLanded", function()
 		saveRemote:FireServer(HttpService:JSONEncode({ trickKnown = true }))
 	end
 end)
+Bus.on("maskUsed", function()
+	learn("mask")
+	saveMask()
+end)
 Bus.on("laneBoost", function()
 	learn("gap")
 end)
@@ -192,7 +208,9 @@ RunService.Heartbeat:Connect(function(dt)
 		current = nil -- it was dropped while it waited
 	end
 	if not current and calm() then
-		if not tutorialDone() then
+		if State.maskReady and not finished.mask and not maskKnown() then
+			offer("mask", Prompts.get("mask"))
+		elseif not tutorialDone() then
 			choose()
 		elseif not finished.skid and not skidKnown() and raceTime > 5 and math.abs(InputState.shownSteer) > 0.5 then
 			offer("skid", Prompts.get("skid"))

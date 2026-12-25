@@ -108,7 +108,7 @@ end
 -- events stays a burst of sounds, not a buzz.
 local VOICES, MIN_GAP = 3, 0.12
 local AT_ONCE = 6 -- one-shots together; past that only these still sound
-local ALWAYS = { countTick = true, countGo = true, finishWin = true, stingFirst = true, stingGood = true, leadTaken = true, leadLost = true, uiClick = true }
+local ALWAYS = { countTick = true, countGo = true, finishWin = true, stingFirst = true, stingGood = true, leadTaken = true, leadLost = true, uiClick = true, maskUse = true }
 local DULLED = { crate = -14, incoming = -9, bump = -5 } :: { [string]: number } -- highs taken off, dB
 type Effect = { id: number, volume: number, pitch: number, voices: { Sound }, next: number, last: number }
 local effects: { [string]: Effect } = {}
@@ -557,9 +557,10 @@ for event, key in {
 	gateMissed = "gateMissed", crate = "crate", chargeGained = "fitted",
 	incoming = "incoming", bought = "buy", fitted = "fitted", countTick = "countTick",
 	uiClick = "uiClick", openGarage = "uiOpen", openMap = "uiOpen", openGadgets = "uiOpen",
+	openMasks = "uiOpen", openRewards = "uiOpen", openShop = "uiOpen", giftClaim = "giftClaim", maskFull = "maskFull",
 	challenge = "uiClick", perfectLaunch = "perfectLaunch", overtook = "overtook",
 	overtaken = "overtaken", voteOpened = "gateBell", votePicked = "rankBell",
-	wipeShut = "wipeShut", wipeOpen = "wipeOpen", jobDone = "gatePassed",
+	wipeShut = "wipeShut", wipeOpen = "wipeOpen",
 } do
 	Bus.on(event, function()
 		play(key)
@@ -600,6 +601,28 @@ Bus.on("gadgetUsed", function(id: string)
 	if id ~= "dome" then -- its own `shield` event sounds
 		play(effects[id] and id or "gadget")
 	end
+end)
+-- A mask: one whoosh for all, and under it something of its own, so that each is known by
+-- ear. { pitch of the whoosh, second sound, its pitch, its loudness }
+local MASK_SOUND: { [string]: { any } } = {
+	dash = { 1.1, "kickvalve", 1.15, 0.7 },
+	twin = { 1.35, "arc", 1.2, 0.7 },
+	hop = { 0.8, "kickvalve", 0.75, 1 },
+	float = { 0.6, "shield", 0.8, 0.8 },
+	charge = { 0.7, "overdrive", 0.85, 1.1 },
+	pull = { 0.9, "tether", 1, 1 },
+	grip = { 1, "skidStage", 0.8, 1 },
+	boil = { 0.75, "overdrive", 1.3, 0.9 },
+}
+Bus.on("maskUsed", function()
+	local s = MASK_SOUND[DriveState.mask]
+	if s then
+		play("maskUse", s[1])
+		play(s[2], s[3], s[4])
+	end
+end)
+Bus.on("maskBurst", function(count: number) -- every stack in a row a little higher
+	play("kickvalve", 0.8 + 0.12 * math.min(count, 6), 1.1)
 end)
 Bus.on("countTick", function()
 	duck(0.45, 1.3)

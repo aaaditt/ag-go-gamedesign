@@ -107,6 +107,13 @@ return {
 	JumpLaunchSpeed = 76, -- leaving a ramp (Kicker road) you always carry at least this
 	JumpLift = 0, -- extra upward kick off ramps (the 16° ramp angle does the work)
 
+	-- Masks (docs/19). Speeds, heights and lengths are in Masks.lua; this is how they feel
+	MaskHopSteerDeg = 50, -- deg/s in a hop, within the road; a float steers as on the ground
+	MaskPullRate = 70, -- studs/s^2 towards the racer ahead
+	MaskGrip = 1.5, -- times the usual grip
+	-- how hard the camera and the flames kick as each ability starts, 0 to 1
+	MaskKick = { dash = 0.8, twin = 0.6, hop = 0.35, float = 0.15, charge = 0.6, pull = 0.45, grip = 0.3, boil = 0.35 } :: { [string]: number },
+
 	-- Recovery (docs/15 P12)
 	FallBelowNode = 70, -- airborne this far below your last checkpoint = respawn there
 	OffTrackRespawnTime = 1.2, -- s resting on something that isn't the track = respawn

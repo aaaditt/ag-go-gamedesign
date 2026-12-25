@@ -36,6 +36,11 @@ local WORDS: { [string]: { [Enum.PreferredInput]: string } } = {
 		[Enum.PreferredInput.Gamepad] = "Press X to use your gadget. Glowing crates refill it.",
 		[Enum.PreferredInput.Touch] = "Tap the big GADGET dial on the right. Glowing crates refill it.",
 	},
+	mask = {
+		[Enum.PreferredInput.KeyboardAndMouse] = "Your mask is ready! Press E.",
+		[Enum.PreferredInput.Gamepad] = "Your mask is ready! Press B.",
+		[Enum.PreferredInput.Touch] = "Your mask is ready! Tap the glowing mask.",
+	},
 	skip = {
 		[Enum.PreferredInput.KeyboardAndMouse] = "Press any key to skip",
 		[Enum.PreferredInput.Gamepad] = "Press any button to skip",
