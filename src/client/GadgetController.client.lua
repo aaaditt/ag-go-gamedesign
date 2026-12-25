@@ -16,6 +16,7 @@ local Prompts = require(Shared:WaitForChild("Prompts"))
 local Director = require(Shared:WaitForChild("Director"))
 local HudKit = require(Shared:WaitForChild("HudKit"))
 local K = require(Shared:WaitForChild("UIKit"))
+local KitTabs = require(script.Parent:WaitForChild("KitTabs"))
 
 local player = Players.LocalPlayer
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
@@ -89,7 +90,7 @@ Prompts.watch(function()
 end)
 
 -- its name over it, for the first moments of a race; short enough to stay off the road
-local plate = K.frame(btn, UDim2.fromOffset(146, 40), UDim2.new(1, 0, 0, -16), K.INK, 10) -- above, clear of the dial
+local plate = K.frame(btn, UDim2.fromOffset(146, 40), UDim2.new(0, -10, 0, -8), K.INK, 10) -- beside it: the mask's dial is above
 plate.AnchorPoint = Vector2.new(1, 1)
 plate.BackgroundTransparency = 1
 local plateName = K.text(plate, "", 20, { Size = UDim2.new(1, -20, 1, 0), Position = UDim2.fromOffset(10, 0), FontFace = K.DISPLAY, TextColor3 = K.BRASS, TextXAlignment = CENTER, TextTruncate = Enum.TextTruncate.AtEnd, TextTransparency = 1 })
@@ -209,8 +210,8 @@ local shade = K.new("TextButton", { Size = UDim2.new(1, 400, 1, 400), Position =
 local shelf = K.panel(shade, UDim2.fromOffset(1120, 590), UDim2.fromScale(0.5, 0.5))
 shelf.AnchorPoint = MIDDLE
 K.fitIn(shelf, 1150, 625)
-K.sign(shelf, "GADGETS", UDim2.fromOffset(250, 58), UDim2.fromOffset(28, 20), K.TEAL)
-local starCount = K.text(shelf, "", 24, { Position = UDim2.fromOffset(300, 20), Size = UDim2.fromOffset(560, 58), TextColor3 = K.CREAM, TextWrapped = true })
+KitTabs.draw(shelf, "GADGET")
+local starCount = K.text(shelf, "", 24, { Position = UDim2.fromOffset(414, 20), Size = UDim2.fromOffset(516, 58), TextColor3 = K.CREAM, TextWrapped = true })
 K.button(shelf, "CLOSE", UDim2.fromOffset(150, 54), UDim2.new(1, -178, 0, 22), K.INK3, function()
 	K.close(shade)
 end)

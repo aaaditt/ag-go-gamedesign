@@ -14,6 +14,7 @@ local Prompts = require(Shared:WaitForChild("Prompts"))
 local Bus = require(Shared:WaitForChild("ClientBus"))
 local HudKit = require(Shared:WaitForChild("HudKit"))
 local K = require(Shared:WaitForChild("UIKit"))
+local NerveDial = require(script.Parent:WaitForChild("NerveDial"))
 
 local gui = K.screen("TouchHUD")
 gui.Enabled = false
@@ -23,7 +24,7 @@ type Control = {
 	scale: UIScale,
 	out: boolean, -- on screen and working
 	turn: number,
-	icon: Frame,
+	icon: Frame?,
 	label: TextLabel?,
 	x: number, -- centre, as a share of the width
 	high: boolean, -- the small row above the steering
@@ -64,6 +65,7 @@ local function setOut(c: Control, out: boolean)
 	end)
 end
 
+-- `icon` is "" for a button that brings its own face
 local function control(icon: string, text: string?, x: number, high: boolean, size: number, color: Color3, onDown: () -> (), onUp: () -> ()): Control
 	local b = K.new("TextButton", { AnchorPoint = Vector2.new(0.5, 0.5), Text = "", AutoButtonColor = false, ZIndex = 2, Visible = false }, gui) :: TextButton
 	K.new("UICorner", { CornerRadius = UDim.new(0.5, 0) }, b)
@@ -73,7 +75,7 @@ local function control(icon: string, text: string?, x: number, high: boolean, si
 		scale = K.new("UIScale", { Scale = 0 }, b),
 		out = false,
 		turn = 0,
-		icon = HudKit.icon(b, icon, UDim2.fromScale(0.46, 0.46), UDim2.fromScale(0.5, text and 0.4 or 0.5), K.CREAM, K.INK),
+		icon = icon ~= "" and HudKit.icon(b, icon, UDim2.fromScale(0.46, 0.46), UDim2.fromScale(0.5, text and 0.4 or 0.5), K.CREAM, K.INK) or nil,
 		label = text and K.text(b, text, 14, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.77), Size = UDim2.fromScale(0.72, 0.2), TextScaled = true, FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center }) or nil,
 		x = x,
 		high = high,
@@ -163,12 +165,20 @@ control("horn", nil, 0.17, true, 0.66, K.SAND, function()
 	Bus.fire("horn")
 end, function() end)
 
+-- the mask: its dial is the button (docs/19, 9.4)
+local mask = control("", nil, 0.73, true, 1, K.BRASS, function()
+	Bus.fire("maskDown")
+end, function() end)
+NerveDial.new(mask.button)
+
 -- At the start line the event list covers the right side, so there is one wide button, at
 -- the bottom left: in the middle the gauge would lie on top of it. The driving buttons come out once the rig is rolling.
 local steam = control("steam", "HOLD FOR STEAM", 0.16, false, 1, K.CORAL, liftDown, liftUp)
-steam.icon.Size = UDim2.fromScale(0.62, 0.62)
-steam.icon.SizeConstraint = Enum.SizeConstraint.RelativeYY
-steam.icon.Position = UDim2.fromScale(0.17, 0.5)
+if steam.icon then
+	steam.icon.Size = UDim2.fromScale(0.62, 0.62)
+	steam.icon.SizeConstraint = Enum.SizeConstraint.RelativeYY
+	steam.icon.Position = UDim2.fromScale(0.17, 0.5)
+end
 if steam.label then
 	steam.label.Position = UDim2.fromScale(0.61, 0.5)
 	steam.label.Size = UDim2.fromScale(0.64, 0.42)
@@ -212,7 +222,7 @@ end
 type Stage = "waiting" | "rolling" | "over"
 local function arrange(stage: Stage)
 	for _, c in controls do
-		setOut(c, stage == (c == steam and "waiting" or "rolling"))
+		setOut(c, stage == (c == steam and "waiting" or "rolling") and (c ~= mask or State.maskId ~= ""))
 	end
 	if gui.Enabled then -- a keyboard player's inputs are none of our business
 		letGo()
