@@ -272,10 +272,10 @@ return {
 	} :: { [number]: number },
 	-- The shop's coin packs (Shop.COINS): product id by pack; 0 hides the pack.
 	products = { pouch = 0, crate = 0, cart = 0, vault = 0 } :: { [string]: number },
-	-- Game passes (one-time). starterPack grants a bonus on first owned-check.
+	-- Game passes (one-time); what each holds is in Shop.PASSES. 0 hides it.
 	gamepasses = {
-		starterPack = 0, -- e.g. bonus coins + a part
-		vipDoubleCoins = 0, -- doubles race coin rewards while owned
+		starterPack = 0, -- a mask finish and a rig paint
+		vipDoubleCoins = 0, -- event coins times vipCoinMultiplier while owned, and a mask finish
 	},
 
 	-- ===== Admin / test panel (docs/15 P16) =====

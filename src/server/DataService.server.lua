@@ -1,7 +1,8 @@
 --!strict
--- Player profiles (DataStore): coins, parts, three rig cards, gadget, paint,
+-- Player profiles (DataStore): coins, parts, three rig cards, gadget, paint, mask,
 -- stars. Publishes everything the client shows as attributes, and validates
--- finishes before paying out.
+-- finishes before paying out. What a save holds and every rule that pays is in SaveRules;
+-- this file never lets a wait come between raising a counter and paying for it.
 --
 -- Saves: store "WorksProfiles_v1", key "p_<UserId>" (deletion-request template
 -- "p_{UserId}"). One server at a time holds a save, through a lock in the key's metadata.
@@ -18,8 +19,11 @@ local KartParts = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild(
 local Challenges = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Challenges"))
 local Ranks = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Ranks"))
 local Jobs = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Jobs"))
+local Masks = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Masks"))
+local Rewards = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Rewards"))
 local Bots = require(script.Parent:WaitForChild("Bots"))
 local RaceState = require(script.Parent:WaitForChild("RaceState"))
+local SaveRules = require(script.Parent:WaitForChild("SaveRules"))
 local Gadgets = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Gadgets"))
 local Tracks = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Tracks"))
 local Rivals = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Rivals"))
@@ -36,6 +40,10 @@ end
 local selectCardRemote = remote("SelectCard")
 local selectPaintRemote = remote("SelectPaint")
 local selectGadgetRemote = remote("SelectGadget")
+local selectMaskRemote = remote("SelectMask")
+local selectFinishRemote = remote("SelectFinish")
+local buyFinishRemote = remote("BuyFinish")
+local claimGiftRemote = remote("ClaimGift")
 
 local buyPartRemote = Instance.new("RemoteEvent")
 buyPartRemote.Name = "BuyPart"
@@ -86,110 +94,46 @@ local adminCoinsBus = Instance.new("BindableEvent")
 adminCoinsBus.Name = "AdminCoinsBus"
 adminCoinsBus.Parent = ServerStorage
 
+local function bus(name: string): BindableEvent
+	local b = Instance.new("BindableEvent")
+	b.Name = name
+	b.Parent = ServerStorage
+	return b
+end
+local maskJobBus = bus("MaskJobBus") -- MaskService: (player) used their mask
+local maskWornBus = bus("MaskWornBus") -- (player) wears another mask or finish; the rig and avatar are redrawn
+local economyBus = bus("EconomyBus") -- (player, "source" or "sink", amount, why, sku); paid coins have CoinsBoughtBus
+local playMinuteBus = bus("PlayMinuteBus") -- PlayClock: (player) was active for another minute
+local adminTestBus = bus("AdminTestBus") -- AdminService: (player, "newDay" / "minutes" / "ranks", amount)
+
 local store = nil
 pcall(function()
 	store = DataStoreService:GetDataStore("WorksProfiles_v1")
 end)
 
-type Profile = {
-	coins: number,
-	ownedParts: { [string]: boolean },
-	partLevels: { [string]: number },
-	cards: { { loadout: { [string]: string }, paint: string } },
-	activeCard: number,
-	gadgetId: string,
-	rivalWins: { [string]: number },
-	rivalsBeaten: { [string]: boolean },
-	stars: { [string]: number },
-	bestTimes: { [string]: number },
-	settings: { [string]: any },
-	jobs: { day: number, have: { [string]: number }, courses: { [string]: boolean } },
-	xp: number, -- all of it; Ranks works out the rank
-	milestones: number, -- medal milestones already paid
-	launches: number,
-	finishes: number,
-	raced2: boolean, -- has started another race after finishing one
-	receipts: { string }, -- the last purchases granted, so none is granted twice
-	dailyStreak: number, -- days visited; a missed day takes nothing away
-	lastDailyDay: number,
-	bestStyle: { [string]: number }, -- by course
-	lastCourse: string, -- where RACE takes them next time
-	duos: { [string]: number }, -- group races finished with a friend, by their user id
-}
-
-local function defaultCards()
-	local cards = {}
-	for i = 1, KartParts.CARD_COUNT do
-		local paint = Rivals.STARTER_PAINTS[(i - 1) % #Rivals.STARTER_PAINTS + 1].id
-		table.insert(cards, { loadout = table.clone(KartParts.DEFAULT_LOADOUT), paint = paint })
-	end
-	return cards
-end
-
-local function defaultProfile(): Profile
-	local owned = {}
-	for _, id in KartParts.DEFAULT_LOADOUT do
-		owned[id] = true
-	end
-	return {
-		coins = 300,
-		ownedParts = owned,
-		partLevels = {},
-		cards = defaultCards(),
-		activeCard = 1,
-		gadgetId = Gadgets.DEFAULT,
-		rivalWins = {},
-		rivalsBeaten = {},
-		stars = {},
-		bestTimes = {},
-		settings = { music = 0.6, sfx = 0.8, shake = true, tutorialDone = false },
-		jobs = { day = 0, have = {}, courses = {} },
-		xp = 0,
-		milestones = 0,
-		launches = 0,
-		finishes = 0,
-		raced2 = false,
-		receipts = {},
-		dailyStreak = 0,
-		lastDailyDay = 0,
-		bestStyle = {},
-		lastCourse = "",
-		duos = {},
-	}
-end
+type Profile = SaveRules.Profile
 
 local profiles: { [Player]: Profile } = {}
 
 -- ============ attribute publishing ============
-local function totalStars(p: Profile): number
-	local n = 0
-	for _, stars in p.stars do
-		n += stars
-	end
-	return n
-end
-
--- the most group races finished with any one friend
-local function duoRaces(p: Profile): number
-	local most = 0
-	for _, n in p.duos do
-		most = math.max(most, n)
-	end
-	return most
-end
+local totalStars, duoRaces = SaveRules.totalStars, SaveRules.duoRaces
 
 local function paintOwned(player: Player, p: Profile, id: string): boolean
-	for _, starter in Rivals.STARTER_PAINTS do
-		if starter.id == id then
-			return true
-		end
-	end
-	local prize = Rivals.prizeById[id]
-	if prize then
-		local _, medals = Challenges.medalsFrom(p.bestTimes)
-		return Rivals.prizeWon(prize, p.dailyStreak, medals, duoRaces(p)) or player:GetAttribute("AdminUnlockAll") == true
-	end
-	return Rivals.byId[id] ~= nil and (p.rivalsBeaten[id] == true or player:GetAttribute("AdminUnlockAll") == true)
+	local locked = Rivals.byId[id] ~= nil or (Rivals.prizeById[id] ~= nil and Rivals.prizeById[id].pack == nil)
+	return SaveRules.paintEarned(p, id) or (locked and player:GetAttribute("AdminUnlockAll") == true)
+end
+
+local function isVip(player: Player): boolean
+	return player:GetAttribute("VIPDoubleCoins") == true
+end
+
+-- what moves without coins changing: jobs, gifts and the week's goals
+local function publishProgress(player: Player, p: Profile)
+	player:SetAttribute("JobsJson", HttpService:JSONEncode(SaveRules.jobRows(p)))
+	player:SetAttribute("WeekJson", HttpService:JSONEncode({ bonus = p.week.bonus, rows = SaveRules.weekRows(p) }))
+	player:SetAttribute("PlayMinutes", p.play.minutes)
+	player:SetAttribute("GiftsTaken", p.play.taken)
+	player:SetAttribute("GiftsReady", (Rewards.giftsReady(p.play.minutes, p.play.taken)))
 end
 
 local function publish(player: Player)
@@ -230,41 +174,111 @@ local function publish(player: Player)
 	local medals, medalTotal = Challenges.medalsFrom(p.bestTimes)
 	player:SetAttribute("MedalsJson", HttpService:JSONEncode(medals))
 	player:SetAttribute("MedalTotal", medalTotal)
+	player:SetAttribute("Finishes", p.finishes)
+	player:SetAttribute("StarterOwned", p.grants.starter == true)
+	player:SetAttribute("MasksJson", HttpService:JSONEncode(SaveRules.unlockedMasks(p)))
+	player:SetAttribute("FinishesJson", HttpService:JSONEncode(SaveRules.ownedFinishes(p, isVip(player))))
+	publishProgress(player, p)
+	local finish = SaveRules.finishShown(p, isVip(player))
+	if player:GetAttribute("MaskId") ~= p.mask or player:GetAttribute("MaskFinish") ~= finish then
+		player:SetAttribute("MaskId", p.mask)
+		player:SetAttribute("MaskFinish", finish)
+		maskWornBus:Fire(player)
+	end
 end
 
--- ============ daily jobs ============
-local function publishJobs(player: Player, p: Profile)
-	local today = Jobs.today()
-	if p.jobs.day ~= today then
-		p.jobs = { day = today, have = {}, courses = {} }
+-- After anything that may have paid or unlocked something: puts a first mask on, shows it
+-- all, and passes the news on. `before` is what was unlocked until now. Returns the new
+-- masks, and whether one was put on.
+local function settle(player: Player, p: Profile, before: { [string]: boolean }, ledger: SaveRules.Ledger): ({ string }, boolean)
+	local masks = SaveRules.newMasks(p, before)
+	local fitted = SaveRules.fitMask(p)
+	publish(player)
+	for _, e in ledger do
+		economyBus:Fire(player, e.flow, e.amount, e.why, e.sku)
 	end
-	local rows = {}
-	for _, job in Jobs.forDay(today) do
-		table.insert(rows, { text = job.text, goal = job.goal, coins = job.coins, have = math.min(p.jobs.have[job.id] or 0, job.goal) })
+	for _, id in masks do
+		milestoneBus:Fire(player, "mask", id)
 	end
-	player:SetAttribute("JobsJson", HttpService:JSONEncode(rows))
+	return masks, fitted
 end
 
--- counts towards today's jobs; returns what was finished, already paid
-local function workOn(player: Player, p: Profile, done: { [string]: number }): { string }
-	publishJobs(player, p) -- rolls over at midnight
-	local finished, left = {}, 0
-	for _, job in Jobs.forDay(p.jobs.day) do
-		local before = p.jobs.have[job.id] or 0
-		local after = math.min(before + (done[job.kind] or 0), job.goal)
-		p.jobs.have[job.id] = after
-		if after >= job.goal and before < job.goal then
-			p.coins += job.coins
-			table.insert(finished, ("Job done: %s, +%d coins."):format(job.text, job.coins))
+local function some(list: { string }): { string }? -- leaves empty lists out of a message
+	return #list > 0 and list or nil
+end
+
+-- ============ days, jobs, weeks ============
+local FIRST_WORDS = 6 -- seconds: after the loading screen, or the first of the results
+local function tellVisit(player: Player, message: { [string]: any })
+	task.delay(FIRST_WORDS, function()
+		if player.Parent then
+			rewardFxRemote:FireClient(player, message)
 		end
-		left += after < job.goal and 1 or 0
+	end)
+end
+
+-- A new day, if it is one: pays the visit and any gift left from the last day, brings new
+-- jobs and goals, then shows everything. In the message `coins` is the visit's and `gifts`
+-- comes on top of it.
+local function startDay(player: Player, p: Profile, before: { [string]: boolean }, veteran: boolean?)
+	local ledger: SaveRules.Ledger = {}
+	local day = SaveRules.newDay(p, Jobs.today(), ledger)
+	local masks, fitted = settle(player, p, before, ledger)
+	for _, n in day.goals do
+		milestoneBus:Fire(player, "week", n)
 	end
-	if #finished > 0 and left == 0 then
-		p.coins += Jobs.ALL_DONE
-		table.insert(finished, ("All three jobs done: +%d more!"):format(Jobs.ALL_DONE))
+	if veteran then -- told about their masks in one line of their own
+		masks, fitted = {}, false
 	end
-	publishJobs(player, p)
-	return finished
+	local visit = day.visit
+	if visit and visit.day == 1 then
+		return -- not a word before the first finished race; it is told then
+	end
+	if visit or day.gifts > 0 then
+		tellVisit(player, {
+			coins = visit and visit.coins or 0,
+			stars = 0,
+			daily = visit and visit.day or nil,
+			tomorrow = visit and Rewards.visit(visit.day + 1).coins or nil,
+			gifts = day.gifts > 0 and day.gifts or nil,
+			finishId = visit and visit.finish or nil,
+			masks = some(masks),
+			maskFitted = fitted or nil,
+			week = some(day.week),
+		})
+	end
+end
+
+-- for somebody already here at midnight, but never in the middle of a race
+local function checkDay(player: Player)
+	local p = profiles[player]
+	if p and SaveRules.dayTurned(p, Jobs.today()) and not RaceState.isRacing(player) then
+		startDay(player, p, SaveRules.unlockedMasks(p))
+	end
+end
+
+-- something done outside the finish that counts towards jobs
+local function workOn(player: Player, done: { [string]: number })
+	local p = profiles[player]
+	if not p then
+		return
+	end
+	local ledger: SaveRules.Ledger = {}
+	local work = SaveRules.work(p, done, ledger)
+	if #ledger == 0 then
+		publishProgress(player, p)
+		return
+	end
+	settle(player, p, SaveRules.unlockedMasks(p), ledger)
+	for _, n in work.goals do
+		milestoneBus:Fire(player, "week", n)
+	end
+	local news = table.clone(work.jobs)
+	table.move(work.week, 1, #work.week, #news + 1, news)
+	local ui = remotes:FindFirstChild("LobbyUi") :: RemoteEvent?
+	if ui then
+		ui:FireClient(player, { action = "toast", text = table.concat(news, " ") })
+	end
 end
 
 -- ============ load/save ============
@@ -314,7 +328,7 @@ local function openSave(player: Player): (boolean, any)
 					return nil -- changes nothing
 				end
 				opened = true
-				return old or defaultProfile(), { userId }, { lock = SESSION, at = os.time() }
+				return old or SaveRules.default(), { userId }, { lock = SESSION, at = os.time() }
 			end)
 		end)
 		if not ok then
@@ -373,9 +387,19 @@ local function writeSave(player: Player, p: Profile, last: boolean): boolean
 	return saved
 end
 
+local packsSaved: { [Player]: { [string]: boolean } } = {} -- one-time packs known to be in a written save
+
 local function save(player: Player): boolean
 	local p = profiles[player]
-	return p ~= nil and canSave[player] == true and writeSave(player, p, false)
+	if not p or not canSave[player] then
+		return false
+	end
+	local packs = table.clone(p.grants) -- one given while this is being written may not be in it
+	local saved = writeSave(player, p, false)
+	if saved and profiles[player] == p then
+		packsSaved[player] = packs
+	end
+	return saved
 end
 
 local function closeSave(player: Player, p: Profile)
@@ -389,42 +413,10 @@ end
 local function leave(player: Player)
 	local p, safe = profiles[player], canSave[player]
 	here[player], profiles[player], canSave[player] = nil, nil, nil
+	packsSaved[player] = nil
 	if p and safe then
 		closeSave(player, p)
 	end
-end
-
--- what was saved, over the defaults: anything missing or of the wrong type stays default
-local function profileFrom(saved: any): Profile
-	local profile = defaultProfile()
-	for k, v in saved or {} do
-		local default = (profile :: any)[k]
-		if default == nil or typeof(default) == typeof(v) then
-			(profile :: any)[k] = v
-		end
-	end
-	for k, v in defaultProfile().settings do
-		if profile.settings[k] == nil then
-			profile.settings[k] = v
-		end
-	end
-	if saved and saved.xp == nil then -- from before ranks: start from the events already cleared
-		profile.xp = Ranks.fromStars(profile.stars)
-		if next(profile.bestTimes) then -- not a newcomer: keep them out of the first-visit funnel
-			profile.launches, profile.finishes, profile.raced2 = 1, 1, true
-		end
-	end
-	-- repair anything the current catalog doesn't recognise
-	for i = 1, KartParts.CARD_COUNT do
-		local card = profile.cards[i] or { loadout = {}, paint = Rivals.DEFAULT_PAINT }
-		card.loadout = KartParts.sanitize(card.loadout)
-		profile.cards[i] = card
-	end
-	profile.activeCard = math.clamp(profile.activeCard, 1, KartParts.CARD_COUNT)
-	if not Gadgets.byId[profile.gadgetId] then
-		profile.gadgetId = Gadgets.DEFAULT
-	end
-	return profile
 end
 
 local function load(player: Player)
@@ -436,41 +428,45 @@ local function load(player: Player)
 	if store then
 		opened, saved = openSave(player)
 	end
-	local profile = profileFrom(saved)
+	local whole, read = pcall(SaveRules.fromSaved, saved, Jobs.today())
+	local profile: Profile = whole and read or SaveRules.default()
+	if not whole then -- damaged beyond repair: play on, but never write over it
+		warn(("[DataService] %s's save makes no sense: %s"):format(player.Name, tostring(read)))
+	end
 	if not here[player] then -- left while it was loading
-		if opened then
+		if opened and whole then
 			closeSave(player, profile)
 		end
 		return
 	end
-	if store and not opened then
+	if not whole or (store and not opened) then
 		tell(player, "Your save couldn't be loaded, so this visit won't be kept. Try rejoining.")
 	end
 	profiles[player] = profile
-	canSave[player] = opened or nil
-	publish(player)
-	publishJobs(player, profile)
+	canSave[player] = (opened and whole) or nil
+	packsSaved[player] = table.clone(profile.grants)
+	-- today's visit, gifts, jobs and goals. Somebody from before the masks may have several at once
+	local veteran = whole and saved ~= nil and saved.mask == nil
+	startDay(player, profile, veteran and {} or SaveRules.unlockedMasks(profile), veteran)
+	if veteran then
+		local n = 0
+		for _ in SaveRules.unlockedMasks(profile) do
+			n += 1
+		end
+		if n > 0 then
+			tell(player, n == 1 and "A mask is waiting for you. You're wearing it: use it in a race!"
+				or ("%d masks are waiting for you. You're wearing the first: use it in a race!"):format(n))
+		end
+	end
+	player:GetAttributeChangedSignal("VIPDoubleCoins"):Connect(function()
+		publish(player) -- the VIP finish can be seen from here on
+	end)
 	local last = profile.lastCourse
 	if Tracks.byId[last] and Tracks.openTo(last, totalStars(profile)) and not RaceState.currentHeat(player) then
 		player:SetAttribute("CourseId", last) -- carry on where they stopped
 	end
 	if not saved and (opened or not store) then
 		milestoneBus:Fire(player, "visit")
-	end
-
-	-- daily welcome: grows with the days you have visited, in a row or not
-	local today = Jobs.today()
-	if today > profile.lastDailyDay then
-		profile.dailyStreak += 1
-		profile.lastDailyDay = today
-		local bonus = 100 + 25 * math.min(profile.dailyStreak, 7)
-		profile.coins += bonus
-		publish(player)
-		task.delay(6, function()
-			if player.Parent then
-				rewardFxRemote:FireClient(player, { coins = bonus, stars = 0, daily = profile.dailyStreak, tomorrow = 100 + 25 * math.min(profile.dailyStreak + 1, 7) })
-			end
-		end)
 	end
 
 	-- Autosave, so a server crash costs minutes rather than a session. It also keeps the
@@ -497,14 +493,12 @@ game:BindToClose(function()
 	end
 end)
 
--- new jobs at midnight, also for someone who is only looking at the list
+-- midnight, for whoever is here; somebody racing gets it at the finish
 task.spawn(function()
 	while true do
 		task.wait(30)
-		for pl, p in table.clone(profiles) do
-			if p.jobs.day ~= Jobs.today() then
-				publishJobs(pl, p)
-			end
+		for pl in table.clone(profiles) do
+			checkDay(pl)
 		end
 	end
 end)
@@ -516,12 +510,12 @@ buyPartRemote.OnServerEvent:Connect(function(player, partId)
 	if not (p and part) or p.ownedParts[part.id] then
 		return
 	end
-	if p.coins < part.cost then
+	local ledger: SaveRules.Ledger = {}
+	if not SaveRules.spend(p, ledger, part.cost, part.id) then
 		return
 	end
-	p.coins -= part.cost
 	p.ownedParts[part.id] = true
-	publish(player)
+	settle(player, p, SaveRules.unlockedMasks(p), ledger)
 end)
 
 equipPartRemote.OnServerEvent:Connect(function(player, slot, partId)
@@ -545,13 +539,12 @@ upgradePartRemote.OnServerEvent:Connect(function(player, partId)
 	if level >= KartParts.MAX_LEVEL then
 		return
 	end
-	local cost = KartParts.upgradeCost(part, level)
-	if p.coins < cost then
+	local ledger: SaveRules.Ledger = {}
+	if not SaveRules.spend(p, ledger, KartParts.upgradeCost(part, level), part.id) then
 		return
 	end
-	p.coins -= cost
 	p.partLevels[part.id] = level + 1
-	publish(player)
+	settle(player, p, SaveRules.unlockedMasks(p), ledger)
 end)
 
 -- ============ cards, paint, gadget ============
@@ -588,8 +581,77 @@ selectGadgetRemote.OnServerEvent:Connect(function(player, id)
 	publish(player)
 end)
 
+-- ============ masks and their finishes ============
+selectMaskRemote.OnServerEvent:Connect(function(player, id)
+	local p = profiles[player]
+	local mask = typeof(id) == "string" and Masks.byId[id]
+	if not (p and mask) or p.mask == mask.id or RaceState.isRacing(player) then
+		return
+	end
+	if not Masks.unlocked(mask, SaveRules.record(p)) and not player:GetAttribute("AdminUnlockAll") then
+		return
+	end
+	p.mask = mask.id
+	publish(player)
+end)
+
+selectFinishRemote.OnServerEvent:Connect(function(player, id)
+	local p = profiles[player]
+	if not p or typeof(id) ~= "string" or p.finish == id or RaceState.isRacing(player) then
+		return
+	end
+	if not SaveRules.finishOwned(p, id, isVip(player)) then
+		return
+	end
+	p.finish = id
+	publish(player)
+end)
+
+buyFinishRemote.OnServerEvent:Connect(function(player, id)
+	local p = profiles[player]
+	local ledger: SaveRules.Ledger = {}
+	if not p or not SaveRules.buyFinish(p, id, isVip(player), ledger) then
+		return
+	end
+	settle(player, p, SaveRules.unlockedMasks(p), ledger)
+	milestoneBus:Fire(player, "finishBought", id)
+	rewardFxRemote:FireClient(player, { coins = 0, stars = 0, finishId = id })
+end)
+
+-- ============ gifts for time played ============
+playMinuteBus.Event:Connect(function(player: Player)
+	local p = profiles[player]
+	if p then
+		p.play.minutes += 1
+		publishProgress(player, p)
+	end
+end)
+
+local lastClaim: { [Player]: number } = {}
+Players.PlayerRemoving:Connect(function(player)
+	lastClaim[player] = nil
+end)
+claimGiftRemote.OnServerEvent:Connect(function(player)
+	local p = profiles[player]
+	local now = os.clock()
+	if not p or now - (lastClaim[player] or -9) < 1 then
+		return
+	end
+	lastClaim[player] = now
+	local ledger: SaveRules.Ledger = {}
+	local first, n, coins = SaveRules.claimGifts(p, ledger)
+	if n == 0 then
+		return
+	end
+	settle(player, p, SaveRules.unlockedMasks(p), ledger)
+	for i = first, first + n - 1 do
+		milestoneBus:Fire(player, "gift", i)
+	end
+	rewardFxRemote:FireClient(player, { coins = coins, stars = 0, gifts = coins })
+end)
+
 -- ============ settings persistence (docs/15 P7) ============
-local ALLOWED_SETTINGS = { music = "number", sfx = "number", shake = "boolean", tutorialDone = "boolean", skidKnown = "boolean", trickKnown = "boolean", fancy = "boolean", ghost = "boolean" }
+local ALLOWED_SETTINGS = { music = "number", sfx = "number", shake = "boolean", tutorialDone = "boolean", skidKnown = "boolean", trickKnown = "boolean", maskKnown = "boolean", fancy = "boolean", ghost = "boolean" }
 saveSettingsRemote.OnServerEvent:Connect(function(player, json)
 	local p = profiles[player]
 	if not p or typeof(json) ~= "string" or #json > 500 then
@@ -614,9 +676,11 @@ saveSettingsRemote.OnServerEvent:Connect(function(player, json)
 end)
 
 -- ============ purchases ============
--- True only once the coins are in a written save. Otherwise Roblox keeps the receipt and
--- asks again later; the receipt id in the profile stops a second grant.
-grantPurchaseFn.OnInvoke = function(player: Player, coins: number, receiptId: string): boolean
+-- `what` is a number of coins, or a SaveRules.Grant (coins, a mask finish and a paint, which
+-- are put on, and `once` for a pack that is only ever given one time). True only once it is
+-- in a written save. Otherwise Roblox keeps the receipt and asks again later; the receipt id,
+-- or `once`, in the profile stops a second grant.
+grantPurchaseFn.OnInvoke = function(player: Player, what: any, receiptId: string): boolean
 	local untilTime = os.clock() + 60
 	while here[player] and not profiles[player] and os.clock() < untilTime do
 		task.wait(0.2) -- receipts can arrive before the save has loaded
@@ -626,14 +690,18 @@ grantPurchaseFn.OnInvoke = function(player: Player, coins: number, receiptId: st
 	if not p or not (canSave[player] or practice) then
 		return false
 	end
-	if not table.find(p.receipts, receiptId) then
-		p.coins += coins
-		table.insert(p.receipts, receiptId)
-		if #p.receipts > 100 then
-			table.remove(p.receipts, 1)
+	local answer, grant = SaveRules.grant(p, what, receiptId)
+	if answer == "bad" then
+		warn(("[DataService] A purchase asks for something unknown (receipt %s)"):format(tostring(receiptId)))
+		return false
+	elseif answer == "given" then
+		settle(player, p, SaveRules.unlockedMasks(p), {}) -- MonetizationService logs what was paid for
+		if grant.paint and not RaceState.isRacing(player) then -- a new rig stands at the start line
+			rebuildKartBus:Fire(player)
 		end
-		publish(player)
-		rewardFxRemote:FireClient(player, { coins = coins, stars = 0 })
+		rewardFxRemote:FireClient(player, { coins = grant.coins or 0, stars = 0, finishId = grant.finish })
+	elseif grant.once and packsSaved[player] and packsSaved[player][grant.once] then
+		return true -- asked again at every visit: nothing to write
 	end
 	return practice or save(player)
 end
@@ -647,9 +715,42 @@ adminCoinsBus.Event:Connect(function(player: Player, coins: number)
 	publish(player)
 end)
 
+-- The test buttons. AdminService has checked who asks.
+adminTestBus.Event:Connect(function(player: Player, action: string, amount: number)
+	local p = profiles[player]
+	if action == "newDay" then -- the day is the same for everybody here
+		for pl in table.clone(profiles) do
+			checkDay(pl)
+		end
+	elseif p and action == "minutes" then
+		p.play.minutes += amount
+		publishProgress(player, p)
+	elseif p and action == "ranks" then
+		local before, ledger = SaveRules.unlockedMasks(p), {} :: SaveRules.Ledger
+		local rankBefore, rank, coins = SaveRules.addXp(p, SaveRules.xpTo(p, (Ranks.at(p.xp)) + amount), ledger)
+		local masks, fitted = settle(player, p, before, ledger)
+		if rank > rankBefore then
+			milestoneBus:Fire(player, "rank", rank)
+			rewardFxRemote:FireClient(player, { coins = coins, stars = 0, rankUp = rank, rankCoins = coins, masks = some(masks), maskFitted = fitted or nil })
+		end
+	end
+end)
+
 -- ============ finish validation → rewards (docs/06 lean) ============
+-- MultiplayerService gives a slower rig a higher ceiling in a group race (LiftTop) and may
+-- take it away again as the race ends, so it is also noted at the launch.
+local liftedRun: { [Player]: boolean } = {}
+Players.PlayerRemoving:Connect(function(player)
+	liftedRun[player] = nil
+end)
+local function hasLift(player: Player): boolean
+	local top = player:GetAttribute("LiftTop")
+	return type(top) == "number" and top > 0
+end
+
 RaceState.onLaunch(function(player)
 	player:SetAttribute("RunTainted", nil) -- a fresh run; admin skips re-taint it
+	liftedRun[player] = hasLift(player) or nil
 	local p = profiles[player]
 	if p then
 		p.launches += 1
@@ -689,23 +790,6 @@ local function hasLoop(trackId: string): boolean
 		end
 	end
 	return false
-end
-
--- pays the medal milestones reached since last time
-local function payMilestones(p: Profile, news: { string }): number
-	local _, total = Challenges.medalsFrom(p.bestTimes)
-	local paid = 0
-	for i = p.milestones + 1, #Challenges.MILESTONES do
-		local step = Challenges.MILESTONES[i]
-		if total < step.medals then
-			break
-		end
-		p.milestones = i
-		paid += step.coins
-		table.insert(news, ("%d medals collected: +%d coins."):format(step.medals, step.coins))
-	end
-	p.coins += paid
-	return paid
 end
 
 -- Two friends home in the same group race: one more towards the Duo paint, for both. Each
@@ -788,6 +872,9 @@ reportFinishRemote.OnServerEvent:Connect(function(player, success, styleClaim)
 	elseif def.timeLimit then
 		success = success and timeTaken <= def.timeLimit + TIME_GRACE
 	end
+	local lifted = liftedRun[player] == true or hasLift(player) -- normal pay, but no records
+	local ledger: SaveRules.Ledger = {}
+	local masksBefore = SaveRules.unlockedMasks(p)
 	RaceState.finish(player)
 
 	if def.mode == "GrandRace" then
@@ -848,7 +935,7 @@ reportFinishRemote.OnServerEvent:Connect(function(player, success, styleClaim)
 		end
 
 		p.stars[def.id] = math.max(p.stars[def.id] or 0, stars)
-		if not tainted and (not best or timeTaken < best) then
+		if not tainted and not lifted and (not best or timeTaken < best) then
 			p.bestTimes[def.id] = timeTaken
 		end
 		p.finishes += 1
@@ -879,11 +966,11 @@ reportFinishRemote.OnServerEvent:Connect(function(player, success, styleClaim)
 			styleRecord = true
 		end
 	end
-	p.coins += coins
+	SaveRules.earn(p, ledger, coins, "Gameplay", def.mode)
 	p.lastCourse = def.trackId
 	local races = def.mode == "GrandRace" or def.mode == "Duel" or def.mode == "Showdown"
 	local newCourse = success and not p.jobs.courses[def.trackId]
-	local jobNews = workOn(player, p, {
+	local work = SaveRules.work(p, {
 		finish = success and 1 or 0,
 		podium = success and races and (place or 9) <= 3 and 1 or 0,
 		win = success and def.mode == "GrandRace" and place == 1 and 1 or 0,
@@ -892,29 +979,33 @@ reportFinishRemote.OnServerEvent:Connect(function(player, success, styleClaim)
 		gates = run.gatesPassed,
 		stars = stars,
 		courses = newCourse and 1 or 0,
-	})
+		weekly = success and featured and 1 or 0,
+	}, ledger)
+	local jobNews = work.jobs
 	if newCourse then
 		p.jobs.courses[def.trackId] = true
 	end
 
 	-- medals: only this run can have earned a better one
 	local medal = Challenges.medalFor(def, p.bestTimes[def.id])
-	local medalCoins = payMilestones(p, jobNews)
+	local medalCoins = SaveRules.payMilestones(p, jobNews, ledger)
 
 	-- XP and ranks
 	local xp = Ranks.eventXp(def, success, races and place or nil, stars, firstClear)
-	local rankBefore = Ranks.at(p.xp)
-	p.xp += xp
-	local rank = Ranks.at(p.xp)
-	local rankCoins = 0
-	for reached = rankBefore + 1, rank do
-		rankCoins += Ranks.reward(reached)
+	local rankBefore, rank, rankCoins = SaveRules.addXp(p, xp, ledger)
+	local newFinish: string? = nil
+	for _, f in Masks.FINISHES do
+		if f.rank and f.rank > rankBefore and f.rank <= rank then
+			newFinish = f.id
+		end
 	end
-	p.coins += rankCoins
+	local newMasks, maskFitted = settle(player, p, masksBefore, ledger)
 	if rank > rankBefore then
 		milestoneBus:Fire(player, "rank", rank)
 	end
-	publish(player)
+	for _, n in work.goals do
+		milestoneBus:Fire(player, "week", n)
+	end
 	local starsNow = totalStars(p)
 	local newGadget: string? = nil
 	for _, g in Gadgets.list do
@@ -960,11 +1051,20 @@ reportFinishRemote.OnServerEvent:Connect(function(player, success, styleClaim)
 		style = style,
 		styleBest = p.bestStyle[def.trackId],
 		styleRecord = styleRecord,
+		masks = some(newMasks),
+		maskFitted = maskFitted or nil,
+		finishId = newFinish,
+		week = some(work.week),
+		lifted = lifted or nil, -- so the card can say why there is no record
 	})
+	if success and p.finishes == 1 and p.dailyStreak == 1 then -- the first visit's coins, paid at the start without a word
+		tellVisit(player, { coins = Rewards.visit(1).coins, stars = 0, daily = 1, tomorrow = Rewards.visit(2).coins })
+	end
+	checkDay(player) -- midnight may have passed on the way down
 
 	-- per-challenge best-time leaderboard (validated runs only, docs/13 W7.4);
-	-- runs where an admin skipped ahead never post a time (docs/15 P16)
-	if success and not tainted then
+	-- runs where an admin skipped ahead never post a time (docs/15 P16), nor do lifted ones
+	if success and not tainted and not lifted then
 		acceptedFinishBus:Fire(player, def.id, timeTaken, driven)
 		if best and timeTaken >= best then
 			return -- the board already has a better one
@@ -991,18 +1091,11 @@ local gadgetJobBus = Instance.new("BindableEvent")
 gadgetJobBus.Name = "GadgetJobBus"
 gadgetJobBus.Parent = ServerStorage
 gadgetJobBus.Event:Connect(function(player: Player)
-	local p = profiles[player]
-	if not p then
-		return
-	end
-	local news = workOn(player, p, { gadget = 1 })
-	if #news > 0 then
-		publish(player)
-		local ui = remotes:FindFirstChild("LobbyUi") :: RemoteEvent?
-		if ui then
-			ui:FireClient(player, { action = "toast", text = table.concat(news, " ") })
-		end
-	end
+	workOn(player, { gadget = 1 })
+end)
+-- and a mask when MaskService accepts its use
+maskJobBus.Event:Connect(function(player: Player)
+	workOn(player, { mask = 1 })
 end)
 
 -- top ten for the results screen, asked for again at most once a minute per event
