@@ -516,9 +516,10 @@ function K.wiggleOn(b: GuiButton, icon: GuiObject)
 	end)
 end
 
--- "something new in here": a dot on a button's corner. Hidden until you show it.
+-- "tap here and you will receive something": a dot on a button's corner, and for nothing
+-- else. Brass, because coral is the one thing to press. Hidden until you show it.
 function K.dot(parent: GuiObject): Frame
-	local dot = K.new("Frame", { Name = "New", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1, -8, 0, 8), Size = UDim2.fromOffset(20, 20), BackgroundColor3 = K.CORAL, Visible = false, ZIndex = 5 }, parent) :: Frame
+	local dot = K.new("Frame", { Name = "Dot", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1, -8, 0, 8), Size = UDim2.fromOffset(20, 20), BackgroundColor3 = K.BRASS, Visible = false, ZIndex = 5 }, parent) :: Frame
 	K.corner(dot, 10)
 	K.new("UIStroke", { Color = K.CREAM, Thickness = 3 }, dot)
 	return dot

@@ -54,7 +54,11 @@ local plateDisc = medalDisc(medalPlate, 27, 23, 26)
 plateDisc.BackgroundColor3 = HudKit.MEDALS[3]
 K.text(plateDisc, "1", 19, { Size = UDim2.fromScale(1, 1), FontFace = K.DISPLAY, TextColor3 = K.INK, TextXAlignment = Enum.TextXAlignment.Center })
 local medalText = K.text(medalPlate, "", 23, { Position = UDim2.fromOffset(46, 0), Size = UDim2.new(1, -54, 1, -2), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center })
-local weekRibbon, weekText = K.ribbon(panel, "", UDim2.fromOffset(584, 40), UDim2.fromOffset(514, 7), 22)
+-- some events ask for a rig of a certain rating
+local rigPlate = K.frame(panel, UDim2.fromOffset(186, 46), UDim2.fromOffset(512, 4), K.INK, 23)
+K.edge(rigPlate, 2)
+local rigText = K.text(rigPlate, "", 23, { Size = UDim2.new(1, 0, 1, -2), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center })
+local weekRibbon, weekText = K.ribbon(panel, "", UDim2.fromOffset(490, 40), UDim2.fromOffset(712, 7), 21)
 local weekLock = K.icon(weekRibbon, "lock", 24, UDim2.fromOffset(12, 8))
 local function close()
 	K.close(shade)
@@ -406,6 +410,7 @@ refresh = function()
 		end
 	end
 	starText.Text = ("★ %d"):format(total)
+	rigText.Text = ("Rig rating %d"):format((player:GetAttribute("Rating") :: number?) or 0)
 	medalText.Text = ("%d/%d"):format((player:GetAttribute("MedalTotal") :: number?) or 0, Challenges.MILESTONES[#Challenges.MILESTONES].medals)
 
 	for w, world in Tracks.WORLDS do
@@ -495,8 +500,8 @@ refresh = function()
 		local open = isCourseOpen(featured.id)
 		weekRibbon.BackgroundColor3 = open and K.CORAL or K.INK3
 		weekLock.Visible = not open
-		weekText.Text = open and ("THIS WEEK: double coins on %s%s"):format(featured.name, timeLeft())
-			or ("Locked: double coins on %s%s"):format(featured.name, timeLeft())
+		weekText.Text = open and ("DOUBLE COINS: %s%s"):format(featured.name, timeLeft())
+			or ("Locked, double coins: %s%s"):format(featured.name, timeLeft())
 	end
 end
 
@@ -521,7 +526,7 @@ local function queueDraw()
 		refresh()
 	end)
 end
-for _, attr in { "TotalStars", "StarsJson", "BestTimesJson", "MedalsJson", "MedalTotal", "RivalWinsJson", "AdminUnlockAll", "CourseId" } do
+for _, attr in { "TotalStars", "Rating", "StarsJson", "BestTimesJson", "MedalsJson", "MedalTotal", "RivalWinsJson", "AdminUnlockAll", "CourseId" } do
 	player:GetAttributeChangedSignal(attr):Connect(queueDraw)
 end
 for _, attr in { "WeeklyCourse", "WeeklyEnds" } do

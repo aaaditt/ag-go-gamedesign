@@ -19,8 +19,10 @@ local Gadgets = require(Shared:WaitForChild("Gadgets"))
 local Goals = require(Shared:WaitForChild("Goals"))
 local HudKit = require(Shared:WaitForChild("HudKit"))
 local K = require(Shared:WaitForChild("UIKit"))
+local Masks = require(Shared:WaitForChild("Masks"))
 local PartPicture = require(Shared:WaitForChild("PartPicture"))
 local Quality = require(Shared:WaitForChild("Quality"))
+local Rewards = require(Shared:WaitForChild("Rewards"))
 local Rivals = require(Shared:WaitForChild("Rivals"))
 local Tracks = require(Shared:WaitForChild("Tracks"))
 
@@ -30,6 +32,7 @@ local challenge: { [string]: any }? = nil
 local token = 0 -- changes whenever the card closes or a new result opens
 local PODIUM_STARTS, PODIUM_HOLD, PODIUM_LONGEST = 1.8, 1.4, 6 -- seconds: when it is under way by, how long the winner gets, and enough
 local open = false -- a result is on screen
+local told = true -- and all of it has been said
 local finishedAt = 0
 local cardOut = false -- the podium has had its moment and the card is up
 local winnerAt = 0
@@ -93,7 +96,10 @@ local rankFill = K.frame(rankTrack, UDim2.fromScale(0, 1), UDim2.new(), K.TEAL, 
 
 local styleLabel = K.text(card, "", 18, { Size = UDim2.new(1, -48, 0, 24), Position = UDim2.fromOffset(24, 237), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center, TextColor3 = K.BRASS })
 local styleScale = HudKit.scaler(styleLabel)
-local newsLabel = K.text(card, "", 16, { Size = UDim2.new(1, -48, 0, 42), Position = UDim2.fromOffset(24, 261), TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Center, TextColor3 = K.GOOD, FontFace = K.BODY_BOLD })
+local newsLabels: { TextLabel } = {}
+for i = 1, 2 do
+	newsLabels[i] = K.text(card, "", 16, { Size = UDim2.new(1, -40, 0, 21), Position = UDim2.fromOffset(20, 240 + i * 21), TextTruncate = Enum.TextTruncate.AtEnd, TextXAlignment = Enum.TextXAlignment.Center, TextColor3 = K.GOOD, FontFace = K.BODY_BOLD })
+end
 -- how close the next part is
 local partLabel = K.text(card, "", 16, { Size = UDim2.new(1, -108, 0, 22), Position = UDim2.fromOffset(84, 298), TextXAlignment = Enum.TextXAlignment.Left })
 local partTrack = K.frame(card, UDim2.new(1, -108, 0, 10), UDim2.fromOffset(84, 323), K.INK2, 5)
@@ -346,7 +352,11 @@ Bus.on("finished", function(t: number, place: number?, good: boolean, success: b
 	end
 	stamp.Visible = false
 	timeLabel.Text = ("Time  %.2f s"):format(t)
-	coinLabel.Text, newsLabel.Text, xpLabel.Text, styleLabel.Text = "", "", "", ""
+	coinLabel.Text, xpLabel.Text, styleLabel.Text = "", "", ""
+	for _, label in newsLabels do
+		label.Text = ""
+	end
+	told = false
 	coinIcon.Visible, double.Visible, medal.Visible = false, false, false
 	drawRank()
 	rankFill.Size = UDim2.fromScale(rankBefore, 1)
@@ -384,16 +394,22 @@ Bus.on("podiumWinner", function()
 	winnerAt = os.clock()
 end)
 
+local function maskKey(): string
+	local held = UserInputService.PreferredInput
+	return held == Enum.PreferredInput.Touch and "Tap MASK" or held == Enum.PreferredInput.Gamepad and "Press B" or "Press E"
+end
+
+-- What this run brought, the rarest first. The card has room for two; anything after that
+-- can be found in REWARDS and KIT.
+local NEWS_MOST = 2
 local function newsOf(data: any): { string }
 	local news = {}
-	if (data.missed or 0) > 0 then
-		table.insert(news, ("Missed gates: %d."):format(data.missed))
-	end
-	if data.paint and Rivals.byId[data.paint] then
-		table.insert(news, ("%s hands over their paint: %s."):format(Rivals.byId[data.paint].name, Rivals.byId[data.paint].paintName))
-	end
-	if data.gadget and Gadgets.byId[data.gadget] then
-		table.insert(news, (data.gadgetFitted and "New gadget: %s! It's on your rig." or "New gadget: %s. It's in Gadgets."):format(Gadgets.byId[data.gadget].name))
+	local masks = data.masks or {}
+	local mask = Masks.byId[masks[1] or ""]
+	if #masks > 1 then
+		table.insert(news, ("%d new masks! They're in your KIT."):format(#masks))
+	elseif mask then
+		table.insert(news, data.maskFitted and ("New mask: %s! %s in a race."):format(mask.name, maskKey()) or ("New mask: %s! It's in your KIT."):format(mask.name))
 	end
 	if data.world and Tracks.WORLDS[data.world] then
 		local name = Tracks.WORLDS[data.world].name
@@ -406,8 +422,31 @@ local function newsOf(data: any): { string }
 		local short = need > ((player:GetAttribute("Rating") :: number?) or 0)
 		table.insert(news, short and ("%s is open! Bring a %d-rated rig."):format(name, need) or ("%s is open!"):format(name))
 	end
+	if data.paint and Rivals.byId[data.paint] then
+		table.insert(news, ("%s hands over their paint: %s."):format(Rivals.byId[data.paint].name, Rivals.byId[data.paint].paintName))
+	end
+	if data.gadget and Gadgets.byId[data.gadget] then
+		table.insert(news, (data.gadgetFitted and "New gadget: %s! It's on your rig." or "New gadget: %s! It's in your KIT."):format(Gadgets.byId[data.gadget].name))
+	end
+	-- coins for a round number of medals travel among the jobs, but belong with the medal
+	local jobs, medals = {}, nil
 	for _, text in data.jobs or {} do
-		table.insert(news, text)
+		if text:find("medals collected", 1, true) then
+			medals = medals or text
+		else
+			table.insert(jobs, text)
+		end
+	end
+	if medals or (data.medal and Challenges.MEDAL_NAMES[data.medal]) then
+		table.insert(news, medals or ("A new %s medal!"):format(Challenges.MEDAL_NAMES[data.medal]:lower()))
+	end
+	for _, list in { data.week or {}, jobs } do
+		for _, text in list do
+			table.insert(news, text)
+		end
+	end
+	for i = #news, NEWS_MOST + 1, -1 do
+		news[i] = nil
 	end
 	return news
 end
@@ -452,13 +491,15 @@ local function tell(data: any)
 	if data.success then
 		title.Text = headline(true, place or player:GetAttribute("RacePosition") :: number?)
 	elseif (data.missed or 0) > 0 then
-		title.Text, subtitle.Text = "Too many missed gates", "Tune the rig and take another run."
+		title.Text, subtitle.Text = "Too many missed gates", ("You missed %d. Tune the rig and take another run."):format(data.missed)
 		band.BackgroundColor3 = K.INK3
 	end
 	local def = Challenges.byId[data.id]
 	local held = def and Challenges.medalFor(def, data.best) or 0
 	local par = def and def.par and def.par[held + 1]
-	if data.success and par then
+	if data.success and (data.missed or 0) > 0 then
+		subtitle.Text = ("%s.  Missed gates: %d"):format(def and def.name or "", data.missed)
+	elseif data.success and par then
 		local short = (data.best or data.time) - par
 		local metal = Challenges.MEDAL_NAMES[held + 1]
 		subtitle.Text = short < 10 and ("%s.  %.2f s short of the %s medal"):format(def.name, math.max(short, 0.01), metal:lower())
@@ -466,6 +507,11 @@ local function tell(data: any)
 	end
 	timeLabel.Text = ("Time  %.2f s"):format(data.time)
 	drawNext()
+	-- NEXT may have come or gone with the server's word: a gamepad always starts on it
+	local at = GuiService.SelectedObject
+	if cardOut and (at == nil or at == again or at == nextButton) then
+		K.select(nextButton.Visible and nextButton or again)
+	end
 	task.spawn(fillBoard, order, data.id, data.best, place)
 
 	-- let the card arrive and the place land first
@@ -552,10 +598,17 @@ local function tell(data: any)
 		end
 	end
 
-	newsLabel.Text = table.concat(newsOf(data), " ")
-	newsLabel.TextTransparency = 1
-	K.tween(newsLabel, HudKit.T.enter, { TextTransparency = 0 })
+	for i, text in newsOf(data) do
+		local label = newsLabels[i]
+		label.Text = text
+		label.TextTransparency = 1
+		K.tween(label, HudKit.T.enter, { TextTransparency = 0 })
+		if not still(mine, 0.25) then
+			return
+		end
+	end
 	if token == mine then
+		told = true
 		Bus.fire("resultsTold")
 		task.delay(6, function() -- the podium and any new rank first
 			if token == mine and open then
@@ -576,6 +629,59 @@ UserInputService.InputBegan:Connect(function(input, processed)
 	end
 end)
 
+-- ============ what arrives outside a race ============
+local function visitWords(data: any): string
+	local day = data.daily :: number
+	local visit, after = Rewards.visit(day), Rewards.visit(day + 1)
+	local paint, finish = Rivals.prizeById[visit.paint or ""], Masks.finishById[visit.finish or ""]
+	local got = {}
+	local masks = data.masks or {}
+	local mask = Masks.byId[masks[1] or ""]
+	if #masks > 1 then
+		table.insert(got, ("%d new masks"):format(#masks))
+	elseif mask then
+		table.insert(got, ("the %s mask"):format((mask.name:gsub("^The ", ""))))
+	end
+	if paint then
+		table.insert(got, paint.name .. " paint" .. (paint.extra and (" with the %s"):format(paint.extra) or ""))
+	end
+	if finish then
+		table.insert(got, ("the %s mask finish"):format(finish.name))
+	end
+	local text = ("Day %d: +%s coins"):format(day, K.comma(data.coins or 0)) .. (#got > 0 and (", %s!"):format(table.concat(got, ", ")) or ".")
+	if (data.gifts or 0) > 0 then
+		text ..= (" Gifts you left behind: +%s."):format(K.comma(data.gifts))
+	end
+	-- something to come back for
+	local nextMask = Masks.byId[after.mask or ""]
+	local nextPaint, nextFinish = Rivals.prizeById[after.paint or ""], Masks.finishById[after.finish or ""]
+	if nextMask and not K.json(player:GetAttribute("MasksJson"))[nextMask.id] then
+		return text .. (" Tomorrow: %s, a new mask!"):format(nextMask.name)
+	elseif nextPaint then
+		return text .. (" Tomorrow: %s paint!"):format(nextPaint.name)
+	elseif nextFinish then
+		return text .. (" Tomorrow: the %s mask finish!"):format(nextFinish.name)
+	end
+	return text .. (" Tomorrow: +%d."):format(after.coins)
+end
+local function giftWords(data: any): string?
+	if data.daily then
+		return visitWords(data)
+	end
+	local finish, masks = Masks.finishById[data.finishId or ""], data.masks or {}
+	local mask = Masks.byId[masks[1] or ""]
+	if finish then
+		return ("New mask finish: %s!"):format(finish.name)
+	elseif (data.gifts or 0) > 0 then
+		return ("Gifts collected: +%s coins!"):format(K.comma(data.gifts))
+	elseif #masks > 1 then -- a regular's first visit since there are masks
+		return ("%d masks are waiting for you. %s in a race!"):format(#masks, maskKey())
+	elseif mask then
+		return ("New mask: %s! %s in a race."):format(mask.name, maskKey())
+	end
+	return (data.coins or 0) > 0 and ("+%s coins"):format(K.comma(data.coins)) or nil
+end
+
 local rewardRemote = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("RewardFx") :: RemoteEvent
 rewardRemote.OnClientEvent:Connect(function(data)
 	if data.finish then
@@ -583,16 +689,14 @@ rewardRemote.OnClientEvent:Connect(function(data)
 			tell(data)
 		end
 	else
-		local text = data.daily and ("Day %d: +%d coins.  Tomorrow: +%d"):format(data.daily, data.coins, data.tomorrow or data.coins) or ("+%d coins"):format(data.coins or 0)
-		for _, prize in data.daily and Rivals.PRIZE_PAINTS or {} do -- something to come back for
-			local left = (prize.days or 0) - data.daily
-			if left == 0 then
-				text = ("Day %d: +%d coins, and %s paint with the %s! It's in the Workshop."):format(data.daily, data.coins, prize.name, prize.extra or "")
-				break
-			elseif left > 0 then
-				text = ("Day %d: +%d coins.  %s"):format(data.daily, data.coins, left == 1 and ("Tomorrow: %s paint and the %s!"):format(prize.name, prize.extra or "") or ("%s paint in %d more days"):format(prize.name, left))
-				break
-			end
+		local text = giftWords(data)
+		if not text then
+			return
+		end
+		-- the first day's welcome comes with the first result: let that be told first
+		local mine, since = token, os.clock()
+		while open and not told and token == mine and os.clock() - since < 15 do
+			task.wait(0.1)
 		end
 		if not Director.toast(text) then
 			Bus.fire("toast", text)
