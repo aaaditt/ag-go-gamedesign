@@ -440,10 +440,10 @@ do
 		if days > 0 and i % 8 == 0 then
 			gained = nil -- the new day pays in the same moment
 		end
-		if #told ~= seen + 1 or gained and Words.paid(data) ~= gained then
-			table.insert(wrong, { i, Words.paid(data), gained })
+		if #told ~= seen + 1 or gained and data.paid ~= gained then
+			table.insert(wrong, { i, data.paid, gained })
 		end
-		most = math.max(most, Words.paid(data) - data.coins - data.rankCoins)
+		most = math.max(most, data.paid - data.coins - data.rankCoins)
 		advance(30)
 	end
 	check("the total shown is what the wallet gained", wrong, {})

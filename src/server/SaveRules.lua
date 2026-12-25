@@ -387,6 +387,15 @@ local function earn(p: Profile, ledger: Ledger, amount: number, why: string, sku
 end
 SaveRules.earn = earn
 
+-- all that came in
+function SaveRules.sum(ledger: Ledger): number
+	local total = 0
+	for _, e in ledger do
+		total += e.flow == "source" and e.amount or 0
+	end
+	return total
+end
+
 -- takes the coins if there are enough; nothing changes otherwise
 function SaveRules.spend(p: Profile, ledger: Ledger, amount: number, sku: string): boolean
 	if p.coins < amount then

@@ -556,7 +556,7 @@ local function tell(data: any)
 		end
 	end
 
-	local coins = RewardWords.paid(data)
+	local coins = data.paid or 0 -- `coins` is the event alone
 	if not payOut(mine, coins) then
 		return
 	end

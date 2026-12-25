@@ -1033,6 +1033,7 @@ reportFinishRemote.OnServerEvent:Connect(function(player, success, styleClaim)
 		best = p.bestTimes[def.id],
 		missed = missed,
 		coins = coins,
+		paid = SaveRules.sum(ledger), -- all of it: event, jobs, goals, medals, ranks
 		stars = stars,
 		gadget = newGadget,
 		gadgetFitted = fitted,

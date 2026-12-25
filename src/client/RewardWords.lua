@@ -10,18 +10,6 @@ local Rivals = require(Shared:WaitForChild("Rivals"))
 
 local RewardWords = {}
 
--- All that the wallet gained at a finish. The server's `coins` is the event alone. Jobs, week
--- goals and medal milestones (`medalCoins`) are only named in their lines, each with its "+n".
-function RewardWords.paid(data: any): number
-	local total = (data.coins or 0) + (data.rankCoins or 0)
-	for _, list in { data.jobs or {}, data.week or {} } do
-		for _, text in list do
-			total += tonumber(text:match("%+(%d+)")) or 0
-		end
-	end
-	return total
-end
-
 -- the same lines without their coins, which are in the total already
 function RewardWords.bare(text: string): string
 	return (text:gsub("[,:] %+%d+ coins%.$", "."):gsub(": %+%d+ more!$", "!"))
