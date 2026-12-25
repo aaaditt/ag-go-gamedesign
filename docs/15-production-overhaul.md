@@ -456,6 +456,11 @@ centre-line dashes, or reduce `BOT_COUNT`.
 - 2026-12-25: **The lighting it was designed for.** `LightingStyle` was Realistic in the project file,
   but without `Technology` Studio took the place for an old one, moved it to Soft on opening, and that
   is what went live. With `Technology = Future` it stays Realistic: cast shadows, lamps that light
-  things. Costs 0 to 3 fps in four races here. Devices that don't get the fancy look keep Soft.
+  things. Costs 0 to 3 fps in four races here. Light graphics only turns the shadows off.
 - 2026-12-25: 7d31c56 (lighting) published over the live place, after three clients voted, raced e4t3 and
   started a rematch. Still open there: server size, four thumbnails.
+- 2026-12-25: **7d31c56 went live with a crash.** It set `Lighting.PrioritizeLightingQuality` from a
+  script; game scripts may not, so Atmosphere stopped at start and every sky, colour and fog fell back
+  to the defaults for about an hour and three quarters (nobody had visited). `LightingStyle` can't be
+  set by a script either. `execute_luau` can do both, so trying a property there proves nothing.
+  The test helpers now report every script error, and the last build is looked at before publishing.
