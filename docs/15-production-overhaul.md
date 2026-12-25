@@ -487,3 +487,5 @@ centre-line dashes, or reduce `BOT_COUNT`.
   was not seen in action.
 - 2026-12-25: 8baf101 (blind review fixes) published over the live place at 07:04 UTC, after three clients
   voted, raced e4t3 and started a rematch without a script error. Still open there: server size, four thumbnails.
+- 2026-12-25: store page: all five thumbnails are on the game page and the server size is 12 (was 50).
+  The home-page set holds four, switched off: Roblox advises 1000 daily players before rotating them.
