@@ -787,7 +787,9 @@ RunService.RenderStepped:Connect(function(dt)
 	SpeedWind.step(chassis, windy, dt)
 	drawLines(windy, dt)
 
-	switch(afterglow, burning and settle == 0 and grounded)
+	-- a trail from the shop takes the place of the bands and shows better without them
+	local worn = player:GetAttribute("TrailId")
+	switch(afterglow, burning and settle == 0 and grounded and (worn == nil or worn == ""))
 	local peeling = settle == 0 and speed > TIP_FROM
 	switch(tips, peeling)
 	switch(wheelTips, peeling and fancy and speed > TIP_ALL)

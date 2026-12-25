@@ -70,11 +70,11 @@ local BLOCK, BALL = Enum.PartType.Block, Enum.PartType.Ball
 local FLIGHTS: { [string]: Flight } = {
 	bubbles = {
 		pieces = {
-			{ shape = BALL, size = Vector3.one * 1.25, at = CFrame.identity, clear = 0.55 },
-			{ shape = BALL, size = Vector3.one * 0.3, at = CFrame.new(-0.3, 0.34, 0.36), color = Color3.new(1, 1, 1), clear = 0.05, neon = true }, -- the light on it
+			{ shape = BALL, size = Vector3.one * 1.6, at = CFrame.identity, clear = 0.4 },
+			{ shape = BALL, size = Vector3.one * 0.36, at = CFrame.new(-0.4, 0.44, 0.46), color = Color3.new(1, 1, 1), clear = 0.05, neon = true }, -- the light on it
 		},
 		colors = { rgb(150, 224, 255), rgb(255, 176, 226), rgb(190, 255, 214), rgb(255, 236, 160) },
-		every = 0.075, life = 1.15, rise = 5, fall = -2, sway = 0.7, tumble = 0, out = 4, from = Vector3.new(2.6, 0.8, 0.6),
+		every = 0.055, life = 1.15, rise = 5, fall = -2, sway = 0.7, tumble = 0, out = 4, from = Vector3.new(2.6, 0.8, 0.6),
 	},
 	confetti = {
 		pieces = { { shape = BLOCK, size = Vector3.new(0.5, 0.06, 0.8), at = CFrame.identity } },
@@ -378,13 +378,13 @@ local FIXED: { [string]: (run: Run, much: number) -> Fixed } = {
 		local bolts = {}
 		for i, side in { -1, 1 } do
 			local a, b = mark(), mark()
-			local glow = i == 1 and rgb(150, 190, 255) or rgb(196, 150, 255)
+			local glow = i == 1 and rgb(60, 130, 255) or rgb(150, 70, 255)
 			bolts[i] = {
 				a = a,
 				b = b,
 				side = side,
 				jag = Vector3.zero,
-				trail = K.new("Trail", { Attachment0 = a, Attachment1 = b, FaceCamera = true, Color = ColorSequence.new(rgb(246, 250, 255), glow), Transparency = NumberSequence.new(0, 0.7), Lifetime = 0.16 + 0.16 * much, MinLength = 0.2, LightEmission = 1, LightInfluence = 0, Enabled = false }, anchor) :: Trail,
+				trail = K.new("Trail", { Attachment0 = a, Attachment1 = b, FaceCamera = true, Color = ColorSequence.new(glow:Lerp(rgb(255, 255, 255), 0.35), glow), Transparency = NumberSequence.new(0, 0.6), Lifetime = 0.16 + 0.16 * much, MinLength = 0.2, LightEmission = 0.35, LightInfluence = 0, Enabled = false }, anchor) :: Trail,
 			}
 		end
 		local nextAt, last = 0, nil :: Vector3?

@@ -37,7 +37,6 @@ gui.Parent = player:WaitForChild("PlayerGui")
 
 local toggle = Instance.new("TextButton")
 toggle.Size = UDim2.fromOffset(96, 34)
-toggle.Position = UDim2.new(0, 18, 1, -54)
 toggle.BackgroundColor3 = Color3.fromRGB(170, 60, 60)
 toggle.TextSize = 16
 toggle.Font = Enum.Font.GothamBold
@@ -76,13 +75,12 @@ toggle.Activated:Connect(function()
 	panel.Visible = not panel.Visible
 end)
 
--- On a touchscreen the corner belongs to the thumbs (walking, steering, the steam button):
--- the button sits under the settings gear in the yard and is gone while racing.
+-- Under the settings gear, clear of the dock; on a touchscreen it is gone while racing.
 local racing = false
 local function place()
 	local touch = Prompts.onTouch()
-	toggle.AnchorPoint = Vector2.new(touch and 1 or 0, 0)
-	toggle.Position = touch and UDim2.new(1, -10, 0, 62) or UDim2.new(0, 18, 1, -54)
+	toggle.AnchorPoint = Vector2.new(1, 0)
+	toggle.Position = UDim2.new(1, -10, 0, 62)
 	toggle.Visible = not (touch and racing)
 	if not toggle.Visible then
 		panel.Visible = false
