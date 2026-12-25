@@ -511,3 +511,4 @@ centre-line dashes, or reduce `BOT_COUNT`.
 - 2026-12-25: found on the way, and live until now: after the first race nobody could jump in the yard.
   The kart took the rider's jump away and never gave it back.
 - 2026-12-25 15:27 UTC: 3c6363a (progression) published to the live place after a three-player test of that code.
+- 2026-12-25: the mask dial's hop/dash badge sat half behind the gadget dial; now at its upper left. Checked in Studio: both badge states, a real E press gave the hop it promised, masks change on the start line, a menu opened over a rank plate covers it. Not yet published.

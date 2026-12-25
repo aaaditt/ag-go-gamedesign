@@ -64,7 +64,7 @@ function NerveDial.new(parent: GuiObject)
 	round(veil)
 
 	-- what a press would do here
-	local badge = K.frame(body, UDim2.fromScale(0.4, 0.4), UDim2.fromScale(0.5, 0.92), K.INK)
+	local badge = K.frame(body, UDim2.fromScale(0.4, 0.4), UDim2.fromScale(0.14, 0.16), K.INK)
 	badge.AnchorPoint, badge.ZIndex, badge.Visible = MIDDLE, 4, false
 	round(badge)
 	local badgeRim = K.new("UIStroke", { Thickness = 2 }, badge) :: UIStroke
