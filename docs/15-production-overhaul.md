@@ -442,3 +442,5 @@ centre-line dashes, or reduce `BOT_COUNT`.
   and the big word waits up to 0.4 s for the server. The podium's names stand on dark plates.
   Tested: autopilot on all 12 courses without a rescue (before the finish change), then four
   races where the word and the paid place agreed (all firsts; no close one came up).
+- 2026-12-25: 1a3ddc4 published over the live place, after three clients voted, raced e4t3 and
+  started a rematch. It carries the toy signs too. Still open there: server size, four thumbnails.
