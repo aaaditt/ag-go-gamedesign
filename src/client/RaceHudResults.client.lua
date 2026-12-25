@@ -636,11 +636,8 @@ local function visitWords(data: any): string
 	local paint, finish = Rivals.prizeById[visit.paint or ""], Masks.finishById[visit.finish or ""]
 	local got = {}
 	local masks = data.masks or {}
-	local mask = Masks.byId[masks[1] or ""]
-	if #masks > 1 then
+	if #masks > 1 then -- a single one has a plate of its own (RankUp)
 		table.insert(got, ("%d new masks"):format(#masks))
-	elseif mask then
-		table.insert(got, ("the %s mask"):format((mask.name:gsub("^The ", ""))))
 	end
 	if paint then
 		table.insert(got, paint.name .. " paint" .. (paint.extra and (" with the %s"):format(paint.extra) or ""))
@@ -669,15 +666,16 @@ local function giftWords(data: any): string?
 		return visitWords(data)
 	end
 	local finish, masks = Masks.finishById[data.finishId or ""], data.masks or {}
-	local mask = Masks.byId[masks[1] or ""]
-	if finish then
+	if finish and finish.pack then
+		return nil -- the shop says thank you itself
+	elseif finish then
 		return ("New mask finish: %s!"):format(finish.name)
 	elseif (data.gifts or 0) > 0 then
 		return ("Gifts collected: +%s coins!"):format(K.comma(data.gifts))
 	elseif #masks > 1 then -- a regular's first visit since there are masks
 		return ("%d masks are waiting for you. %s in a race!"):format(#masks, maskKey())
-	elseif mask then
-		return ("New mask: %s! %s in a race."):format(mask.name, maskKey())
+	elseif #masks == 1 then
+		return nil -- RankUp shows it
 	end
 	return (data.coins or 0) > 0 and ("+%s coins"):format(K.comma(data.coins)) or nil
 end

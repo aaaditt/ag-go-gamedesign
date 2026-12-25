@@ -9,6 +9,9 @@ local Newcomer = {}
 
 -- false until the save is here: better a full yard for a moment than hiding a regular's
 function Newcomer.is(player: Player): boolean
+	if ((player:GetAttribute("Finishes") :: number?) or 0) > 0 then
+		return false -- a first race with a lift sets no best time
+	end
 	return player:GetAttribute("BestTimesJson") ~= nil
 		and next(K.json(player:GetAttribute("BestTimesJson"))) == nil
 		and ((player:GetAttribute("TotalStars") :: number?) or 0) == 0
@@ -26,6 +29,7 @@ function Newcomer.watch(player: Player, fn: (boolean) -> ())
 	end
 	player:GetAttributeChangedSignal("BestTimesJson"):Connect(check)
 	player:GetAttributeChangedSignal("TotalStars"):Connect(check)
+	player:GetAttributeChangedSignal("Finishes"):Connect(check)
 	check()
 end
 

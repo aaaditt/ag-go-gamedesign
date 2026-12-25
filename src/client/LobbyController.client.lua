@@ -112,9 +112,6 @@ local function drawCoins()
 		end
 	end)
 end
-Bus.on("jobDone", function(at: Vector2)
-	dropIn(at, 5)
-end)
 
 local shownRank: number? = nil
 local function drawWallet()
