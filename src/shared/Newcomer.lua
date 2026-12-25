@@ -1,5 +1,7 @@
 --!strict
--- Somebody who has never finished a race. Their yard shows one thing to do (YardFirst).
+-- Somebody who has never finished a race: their yard shows one thing to do (YardFirst).
+-- And what comes after: the dock's buttons arrive one race at a time, each when it has
+-- something to offer.
 
 local K = require(script.Parent:WaitForChild("UIKit"))
 
@@ -25,6 +27,31 @@ function Newcomer.watch(player: Player, fn: (boolean) -> ())
 	player:GetAttributeChangedSignal("BestTimesJson"):Connect(check)
 	player:GetAttributeChangedSignal("TotalStars"):Connect(check)
 	check()
+end
+
+-- ============ the dock, step by step (docs/19, section 0 point 13) ============
+export type Facts = {
+	finishes: number,
+	gadgets: number, -- how many are open to them
+	mask: boolean, -- has at least one
+	gifts: number, -- ready or collected today
+	regular: boolean, -- had finished a race before this visit
+	all: boolean, -- an admin with everything open
+}
+export type Steps = { courses: boolean, workshop: boolean, kit: boolean, rewards: boolean, shop: boolean, friend: boolean, invite: boolean }
+
+function Newcomer.steps(f: Facts): Steps
+	local begun = f.finishes >= 1 or f.regular or f.all
+	return {
+		courses = begun,
+		workshop = begun,
+		friend = begun, -- only shown while a friend is about
+		-- regulars had this button from the start: nobody loses one
+		kit = begun and (f.mask or f.gadgets >= 2 or f.regular or f.all),
+		rewards = begun and (f.finishes >= 3 or f.gifts > 0 or f.all),
+		invite = f.finishes >= 4 or f.regular or f.all,
+		shop = f.finishes >= 5 or f.all,
+	}
 end
 
 return Newcomer
