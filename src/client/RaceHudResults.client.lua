@@ -1,8 +1,9 @@
 --!strict
--- After the line: your result, told in beats (place, stars, coins, rank, news) on the
--- right, and then the finish order and best times on the left. Until then the left of the
--- screen belongs to the scene behind. The buttons work from the first moment; a tap
--- anywhere else skips to the end.
+-- After the line: your result on the right, one thing at a time: place and stars, one total
+-- of all the coins, the rank bar, at most two lines of news. All of it within about 4.5
+-- seconds. Only then comes a new rank or mask (RankUp), a new day (VisitCard), and last the
+-- finish order and best times, one after the other on the left. The buttons work from the
+-- first moment; pressing anything else skips to the end.
 
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
@@ -19,10 +20,9 @@ local Gadgets = require(Shared:WaitForChild("Gadgets"))
 local Goals = require(Shared:WaitForChild("Goals"))
 local HudKit = require(Shared:WaitForChild("HudKit"))
 local K = require(Shared:WaitForChild("UIKit"))
-local Masks = require(Shared:WaitForChild("Masks"))
 local PartPicture = require(Shared:WaitForChild("PartPicture"))
 local Quality = require(Shared:WaitForChild("Quality"))
-local Rewards = require(Shared:WaitForChild("Rewards"))
+local RewardWords = require(script.Parent:WaitForChild("RewardWords"))
 local Rivals = require(Shared:WaitForChild("Rivals"))
 local Tracks = require(Shared:WaitForChild("Tracks"))
 
@@ -44,6 +44,7 @@ local gui = K.screen("Results", 15)
 local CARD_AT = UDim2.new(1, -30, 0.5, 8)
 local card = K.frame(gui, UDim2.fromOffset(540, 488), CARD_AT, K.INK, 20)
 card.AnchorPoint = Vector2.new(1, 0.5)
+card:AddTag("ToastClear")
 HudKit.fit(card, 280)
 local cardGlide = HudKit.glide(card, UDim2.fromScale(0.75, 0))
 local band = K.frame(card, UDim2.new(1, 0, 0, 94), UDim2.new(), K.TEAL, 20)
@@ -82,9 +83,6 @@ local medalWord = K.text(medal, "", 15, { Size = UDim2.new(1, 0, 0, 18), Positio
 local timeLabel = K.text(card, "", 24, { Size = UDim2.fromOffset(230, 32), Position = UDim2.fromOffset(24, 162), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center })
 local coinIcon = K.icon(card, "coin", 26, UDim2.fromOffset(299, 165))
 local coinScale = HudKit.scaler(coinIcon)
-local double = K.text(card, "x2", 18, { Size = UDim2.fromOffset(36, 26), Position = UDim2.fromOffset(257, 165), BackgroundTransparency = 0, BackgroundColor3 = K.CORAL, FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center, Visible = false })
-K.corner(double, 6)
-local doubleScale = HudKit.scaler(double)
 local coinLabel = K.text(card, "", 24, { Size = UDim2.fromOffset(200, 32), Position = UDim2.fromOffset(332, 162), FontFace = K.DISPLAY, TextColor3 = K.BRASS })
 
 local rankRow = K.frame(card, UDim2.new(1, -48, 0, 40), UDim2.fromOffset(24, 198))
@@ -94,11 +92,9 @@ local xpLabel = K.text(rankRow, "", 17, { Size = UDim2.new(1, 0, 0, 24), FontFac
 local rankTrack = K.frame(rankRow, UDim2.new(1, 0, 0, 10), UDim2.fromOffset(0, 27), K.INK2, 5)
 local rankFill = K.frame(rankTrack, UDim2.fromScale(0, 1), UDim2.new(), K.TEAL, 5)
 
-local styleLabel = K.text(card, "", 18, { Size = UDim2.new(1, -48, 0, 24), Position = UDim2.fromOffset(24, 237), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center, TextColor3 = K.BRASS })
-local styleScale = HudKit.scaler(styleLabel)
 local newsLabels: { TextLabel } = {}
 for i = 1, 2 do
-	newsLabels[i] = K.text(card, "", 16, { Size = UDim2.new(1, -40, 0, 21), Position = UDim2.fromOffset(20, 240 + i * 21), TextTruncate = Enum.TextTruncate.AtEnd, TextXAlignment = Enum.TextXAlignment.Center, TextColor3 = K.GOOD, FontFace = K.BODY_BOLD })
+	newsLabels[i] = K.text(card, "", 18, { Size = UDim2.new(1, -40, 0, 24), Position = UDim2.fromOffset(20, 216 + i * 25), TextTruncate = Enum.TextTruncate.AtEnd, TextXAlignment = Enum.TextXAlignment.Center, TextColor3 = K.GOOD, FontFace = K.BODY_BOLD })
 end
 -- how close the next part is
 local partLabel = K.text(card, "", 16, { Size = UDim2.new(1, -108, 0, 22), Position = UDim2.fromOffset(84, 298), TextXAlignment = Enum.TextXAlignment.Left })
@@ -178,7 +174,7 @@ local function hide()
 end
 
 local nextDef: any = nil
-local nextButton = K.button(card, "", UDim2.new(1, -48, 0, 58), UDim2.fromOffset(24, 348), K.CORAL, function()
+local function goNext()
 	local def = nextDef
 	hide()
 	Bus.fire("forceReset")
@@ -192,6 +188,12 @@ local nextButton = K.button(card, "", UDim2.new(1, -48, 0, 58), UDim2.fromOffset
 				select:FireServer(def.trackId)
 			end
 		end
+	end
+end
+local nextButton = K.button(card, "", UDim2.new(1, -48, 0, 58), UDim2.fromOffset(24, 348), K.CORAL, goNext)
+Bus.on("resultNext", function() -- RankUp's TRY IT NOW
+	if open then
+		goNext()
 	end
 end)
 nextButton.TextSize = 25
@@ -208,8 +210,8 @@ local function drawNext()
 	end
 	local part = Goals.nextPart(player)
 	local coins = (player:GetAttribute("Coins") :: number?) or 0
-	partTrack.Visible = part ~= nil
-	partDisc.Visible = part ~= nil
+	partTrack.Visible = part ~= nil and told -- the coins are counted first
+	partDisc.Visible = partTrack.Visible
 	if part and part.id ~= pictured then
 		pictured = part.id
 		local old = partDisc:FindFirstChildOfClass("ViewportFrame")
@@ -219,7 +221,7 @@ local function drawNext()
 		PartPicture.draw(partDisc, part)
 	end
 	partLabel.Text = ""
-	if part then
+	if part and told then
 		K.tween(partFill, 0.4, { Size = UDim2.fromScale(math.clamp(coins / part.cost, 0, 1), 1) })
 		partLabel.Text = coins >= part.cost and ("You can afford the %s!"):format(part.name) or ("%s coins to the %s"):format(K.comma(part.cost - coins), part.name)
 	end
@@ -352,12 +354,12 @@ Bus.on("finished", function(t: number, place: number?, good: boolean, success: b
 	end
 	stamp.Visible = false
 	timeLabel.Text = ("Time  %.2f s"):format(t)
-	coinLabel.Text, xpLabel.Text, styleLabel.Text = "", "", ""
+	coinLabel.Text, xpLabel.Text = "", ""
 	for _, label in newsLabels do
 		label.Text = ""
 	end
 	told = false
-	coinIcon.Visible, double.Visible, medal.Visible = false, false, false
+	coinIcon.Visible, medal.Visible = false, false
 	drawRank()
 	rankFill.Size = UDim2.fromScale(rankBefore, 1)
 	drawNext()
@@ -400,14 +402,11 @@ local function maskKey(): string
 end
 
 -- What this run brought, the rarest first. The card has room for two; anything after that
--- can be found in REWARDS and KIT.
+-- can be found in REWARDS and KIT. New masks and ranks have a plate of their own (RankUp),
+-- and the coins of all of it are in the total.
 local NEWS_MOST = 2
 local function newsOf(data: any): { string }
 	local news = {}
-	local masks = data.masks or {}
-	if #masks > 1 then -- RankUp's plate shows a single one
-		table.insert(news, ("%d new masks! They're in your KIT."):format(#masks))
-	end
 	if data.world and Tracks.WORLDS[data.world] then
 		local name = Tracks.WORLDS[data.world].name
 		local need = math.huge
@@ -434,13 +433,21 @@ local function newsOf(data: any): { string }
 			table.insert(jobs, text)
 		end
 	end
-	if medals or (data.medal and Challenges.MEDAL_NAMES[data.medal]) then
-		table.insert(news, medals or ("A new %s medal!"):format(Challenges.MEDAL_NAMES[data.medal]:lower()))
+	if medals then
+		table.insert(news, RewardWords.bare(medals))
 	end
 	for _, list in { data.week or {}, jobs } do
 		for _, text in list do
-			table.insert(news, text)
+			table.insert(news, RewardWords.bare(text))
 		end
+	end
+	if data.styleRecord and (data.style or 0) > 0 then
+		table.insert(news, ("Your best style here: %s!"):format(K.comma(data.style)))
+	end
+	if data.weekly then -- both already counted in `coins`
+		table.insert(news, "Course of the week: double race coins!")
+	elseif data.friend then
+		table.insert(news, "A friend is here: extra race coins!")
 	end
 	for i = #news, NEWS_MOST + 1, -1 do
 		news[i] = nil
@@ -475,7 +482,7 @@ local function payOut(mine: number, coins: number): boolean
 				Bus.fire("coinLand", landed)
 			end
 		end)
-		still(mine, 0.055)
+		still(mine, 0.045)
 	end
 	return still(mine, FLIGHT + 0.05)
 end
@@ -497,10 +504,7 @@ local function tell(data: any)
 	if data.success and (data.missed or 0) > 0 then
 		subtitle.Text = ("%s.  Missed gates: %d"):format(def and def.name or "", data.missed)
 	elseif data.success and par then
-		local short = (data.best or data.time) - par
-		local metal = Challenges.MEDAL_NAMES[held + 1]
-		subtitle.Text = short < 10 and ("%s.  %.2f s short of the %s medal"):format(def.name, math.max(short, 0.01), metal:lower())
-			or ("%s.  %s medal: under %.1f s"):format(def.name, metal, par)
+		subtitle.Text = ("%s.  %s medal: under %.1f s"):format(def.name, Challenges.MEDAL_NAMES[held + 1], par)
 	end
 	timeLabel.Text = ("Time  %.2f s"):format(data.time)
 	drawNext()
@@ -515,7 +519,7 @@ local function tell(data: any)
 	while token == mine and not cardOut do
 		task.wait()
 	end
-	if not still(mine, 0.6) then
+	if not still(mine, 0.5) then
 		return
 	end
 	for i = 1, math.min(data.stars or 0, 3) do
@@ -526,7 +530,7 @@ local function tell(data: any)
 			return
 		end
 		Bus.fire("star", i)
-		if not still(mine, 0.24) then
+		if not still(mine, 0.18) then
 			return
 		end
 	end
@@ -552,15 +556,11 @@ local function tell(data: any)
 		end
 	end
 
-	local coins = data.coins or 0
+	local coins = RewardWords.paid(data)
 	if not payOut(mine, coins) then
 		return
 	end
-	if data.weekly then -- the course of the week: already counted in `coins`
-		double.Visible = true
-		HudKit.punch(doubleScale, 1.6)
-	end
-	coinLabel.Text = ("+%s%s"):format(K.comma(coins), data.friend and " (friend)" or "")
+	coinLabel.Text = "+" .. K.comma(coins)
 
 	if type(data.xp) == "number" and player:GetAttribute("Rank") then
 		xpLabel.Text = ("+%d XP"):format(data.xp)
@@ -585,16 +585,6 @@ local function tell(data: any)
 		end
 	end
 
-	local style = data.style or 0
-	if style > 0 then
-		local words = data.styleRecord and "your best here!" or ("your best here: %s"):format(K.comma(data.styleBest or style))
-		styleLabel.Text = ("Style %s, %s"):format(K.comma(style), words)
-		HudKit.punch(styleScale, data.styleRecord and 1.3 or 1.1)
-		if not still(mine, 0.25) then
-			return
-		end
-	end
-
 	for i, text in newsOf(data) do
 		local label = newsLabels[i]
 		label.Text = text
@@ -606,64 +596,39 @@ local function tell(data: any)
 	end
 	if token == mine then
 		told = true
+		drawNext() -- now what the coins are good for
 		Bus.fire("resultsTold")
-		task.delay(6, function() -- the podium and any new rank first
-			if token == mine and open then
-				boardGlide.show(true)
+		task.delay(6, function() -- the podium first, and whatever plate hangs on the left
+			while token == mine and open do
+				boardGlide.show(not player:GetAttribute("PlateUp") and not player:GetAttribute("VisitUp"))
+				task.wait(0.2)
 			end
 		end)
 	end
 end
 
--- a tap anywhere but on a button shows the rest at once
+-- Pressing anything but a button shows the rest at once. The podium is only cut short on
+-- purpose: keys still held from the driving don't count until the card is there.
 UserInputService.InputBegan:Connect(function(input, processed)
-	if not open or processed or os.clock() - finishedAt < 0.5 then
+	if not open or os.clock() - finishedAt < 0.5 or UserInputService:GetFocusedTextBox() then
 		return -- the first half second still belongs to the thumbs that were driving
 	end
 	local kind, key = input.UserInputType, input.KeyCode
-	if kind == Enum.UserInputType.Touch or kind == Enum.UserInputType.MouseButton1 or key == Enum.KeyCode.Return or key == Enum.KeyCode.Space then
-		hurry = true
+	if kind == Enum.UserInputType.Touch or kind == Enum.UserInputType.MouseButton1 then
+		hurry = hurry or not processed
+	elseif kind == Enum.UserInputType.Keyboard or kind == Enum.UserInputType.Gamepad1 then
+		local stick = key == Enum.KeyCode.Thumbstick1 or key == Enum.KeyCode.Thumbstick2
+		local meant = key == Enum.KeyCode.Return or key == Enum.KeyCode.Space or key == Enum.KeyCode.ButtonA
+		hurry = hurry or meant or (cardOut and not stick)
 	end
 end)
 
 -- ============ what arrives outside a race ============
-local function visitWords(data: any): string
-	local day = data.daily :: number
-	local visit, after = Rewards.visit(day), Rewards.visit(day + 1)
-	local paint, finish = Rivals.prizeById[visit.paint or ""], Masks.finishById[visit.finish or ""]
-	local got = {}
-	local masks = data.masks or {}
-	if #masks > 1 then -- a single one has a plate of its own (RankUp)
-		table.insert(got, ("%d new masks"):format(#masks))
-	end
-	if paint then
-		table.insert(got, paint.name .. " paint" .. (paint.extra and (" with the %s"):format(paint.extra) or ""))
-	end
-	if finish then
-		table.insert(got, ("the %s mask finish"):format(finish.name))
-	end
-	local text = ("Day %d: +%s coins"):format(day, K.comma(data.coins or 0)) .. (#got > 0 and (", %s!"):format(table.concat(got, ", ")) or ".")
-	if (data.gifts or 0) > 0 then
-		text ..= (" Gifts you left behind: +%s."):format(K.comma(data.gifts))
-	end
-	-- something to come back for
-	local nextMask = Masks.byId[after.mask or ""]
-	local nextPaint, nextFinish = Rivals.prizeById[after.paint or ""], Masks.finishById[after.finish or ""]
-	if nextMask and not K.json(player:GetAttribute("MasksJson"))[nextMask.id] then
-		return text .. (" Tomorrow: %s, a new mask!"):format(nextMask.name)
-	elseif nextPaint then
-		return text .. (" Tomorrow: %s paint!"):format(nextPaint.name)
-	elseif nextFinish then
-		return text .. (" Tomorrow: the %s mask finish!"):format(nextFinish.name)
-	end
-	return text .. (" Tomorrow: +%d."):format(after.coins)
-end
 local function giftWords(data: any): string?
-	if data.daily then
-		return visitWords(data)
-	end
 	local masks = data.masks or {}
-	if data.finishId or (data.gifts or 0) > 0 then
+	if data.daily then
+		return nil -- VisitCard shows it
+	elseif data.finishId or (data.gifts or 0) > 0 then
 		return nil -- SHOP and REWARDS show these themselves
 	elseif #masks > 1 then -- a regular's first visit since there are masks
 		return ("%d masks are waiting for you. %s in a race!"):format(#masks, maskKey())
@@ -684,7 +649,7 @@ rewardRemote.OnClientEvent:Connect(function(data)
 		if not text then
 			return
 		end
-		-- the first day's welcome comes with the first result: let that be told first
+		-- let a result be told first
 		local mine, since = token, os.clock()
 		while open and not told and token == mine and os.clock() - since < 15 do
 			task.wait(0.1)
