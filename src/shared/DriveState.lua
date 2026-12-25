@@ -30,7 +30,6 @@ return {
 	maskOk = false, -- a mask's ability may start now
 	mask = "", -- the kind of ability running, "" for none
 	maskFlight = false, -- off the ground by a mask's hop or float, until it lands
-	maskFlies = nil :: boolean?,
 	maskId = "", -- the mask we race with, "" for none (MaskController)
 	nerve = 0, -- how full the mask's meter is, 0 to 1 (MaskController)
 	maskFlies = nil :: boolean?, -- would a hop or float find room here? nil: this mask does neither (KartController)
