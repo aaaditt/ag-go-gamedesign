@@ -473,3 +473,5 @@ centre-line dashes, or reduce `BOT_COUNT`.
   Tested with sent d-pad presses, and Return in place of A: list opened, moved through, event chosen,
   race started; e1t3 finished. Studio reports no pad, so A itself, the stick, the triggers and the
   gamepad wording are not tested.
+- 2026-12-25: 359f846 (gamepad menus) published over the live place at 05:04 UTC, after three clients voted,
+  raced e4t3 and started a rematch without a script error. Still open there: server size, four thumbnails.
