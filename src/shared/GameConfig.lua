@@ -49,6 +49,9 @@ return {
 		gateBell = { 9114556826, 0.35 }, -- Gas Pump Bell: the group race vote opens
 		wipeShut = { 9113059926, 0.35 }, -- Air Chuff: the shutters close
 		wipeOpen = { 9119226279, 0.35 }, -- Slow Whoosh, Airy Rumble: and open
+		maskFull = { 9126073001, 0.35, 1.25 }, -- Bell Tone Ding: the Nerve meter is full
+		maskUse = { 80984744279155, 0.8, 0.85 }, -- Fast Whoosh, lower
+		giftClaim = { 9126073318, 0.5, 1.1 }, -- Bell Tone Ding, longer
 		-- gadgets (the Glass Dome is `shield`)
 		kickvalve = { 9113059926, 0.8 }, -- Air Chuff
 		clapper = { 9113552058, 0.7 }, -- Boom, Deep Resonant Impact
@@ -267,6 +270,8 @@ return {
 	productCoins = {
 		-- [123456789] = 1000,
 	} :: { [number]: number },
+	-- The shop's coin packs (Shop.COINS): product id by pack; 0 hides the pack.
+	products = { pouch = 0, crate = 0, cart = 0, vault = 0 } :: { [string]: number },
 	-- Game passes (one-time). starterPack grants a bonus on first owned-check.
 	gamepasses = {
 		starterPack = 0, -- e.g. bonus coins + a part
@@ -281,5 +286,5 @@ return {
 	} :: { number },
 
 	-- ===== Tunable economy multipliers (safe to tweak) =====
-	vipCoinMultiplier = 2,
+	vipCoinMultiplier = 1.5,
 }

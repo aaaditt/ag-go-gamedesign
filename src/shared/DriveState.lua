@@ -27,4 +27,7 @@ return {
 	trick = "", -- being spun right now: rollLeft, rollRight, front or back
 	trickAt = 0, -- os.clock() when it began
 	style = 0, -- this race's stunt score (StyleScore)
+	maskOk = false, -- a mask's ability may start now
+	mask = "", -- the kind of ability running, "" for none
+	nerve = 0, -- how full the mask's meter is, 0 to 1 (MaskController)
 }

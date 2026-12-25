@@ -326,6 +326,38 @@ local ICONS: { [string]: (Bit, Color3, Frame) -> () } = {
 			b(0.5, 0.36 + i * 0.2, 0.5, 0.08, K.INK, 0.02)
 		end
 	end,
+	gift = function(b, c)
+		b(0.5, 0.66, 0.78, 0.54, c, 0.06)
+		b(0.5, 0.38, 0.92, 0.2, c:Lerp(Color3.new(1, 1, 1), 0.25), 0.05)
+		b(0.5, 0.6, 0.16, 0.66, K.CORAL)
+		b(0.37, 0.19, 0.3, 0.15, K.CORAL, 0.07, 32)
+		b(0.63, 0.19, 0.3, 0.15, K.CORAL, 0.07, -32)
+	end,
+	cart = function(b, c)
+		b(0.14, 0.2, 0.26, 0.11, c, 0.05)
+		b(0.27, 0.42, 0.11, 0.52, c, 0.05, -14)
+		b(0.6, 0.42, 0.66, 0.36, c, 0.05)
+		b(0.6, 0.42, 0.06, 0.36, K.INK)
+		b(0.58, 0.68, 0.6, 0.1, c, 0.04)
+		b(0.4, 0.86, 0.2, 0.2, c, 1)
+		b(0.78, 0.86, 0.2, 0.2, c, 1)
+	end,
+	mask = function(b, c)
+		b(0.5, 0.46, 0.94, 0.46, c, 0.22)
+		b(0.3, 0.64, 0.4, 0.26, c, 0.13)
+		b(0.7, 0.64, 0.4, 0.26, c, 0.13)
+		b(0.29, 0.47, 0.25, 0.2, K.INK, 0.1, 12)
+		b(0.71, 0.47, 0.25, 0.2, K.INK, 0.1, -12)
+	end,
+	calendar = function(b, c)
+		b(0.5, 0.56, 0.86, 0.78, c, 0.08)
+		b(0.5, 0.26, 0.86, 0.2, K.CORAL, 0.06)
+		b(0.28, 0.14, 0.1, 0.22, c, 0.05)
+		b(0.72, 0.14, 0.1, 0.22, c, 0.05)
+		for i = 0, 5 do
+			b(0.28 + i % 3 * 0.22, 0.54 + i // 3 * 0.22, 0.13, 0.13, K.INK, 0.03)
+		end
+	end,
 	-- one per part slot
 	frame = function(b, c)
 		b(0.5, 0.48, 0.94, 0.3, c, 0.08)
@@ -675,6 +707,10 @@ function K.close(which: GuiObject?)
 			m.shade.Visible = false
 		end
 	end)
+end
+
+function K.menuOpen(): boolean
+	return menu ~= nil
 end
 
 function K.isOpen(shade: GuiObject): boolean

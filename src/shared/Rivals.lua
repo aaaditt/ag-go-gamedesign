@@ -124,6 +124,7 @@ export type PrizePaint = {
 	days: number?,
 	medals: number?,
 	duo: number?,
+	pack: string?, -- comes with that pass from the shop
 	ribbon: { Color3 },
 	horn: string?,
 	pose: string?,
@@ -142,6 +143,7 @@ local PRIZE_PAINTS: { PrizePaint } = {
 	{ id = "eclipse", horn = "conch", extra = "Conch horn", name = "Eclipse", days = 30, color = rgb(26, 24, 34), ribbon = { rgb(255, 250, 230), rgb(255, 120, 40) } },
 	{ id = "bronzeleaf", name = "Bronze Leaf", medals = 15, color = rgb(176, 112, 64), ribbon = { rgb(255, 190, 120), rgb(190, 96, 50) } },
 	{ id = "goldleaf", name = "Gold Leaf", medals = 60, color = rgb(244, 196, 70), ribbon = { rgb(255, 244, 180), rgb(255, 176, 40) } },
+	{ id = "copperline", name = "Copperline", pack = "starter", color = rgb(196, 104, 62), ribbon = { rgb(255, 206, 150), rgb(236, 110, 60) } },
 	{ id = "duo", name = "Duo", duo = DUO_RACES, color = rgb(64, 156, 214), ribbon = { rgb(255, 236, 120), rgb(70, 200, 255) } },
 }
 local prizeById: { [string]: PrizePaint } = {}
