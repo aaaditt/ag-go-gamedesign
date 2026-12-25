@@ -485,3 +485,5 @@ centre-line dashes, or reduce `BOT_COUNT`.
   Workshop preview, many small dots on the map.
   Tested: autopilot e1t1, e2t1, e4t2 without a rescue or script error, 39 to 42 fps. The bubble rule
   was not seen in action.
+- 2026-12-25: 8baf101 (blind review fixes) published over the live place at 07:04 UTC, after three clients
+  voted, raced e4t3 and started a rematch without a script error. Still open there: server size, four thumbnails.
