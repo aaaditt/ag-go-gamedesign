@@ -15,7 +15,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SHARED = "Challenges Gadgets GameConfig Jobs KartParts Masks Ranks Rewards Rivals RouteKit Shop Tracks".split()
+SHARED = "Challenges Extras Gadgets GameConfig Jobs KartParts Masks Ranks Rewards Rivals RouteKit Shop Tracks".split()
 SERVER = {"SaveRules": "SaveRules.lua", "DataService": "DataService.server.lua", "AdminService": "AdminService.server.lua", "PlayClock": "PlayClock.server.lua"}
 
 

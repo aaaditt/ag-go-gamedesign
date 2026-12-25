@@ -17,6 +17,7 @@ end
 local Shared = "Shared/"
 local function shared(name) return load_(node(Shared .. name)) end
 local Masks, Rewards, Shop, Ranks, Rivals = shared("Masks"), shared("Rewards"), shared("Shop"), shared("Ranks"), shared("Rivals")
+local Extras = shared("Extras")
 local Jobs, Challenges, Config = shared("Jobs"), shared("Challenges"), shared("GameConfig")
 local Rules = load_(node("Server/SaveRules"))
 local TODAY = Jobs.today()
@@ -38,6 +39,19 @@ for _, monday in MONDAYS do -- worked out by Python
 	check("week turns over on a Monday", Rewards.weekOf(monday), Rewards.weekOf(monday - 1) + 1)
 	check("and only then", Rewards.weekOf(monday + 6), Rewards.weekOf(monday))
 end
+local cheap, ids, forSale = 0, {}, { topper = 0, trail = 0 }
+for kind, list in { topper = Extras.TOPPERS, trail = Extras.TRAILS } do
+	for _, e in list do
+		check(e.id .. " is listed right", e.kind == kind and not ids[e.id] and not Masks.finishById[e.id] and (e.coins ~= nil) ~= (e.rank ~= nil or e.week ~= nil))
+		check(e.id .. " has a fair price", e.coins == nil or (e.coins >= 400 and e.coins <= 12000))
+		ids[e.id] = true
+		cheap += e.coins and e.coins <= 1500 and 1 or 0
+		forSale[kind] += e.coins and 1 or 0
+	end
+end
+for _, list in { Shop.PASSES, Shop.COINS } do for _, item in list do check(item.id .. " is no extra", ids[item.id] == nil) end end
+check("ten toppers, eight trails", { #Extras.TOPPERS, #Extras.TRAILS, forSale.topper, forSale.trail, cheap >= 5 }, { 10, 8, 8, 8, true })
+check("the rocket stands on the road", { Rewards.road()[13].rank, Rewards.road()[13].topper }, { 14, "rocket" })
 check("49 ranks on the road", #Rewards.road(), 49)
 local gifts, week = 0, Rewards.WEEK_BONUS
 for _, g in Rewards.GIFTS do gifts += g.coins end
@@ -79,6 +93,7 @@ local function oldSave(change) -- as the version before this one wrote it
 	return s
 end
 local before = oldSave()
+local q
 local p = Rules.fromSaved(oldSave(), TODAY)
 for k, v in before do
 	if k ~= "jobs" then check("old save keeps " .. k, p[k], v) end
@@ -97,9 +112,19 @@ for name, s in {
 	local q = Rules.fromSaved(oldSave(s), TODAY)
 	check("first mask by " .. name, Rules.fitMask(q) and q.mask ~= "")
 end
+-- trails and toppers
+check("old: no extras", { p.extrasOwned, p.trail, p.topper }, { {}, "", "" })
+q = Rules.fromSaved(oldSave({ extrasOwned = { duck = true, leaves = true, from_later = true, bad = 5 }, trail = "leaves", topper = "duck" }), TODAY)
+check("extras kept", { q.extrasOwned, q.trail, q.topper }, { { duck = true, leaves = true, from_later = true }, "leaves", "duck" })
+q = Rules.fromSaved(oldSave({ extrasOwned = { from_later = true, duck = true }, trail = "duck", topper = "from_later" }), TODAY)
+check("the wrong kind, or an unknown one, is not worn", { q.trail, q.topper, q.extrasOwned.from_later }, { "", "", true })
+q = Rules.fromSaved(oldSave({ trail = "golddust", topper = "rocket" }), TODAY)
+check("not theirs: not worn", { q.trail, q.topper }, { "", "" })
+q = Rules.fromSaved(oldSave({ week = { id = Rewards.weekOf(TODAY), have = {}, bonus = true }, topper = "foreman" }), TODAY)
+check("a bonus won before there were toppers brings it", { q.extrasOwned.foreman, q.topper }, { true, "foreman" })
 local preRanks = oldSave()
 preRanks.xp, preRanks.finishes, preRanks.launches = nil, nil, nil
-local q = Rules.fromSaved(preRanks, TODAY)
+q = Rules.fromSaved(preRanks, TODAY)
 check("from before ranks", { q.xp, q.finishes, q.coins }, { Ranks.fromStars(preRanks.stars), 1, 4321 })
 
 local junk = { 5, "x", true, {}, { 1, 2 }, { a = "b" }, { a = -1 }, -3, 0.5, 1e300 }
@@ -158,6 +183,34 @@ check("the third brings the bonus", { p.coins - coins, w.goals, p.week.bonus }, 
 Rules.work(p, { weekly = 9, days = 9, podium = 9 }, {})
 Rules.work(p, { weekly = 9, days = 9, podium = 9 }, {})
 check("five goals, one bonus", p.coins - coins, 2500)
+
+p = Rules.default()
+Rules.work(p, { finish = 15, stars = 15 }, {})
+check("no foreman before the bonus", { Rules.extraOwned(p, "foreman"), Rules.selectExtra(p, "topper", "foreman") }, { false, false })
+w = Rules.work(p, { podium = 6 }, {})
+check("the first bonus brings the foreman", { p.extrasOwned.foreman, w.week[#w.week]:find("Golden Foreman", 1, true) ~= nil, p.topper }, { true, true, "" })
+p.week = { id = p.week.id + 1, have = {}, bonus = false }
+w = Rules.work(p, { finish = 15, stars = 15, podium = 6 }, {})
+check("the second bonus doesn't say so again", { p.week.bonus, w.week[#w.week]:find("Foreman", 1, true) }, { true, nil })
+check("he can be worn and taken off", { Rules.selectExtra(p, "topper", "foreman"), p.topper, Rules.selectExtra(p, "topper", ""), p.topper }, { true, "foreman", true, "" })
+
+p = Rules.default()
+p.coins = 1700
+local sold = {}
+check("too dear", { Rules.buyExtra(p, "vane", sold), p.coins, p.topper }, { false, 1700, "" })
+check("never sold", { Rules.buyExtra(p, "rocket", sold), Rules.buyExtra(p, "foreman", sold), Rules.buyExtra(p, "nope", sold), Rules.buyExtra(p, 5, sold), Rules.buyExtra(p, nil, sold), p.coins, #sold }, { false, false, false, false, false, 1700, 0 })
+check("bought and worn", { Rules.buyExtra(p, "duck", sold), p.coins, p.topper, p.trail }, { true, 1100, "duck", "" })
+check("not twice", { Rules.buyExtra(p, "duck", sold), p.coins }, { false, 1100 })
+check("a trail beside it", { Rules.buyExtra(p, "sparks", sold), p.coins, p.topper, p.trail }, { true, 700, "duck", "sparks" })
+check("both in the ledger", sold, { { flow = "sink", amount = 600, why = "Shop", sku = "duck" }, { flow = "sink", amount = 400, why = "Shop", sku = "sparks" } })
+check("bad choices", { Rules.selectExtra(p, "topper", "crane"), Rules.selectExtra(p, "topper", "sparks"), Rules.selectExtra(p, "coins", ""), Rules.selectExtra(p, "trail", 5), Rules.selectExtra(p, 5, "duck"), p.coins, p.topper, p.trail }, { false, false, false, false, false, 700, "duck", "sparks" })
+check("off and on", { Rules.selectExtra(p, "topper", ""), p.topper, Rules.selectExtra(p, "topper", "duck"), p.topper, Rules.selectExtra(p, "topper", "duck") }, { true, "", true, "duck", false })
+check("read back the same", Rules.fromSaved(serial(p, "extras"), TODAY).topper, "duck")
+p.xp = 0
+Rules.addXp(p, Rules.xpTo(p, 13), {})
+check("rank 13: no rocket", Rules.extraOwned(p, "rocket"), false)
+Rules.addXp(p, Rules.xpTo(p, 14), {})
+check("rank 14: the rocket", { Rules.ownedExtras(p), Rules.selectExtra(p, "topper", "rocket"), Rules.rankExtras(13, 14), Rules.rankExtras(14, 20) }, { { duck = true, sparks = true, rocket = true }, true, { "Toy Rocket" }, {} })
 
 p = Rules.default()
 check("bad finishes", { Rules.buyFinish(p, 5, false, {}), Rules.buyFinish(p, "nope", false, {}), Rules.buyFinish(p, "ivory", false, {}), Rules.buyFinish(p, "brass", false, {}), p.coins }, { false, false, false, false, 300 })
@@ -289,6 +342,26 @@ check("VIP finish", { a:GetAttribute("MaskFinish"), ranked > 7 }, { "rosegold", 
 a:SetAttribute("VIPDoubleCoins", nil)
 check("only shown with the pass", a:GetAttribute("MaskFinish"), "plain")
 
+-- trails and toppers
+local rebuilt = ServerStorage.RebuildKartBus
+fire(a, "AdminCommand", "giveCoins", 5000)
+c = has(a)
+local builds = #rebuilt.sent
+fire(a, "BuyExtra", 7); fire(a, "BuyExtra"); fire(a, "BuyExtra", "foreman"); fire(a, "SelectExtra", "topper", "crane"); fire(a, "SelectExtra")
+check("bad requests change nothing", { has(a), a:GetAttribute("TopperId"), a:GetAttribute("TrailId"), #rebuilt.sent }, { c, "", "", builds })
+launch(a)
+fire(a, "BuyExtra", "duck")
+check("no buying while racing", { has(a), a:GetAttribute("TopperId") }, { c, "" })
+runs[a] = nil
+fire(a, "BuyExtra", "duck"); fire(a, "BuyExtra", "duck"); fire(a, "BuyExtra", "leaves")
+check("bought once, worn, and the rig built again", { c - has(a), a:GetAttribute("TopperId"), a:GetAttribute("TrailId"), a:GetAttribute("ExtrasJson").duck, #rebuilt.sent - builds }, { 1400, "duck", "leaves", true, 1 })
+launch(a)
+fire(a, "SelectExtra", "topper", "")
+check("not while racing", a:GetAttribute("TopperId"), "duck")
+runs[a] = nil
+fire(a, "SelectExtra", "trail", "")
+check("the trail comes off without a new rig", { a:GetAttribute("TrailId"), a:GetAttribute("TopperId"), #rebuilt.sent - builds }, { "", "duck", 1 })
+
 -- purchases
 local grant = ServerStorage.GrantPurchase
 local results = {}
@@ -325,6 +398,7 @@ check("the lock is given back", meta.p_101.lock == nil)
 local played = disk.p_101.play.minutes
 a = join(101)
 advance(10)
+check("rejoining keeps the topper", { a:GetAttribute("TopperId"), a:GetAttribute("TrailId"), a:GetAttribute("ExtrasJson").leaves }, { "duck", "", true })
 check("rejoining repeats nothing", { has(a), a:GetAttribute("PlayMinutes"), a:GetAttribute("GiftsReady"), a:GetAttribute("DaysVisited"), a:GetAttribute("MaskId"), a:GetAttribute("StarterOwned") }, { kept, played, 2, 14, "kettle", true })
 buy(a, starter, "pass_starter")
 check("already given: answered at once", results[8], true)

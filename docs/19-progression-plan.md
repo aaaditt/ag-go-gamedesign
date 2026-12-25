@@ -50,6 +50,8 @@ copies printed below are the first draft.
 
 ---
 
+**Toppers and trails (added 2026-12-25).** The shop sells 8 toppers and 8 trails for coins (400 to 12,000), looks only. Two more toppers are never sold: Toy Rocket at rank 14, Golden Foreman with the first week bonus ever. List and prices: `Extras.lua`; models: `TopperModel.lua`; trails: `TrailFx`. Saved as `extrasOwned`, `trail`, `topper`; remotes `BuyExtra(id)` and `SelectExtra(kind, id or "")`; attributes `ExtrasJson`, `TrailId`, `TopperId`. A new frame, wing, engine or block has to pass `python tools/test_toppers.py`: nothing may reach the box a topper stands in.
+
 ## 1. What exists, what changes
 
 | Exists today | What happens to it |

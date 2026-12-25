@@ -14,8 +14,10 @@ local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Bus = require(Shared:WaitForChild("ClientBus"))
+local Extras = require(Shared:WaitForChild("Extras"))
 local Jobs = require(Shared:WaitForChild("Jobs"))
 local K = require(Shared:WaitForChild("UIKit"))
+local ExtraPictures = require(script.Parent:WaitForChild("ExtraPictures"))
 local MaskIcons = require(Shared:WaitForChild("MaskIcons"))
 local Masks = require(Shared:WaitForChild("Masks"))
 local Newcomer = require(Shared:WaitForChild("Newcomer"))
@@ -539,6 +541,8 @@ local weekBox: Box
 local weekCount: TextLabel
 local weekLamps: Frame
 local weekNote: TextLabel
+local weekGift: Frame? = nil -- the topper that comes with the first bonus, until it is owned
+local weekGiftId = ""
 local weekBonusShown: boolean? = nil
 local ROWS_W = 716
 
@@ -548,14 +552,25 @@ local function buildWeek(page: Frame)
 	weekRows = K.frame(page, UDim2.fromOffset(ROWS_W, PAGE_H - 42), UDim2.fromOffset(0, 42))
 	local plate = K.panel(page, UDim2.fromOffset(W - ROWS_W - 16, PAGE_H - 6), UDim2.fromOffset(ROWS_W + 16, 0), K.INK2)
 	K.text(plate, "WEEK BONUS", 30, { Position = UDim2.fromOffset(0, 16), Size = UDim2.new(1, 0, 0, 40), FontFace = K.DISPLAY, TextColor3 = K.BRASS, TextXAlignment = CENTER })
-	local big = K.frame(plate, UDim2.fromOffset(100, 92), UDim2.fromOffset(139, 72))
-	K.new("UIScale", { Scale = 1.5 }, big)
+	local big = K.frame(plate, UDim2.fromOffset(100, 92), UDim2.fromOffset(149, 64))
+	K.new("UIScale", { Scale = 1.3 }, big)
 	weekBox = makeBox(big, 50, 46, Color3.fromRGB(214, 146, 40))
-	K.icon(plate, "coin", 44, UDim2.fromOffset(112, 226))
-	K.text(plate, "+" .. K.comma(Rewards.WEEK_BONUS), 46, { Position = UDim2.fromOffset(168, 220), Size = UDim2.fromOffset(180, 56), FontFace = K.DISPLAY })
-	weekLamps = K.frame(plate, UDim2.fromOffset(200, 36), UDim2.new(0.5, -(Rewards.WEEK_NEED * 44 - 4) / 2, 0, 288))
-	weekCount = K.text(plate, "", 24, { Position = UDim2.fromOffset(24, 330), Size = UDim2.new(1, -48, 0, 62), FontFace = K.BODY_BOLD, TextWrapped = true, TextXAlignment = CENTER })
-	weekNote = K.text(plate, "", 21, { Position = UDim2.fromOffset(24, 396), Size = UDim2.new(1, -48, 0, 88), TextColor3 = K.SAND, TextWrapped = true, TextXAlignment = CENTER })
+	for _, e in Extras.TOPPERS do
+		if e.week then
+			weekGiftId = e.id
+			local gift = K.frame(plate, UDim2.new(1, -36, 0, 80), UDim2.new(0, 18, 1, -92), K.INK, 8)
+			K.edge(gift, 3)
+			ExtraPictures.topper(gift, e.id, 80, false)
+			K.text(gift, "Comes with your first bonus", 21, { Position = UDim2.fromOffset(92, 8), Size = UDim2.new(1, -100, 0, 28), FontFace = K.BODY_BOLD, TextColor3 = K.SAND })
+			K.text(gift, e.name, 28, { Position = UDim2.fromOffset(92, 36), Size = UDim2.new(1, -100, 0, 36), FontFace = K.DISPLAY, TextColor3 = K.BRASS })
+			weekGift = gift
+		end
+	end
+	K.icon(plate, "coin", 44, UDim2.fromOffset(112, 200))
+	K.text(plate, "+" .. K.comma(Rewards.WEEK_BONUS), 46, { Position = UDim2.fromOffset(168, 194), Size = UDim2.fromOffset(180, 56), FontFace = K.DISPLAY })
+	weekLamps = K.frame(plate, UDim2.fromOffset(200, 36), UDim2.new(0.5, -(Rewards.WEEK_NEED * 44 - 4) / 2, 0, 254))
+	weekCount = K.text(plate, "", 24, { Position = UDim2.fromOffset(24, 294), Size = UDim2.new(1, -48, 0, 56), FontFace = K.BODY_BOLD, TextWrapped = true, TextXAlignment = CENTER })
+	weekNote = K.text(plate, "", 21, { Position = UDim2.fromOffset(24, 352), Size = UDim2.new(1, -48, 0, 88), TextColor3 = K.SAND, TextWrapped = true, TextXAlignment = CENTER })
 end
 
 local function drawWeek()
@@ -581,8 +596,12 @@ local function drawWeek()
 		end
 		weekBonusShown = bonus
 	end
+	if weekGift then
+		weekGift.Visible = K.json(player:GetAttribute("ExtrasJson"))[weekGiftId] ~= true
+		weekNote.Size = UDim2.new(1, -48, 0, weekGift.Visible and 52 or 88)
+	end
 	local featured = Tracks.byId[tostring(workspace:GetAttribute("WeeklyCourse"))]
-	weekNote.Text = (featured and ("Course of the week: %s, with double coins.\n"):format(featured.name) or "") .. "New goals on Monday."
+	weekNote.Text = (featured and ("Double coins this week: %s\n"):format(featured.name) or "") .. "New goals on Monday."
 end
 
 -- ============ RANK ROAD ============
@@ -616,7 +635,7 @@ local function buildRoad(page: Frame)
 	local steps = Rewards.road()
 	roadW = 130
 	for _, step in steps do
-		roadW += (step.mask or step.finish or step.title) and BIG_W or STEP_W
+		roadW += (step.mask or step.finish or step.topper or step.title) and BIG_W or STEP_W
 	end
 	roadW += 60
 	roadView = K.new("ScrollingFrame", {
@@ -647,7 +666,7 @@ local function buildRoad(page: Frame)
 
 	local x = 130
 	for i, step in steps do
-		local big = step.mask or step.finish or step.title
+		local big = step.mask or step.finish or step.topper or step.title
 		local w = big and BIG_W or STEP_W
 		local mid = x + w / 2
 		K.shape(roadView, x, ROAD_Y, 26, 4, K.SAND, 2) -- the line down the middle
@@ -665,6 +684,10 @@ local function buildRoad(page: Frame)
 			elseif step.finish then
 				kind, name = "MASK FINISH", Masks.finishById[step.finish].name
 				drawFinish(f, step.finish, middle, 78, 78)
+			elseif step.topper then
+				kind, name = "RIG TOPPER", Extras.byId[step.topper].name
+				K.shape(f, middle, 78, 88, 88, K.INK3, 44)
+				ExtraPictures.topper(K.frame(f, UDim2.fromOffset(88, 88), UDim2.fromOffset(middle - 44, 34)), step.topper, 88, false)
 			else
 				local disc = K.shape(f, middle, 78, 74, 74, K.TEAL, 37)
 				K.edge(disc, 3)
@@ -736,8 +759,8 @@ local function drawRoad()
 		if post.card then
 			post.card.BackgroundColor3 = mine and Color3.fromRGB(206, 232, 196) or K.PAPER
 		end
-		if not mine and not ahead and (step.mask or step.finish) then
-			local name = step.mask and Masks.byId[step.mask].name .. " mask" or Masks.finishById[step.finish :: string].name .. " mask finish"
+		if not mine and not ahead and (step.mask or step.finish or step.topper) then
+			local name = step.mask and Masks.byId[step.mask].name .. " mask" or step.finish and Masks.finishById[step.finish].name .. " mask finish" or Extras.byId[step.topper :: string].name
 			local ranks = step.rank - rank
 			ahead = ("%s\nin %d %s"):format(name, ranks, ranks == 1 and "rank" or "ranks")
 		end
@@ -868,7 +891,7 @@ local function queueDraw()
 		end
 	end)
 end
-for _, attr in { "Coins", "PlayMinutes", "GiftsTaken", "GiftsReady", "JobsJson", "WeekJson", "Rank", "RankXp", "RankNeed", "MasksJson", "BestTimesJson" } do
+for _, attr in { "Coins", "PlayMinutes", "GiftsTaken", "GiftsReady", "JobsJson", "WeekJson", "Rank", "RankXp", "RankNeed", "MasksJson", "ExtrasJson", "BestTimesJson" } do
 	player:GetAttributeChangedSignal(attr):Connect(queueDraw)
 end
 player:GetAttributeChangedSignal("DaysVisited"):Connect(function() -- a new day: turn to it

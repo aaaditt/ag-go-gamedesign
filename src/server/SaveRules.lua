@@ -8,6 +8,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Challenges = require(Shared:WaitForChild("Challenges"))
+local Extras = require(Shared:WaitForChild("Extras"))
 local Gadgets = require(Shared:WaitForChild("Gadgets"))
 local Jobs = require(Shared:WaitForChild("Jobs"))
 local KartParts = require(Shared:WaitForChild("KartParts"))
@@ -43,6 +44,9 @@ export type Profile = {
 	mask: string, -- the one worn; "" until the first is unlocked
 	finish: string, -- the mask finish worn
 	finishesOwned: { [string]: boolean }, -- bought with coins or from the starter pack
+	extrasOwned: { [string]: boolean }, -- toppers and trails bought, and the week's topper
+	trail: string, -- the ones on the rig; "" for none
+	topper: string,
 	play: { day: number, minutes: number, taken: number }, -- the day's gifts
 	week: { id: number, have: { [string]: number }, bonus: boolean },
 	grants: { [string]: boolean }, -- one-time packs already given
@@ -97,6 +101,9 @@ function SaveRules.default(): Profile
 		mask = "",
 		finish = "plain",
 		finishesOwned = {},
+		extrasOwned = {},
+		trail = "",
+		topper = "",
 		play = { day = 0, minutes = 0, taken = 0 },
 		week = { id = 0, have = {}, bonus = false },
 		grants = {},
@@ -194,6 +201,43 @@ function SaveRules.finishShown(p: Profile, vip: boolean): string
 	return SaveRules.finishOwned(p, p.finish, vip) and p.finish or "plain"
 end
 
+function SaveRules.extraOwned(p: Profile, id: string): boolean
+	local e = Extras.byId[id]
+	return e ~= nil and Extras.owned(e, (Ranks.at(p.xp)), p.extrasOwned)
+end
+
+function SaveRules.ownedExtras(p: Profile): { [string]: boolean }
+	local out = {}
+	for id in Extras.byId do
+		if SaveRules.extraOwned(p, id) then
+			out[id] = true
+		end
+	end
+	return out
+end
+
+-- the names of what came with the ranks after `before`, up to `rank`
+function SaveRules.rankExtras(before: number, rank: number): { string }
+	local out = {}
+	for _, e in Extras.TOPPERS do
+		if e.rank and e.rank > before and e.rank <= rank then
+			table.insert(out, e.name)
+		end
+	end
+	return out
+end
+
+-- the first week bonus brings its topper; returns the name if it is new
+local function weekExtra(p: Profile): string?
+	for _, e in Extras.TOPPERS do
+		if e.week and not p.extrasOwned[e.id] then
+			p.extrasOwned[e.id] = true
+			return e.name
+		end
+	end
+	return nil
+end
+
 -- has raced on at least two courses, so a job about two courses makes sense
 local function twoCourses(p: Profile): boolean
 	local first: string? = nil
@@ -287,7 +331,7 @@ function SaveRules.fromSaved(saved: any, today: number): Profile
 	for _, k in { "partLevels", "rivalWins", "stars", "bestTimes", "bestStyle", "duos" } do
 		(p :: any)[k] = numbers((p :: any)[k])
 	end
-	for _, k in { "ownedParts", "rivalsBeaten", "finishesOwned", "grants" } do
+	for _, k in { "ownedParts", "rivalsBeaten", "finishesOwned", "extrasOwned", "grants" } do
 		(p :: any)[k] = flags((p :: any)[k])
 	end
 	for id in new.ownedParts do
@@ -375,6 +419,15 @@ function SaveRules.fromSaved(saved: any, today: number): Profile
 	if not finish or (finish.pack ~= "vip" and not SaveRules.finishOwned(p, p.finish, false)) then
 		p.finish = "plain" -- whether they have VIP isn't known yet: finishShown sees to that
 	end
+	if p.week.bonus then
+		weekExtra(p) -- won this week, before there was a topper for it
+	end
+	for _, kind in { "trail", "topper" } do
+		local e = Extras.byId[(p :: any)[kind]]
+		if not (e and e.kind == kind and SaveRules.extraOwned(p, e.id)) then
+			(p :: any)[kind] = ""
+		end
+	end
 	return p
 end
 
@@ -431,6 +484,10 @@ local function workWeek(p: Profile, done: { [string]: number }, ledger: Ledger, 
 		p.week.bonus = true
 		earn(p, ledger, Rewards.WEEK_BONUS, "TimedReward", "week")
 		table.insert(news, ("%d week goals done: +%d more!"):format(Rewards.WEEK_NEED, Rewards.WEEK_BONUS))
+		local topper = weekExtra(p)
+		if topper then
+			table.insert(news, ("The %s is yours! Put it on your rig in the SHOP."):format(topper))
+		end
 	end
 end
 
@@ -568,6 +625,30 @@ function SaveRules.buyFinish(p: Profile, id: any, vip: boolean, ledger: Ledger):
 	end
 	p.finishesOwned[f.id] = true
 	p.finish = f.id
+	return true
+end
+
+-- a trail or a topper for coins, put on at once
+function SaveRules.buyExtra(p: Profile, id: any, ledger: Ledger): boolean
+	local e = type(id) == "string" and Extras.byId[id] or nil
+	if not (e and e.coins) or SaveRules.extraOwned(p, e.id) or not SaveRules.spend(p, ledger, e.coins, e.id) then
+		return false
+	end
+	p.extrasOwned[e.id] = true;
+	(p :: any)[e.kind] = e.id
+	return true
+end
+
+-- puts an owned one on, or with "" takes that kind off; says whether anything changed
+function SaveRules.selectExtra(p: Profile, kind: any, id: any): boolean
+	if (kind ~= "trail" and kind ~= "topper") or type(id) ~= "string" or (p :: any)[kind] == id then
+		return false
+	end
+	local e = Extras.byId[id]
+	if id ~= "" and not (e and e.kind == kind and SaveRules.extraOwned(p, id)) then
+		return false
+	end
+	(p :: any)[kind] = id
 	return true
 end
 

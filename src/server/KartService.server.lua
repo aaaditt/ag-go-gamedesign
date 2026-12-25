@@ -193,6 +193,7 @@ local function buildKart(player: Player): Model
 		loadout = card and card.loadout or {},
 		paint = Rivals.paintColor(card and card.paint),
 		levels = levels, -- upgrades show as finer metal
+		topper = player:GetAttribute("TopperId") :: string?,
 	}, true)
 
 	-- a prize paint trails two ribbons of light

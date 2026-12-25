@@ -186,6 +186,7 @@ local function rigOf(name: string, detail: boolean, mine: boolean): Model
 			detail = detail,
 			mask = who:GetAttribute("MaskId") :: string?, -- an avatar brings its own along
 			finish = who:GetAttribute("MaskFinish") :: string?,
+			topper = who:GetAttribute("TopperId") :: string?,
 		}, false)
 		local prize = Rivals.prizeOf(who)
 		model:SetAttribute("Pose", prize and prize.pose or nil)

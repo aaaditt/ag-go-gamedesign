@@ -1051,6 +1051,17 @@ RunService.RenderStepped:Connect(function(dt)
 				a, b = flap(rig.speed, now, rig.seed)
 				a = math.clamp(a + rig.heaveSpeed * 0.07, -0.6, 1.4) -- thrown about by bumps
 				pose = CFrame.Angles(a, b, 0)
+			elseif m.kind == "sway" then -- a topper that turns with the corners
+				a = math.sin(now * 1.3 + rig.seed) * 0.35 + rig.steer * 0.6 * pace
+				b = math.sin(now * (3 + pace * 6)) * 0.05
+				pose = CFrame.Angles(0, a, 0) * CFrame.Angles(0, 0, b)
+			elseif m.kind == "bob" then -- one that nods and hops on the spot
+				local beat = now * 4 + rig.seed
+				a, b = math.abs(math.sin(beat)) * (0.05 + pace * 0.07), math.sin(beat) * (0.05 + pace * 0.05)
+				pose = CFrame.new(0, a, 0) * CFrame.Angles(0, 0, b)
+			elseif m.kind == "peek" then -- out of its door, a look round, and in again
+				a = math.clamp(math.sin(now * 1.8 + rig.seed) * 2.5, -0.2, 1) * 0.6
+				pose = CFrame.new(0, 0, a)
 			else -- idles, then races with the rig
 				m.angle = (m.angle + math.min((1.5 + math.abs(rig.speed) * 0.25) * dt, MAX_TURN)) % (2 * math.pi)
 				a = m.angle
