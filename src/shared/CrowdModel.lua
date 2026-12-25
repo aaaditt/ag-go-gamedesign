@@ -57,6 +57,8 @@ local function arm(role: string, long: number, thick: number, color: any, materi
 	return piece(role, v(thick, long, thick), v(0, -long / 2, 0), color, material, "Egg")
 end
 
+-- Smooth, not Fabric: that weave comes out at about half the brightness, and a stand of it
+-- was a row of dark balls.
 -- colour lists are picked from per figure, so a stand isn't a row of twins
 local COATS = { rgb(206, 92, 66), rgb(38, 142, 136), rgb(236, 190, 92), rgb(96, 120, 176), rgb(140, 84, 132), rgb(108, 148, 88) }
 local SKINS = { rgb(244, 204, 170), rgb(222, 170, 130), rgb(176, 122, 84), rgb(122, 80, 54) }
@@ -75,28 +77,28 @@ local function folk(extra: Piece): Kind
 		shoulder = v(1, 2.75, 0),
 		reach = 2.1,
 		pieces = {
-			piece("body", v(2.3, 3.4, 2), v(0, 1.7, 0), COATS, M.Fabric, "Egg"),
+			piece("body", v(2.3, 3.4, 2), v(0, 1.7, 0), COATS, M.SmoothPlastic, "Egg"),
 			piece("head", v(1.75, 1.75, 1.75), v(0, 0.75, 0), SKINS, M.SmoothPlastic, BALL),
 			extra,
-			arm("left", 2.1, 0.62, COATS, M.Fabric),
-			arm("right", 2.1, 0.62, COATS, M.Fabric),
+			arm("left", 2.1, 0.62, COATS, M.SmoothPlastic),
+			arm("right", 2.1, 0.62, COATS, M.SmoothPlastic),
 		},
 	}
 end
 
 local KINDS: { [string]: Kind } = {
 	-- fairground folk in straw hats, which they throw
-	fairgoer = folk(piece("hat", v(0.7, 2.7, 2.7), v(0, 1.5, 0), rgb(232, 200, 126), M.Fabric, CYL, UPRIGHT)),
+	fairgoer = folk(piece("hat", v(0.7, 2.7, 2.7), v(0, 1.5, 0), rgb(232, 200, 126), M.SmoothPlastic, CYL, UPRIGHT)),
 	-- a tinkerer with goggles as wide as their face
 	inventor = folk(piece("head", v(1.7, 0.62, 0.5), v(0, 0.9, -0.72), INK, M.SmoothPlastic, nil)),
-	woolly = folk(piece("hat", v(1.95, 1.35, 1.95), v(0, 1.4, 0.05), SCARVES, M.Fabric, "Egg")),
+	woolly = folk(piece("hat", v(1.95, 1.35, 1.95), v(0, 1.4, 0.05), SCARVES, M.SmoothPlastic, "Egg")),
 	-- a sheep on its hind legs
 	sheep = {
 		neck = v(0, 2.7, -0.7),
 		shoulder = v(0.95, 2.2, -0.6),
 		reach = 1.4,
 		pieces = {
-			piece("body", v(3.2, 3.2, 3), v(0, 1.7, 0.1), WOOLS, M.Fabric, "Egg"),
+			piece("body", v(3.2, 3.2, 3), v(0, 1.7, 0.1), WOOLS, M.SmoothPlastic, "Egg"),
 			piece("head", v(1.35, 1.8, 1.6), v(0, 0.5, -0.4), rgb(62, 54, 58), M.SmoothPlastic, "Egg"),
 			piece("head", v(3, 0.5, 0.7), v(0, 0.85, -0.1), rgb(84, 74, 78), M.SmoothPlastic, "Egg"), -- ears
 			arm("left", 1.5, 0.6, rgb(62, 54, 58), M.SmoothPlastic),
@@ -244,7 +246,7 @@ function CrowdModel.build(name: string, rng: Random, flag: boolean): Figure
 	for _, p in kind.pieces do
 		if flag and p.role == "left" then
 			-- a cloth on the hand itself: no pole, but it reads as a flag from the road
-			put(piece("flag", v(0.16, 1.9, 2.7), v(0, -kind.reach - 0.5, 1.2), FLAGS, M.Fabric, nil))
+			put(piece("flag", v(0.16, 1.9, 2.7), v(0, -kind.reach - 0.5, 1.2), FLAGS, M.SmoothPlastic, nil))
 		else
 			put(p)
 		end

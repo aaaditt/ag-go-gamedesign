@@ -489,3 +489,8 @@ centre-line dashes, or reduce `BOT_COUNT`.
   voted, raced e4t3 and started a rematch without a script error. Still open there: server size, four thumbnails.
 - 2026-12-25: store page: all five thumbnails are on the game page and the server size is 12 (was 50).
   The home-page set holds four, switched off: Roblox advises 1000 daily players before rotating them.
+- 2026-12-25: pipe walls get darker the higher they go and alternate in stretches of four rings, so the
+  floor stands out and the walls rush past. Spectators are smooth instead of Fabric, which rendered at about
+  half brightness and made the stands look like dark balls. Autopilot e1t1 and e4t2: no respawns, no errors.
+- 2026-12-25: checked who gets the admin panel: with the Studio exception off, a player who is not the
+  owner has no panel and the server ignores their admin commands; the owner account gets it.

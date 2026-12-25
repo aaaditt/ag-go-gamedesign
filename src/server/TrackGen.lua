@@ -137,7 +137,11 @@ function TrackGen.Build(def: TracksConfig.TrackDef, origin: Vector3, parent: Ins
 			local floor = n == PANELS // 2 or n == PANELS // 2 + 1 -- the road's middle lane runs on through
 			local far, near = short(n, -1), short(n, 1)
 			local size = Vector3.new(math.tan(wide * k / 2) * 2 / k + 0.5, THICKNESS, step.length + far + near)
-			local p = makePart(size, at * CFrame.new(0, 0, (near - far) / 2), floor and lane or theme.roadColor, "Road_" .. step.seg)
+			-- darker the higher up the wall, and every other stretch a shade down: the floor is
+			-- plain to see, and the walls rush past
+			local tone = (1.04 - 0.4 * (1 - math.cos(a)) / 2) * (i // 4 % 2 == 0 and 1 or 0.86)
+			local color = floor and lane or Kit.shade(theme.roadColor, tone)
+			local p = makePart(size, at * CFrame.new(0, 0, (near - far) / 2), color, "Road_" .. step.seg)
 			p.Material = window and Enum.Material.Glass or theme.roadMaterial
 			p.Transparency = window and 0.55 or 0
 			if n == PANELS // 2 then
