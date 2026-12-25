@@ -229,11 +229,16 @@ local function build()
 
 	for i = 1, #spots - 1 do
 		local before, after = spots[i - 1] or spots[i], spots[i + 2] or spots[i + 1]
-		for step = 1, 11 do
-			local p = curve(before, spots[i], spots[i + 1], after, step / 12)
-			if (p - spots[i]).Magnitude > 46 and (p - spots[i + 1]).Magnitude > 46 then
-				K.shape(map, p.X, p.Y + 2, 13, 13, K.INK, 7).BackgroundTransparency = 0.55
-				K.shape(map, p.X, p.Y, 10, 10, K.PAPER, 5)
+		-- one road from course to course; the ends go under the course buttons
+		local STEPS = 10
+		for layer = 1, 2 do
+			local from = spots[i]
+			for step = 1, STEPS do
+				local to = curve(before, spots[i], spots[i + 1], after, step / STEPS)
+				local way, mid = to - from, (from + to) / 2
+				local wide = layer == 1 and 15 or 8
+				K.shape(map, mid.X, mid.Y, way.Magnitude + wide * 0.6, wide, layer == 1 and K.INK or K.PAPER, wide // 2, math.deg(math.atan2(way.Y, way.X)))
+				from = to
 			end
 		end
 	end
@@ -280,7 +285,8 @@ local function build()
 		K.new("UIStroke", { Color = K.CREAM, Thickness = 2 }, here)
 		K.icon(here, "flag", 22, UDim2.fromOffset(8, 7))
 
-		local tag = K.shape(map, math.clamp(at.X, 76, MAP_W - 84), at.Y + 76, 0, 68, K.INK, 8)
+		local tag = K.shape(map, math.clamp(at.X, 76, MAP_W - 84), at.Y + 42, 0, 68, K.INK, 8)
+		tag.AnchorPoint = Vector2.new(0.5, 0) -- hangs from its course: it is shorter until there is a medal
 		tag.AutomaticSize = Enum.AutomaticSize.X
 		tag.BackgroundTransparency = 0.18
 		tag.ZIndex = 4
@@ -437,6 +443,14 @@ refresh = function()
 		node.beaten.Visible = (wins[t.rivalId] or 0) >= 2
 		node.stars.Text = got >= of and "★ all" or ("★ %d of %d"):format(got, of)
 		light(node.medals, t.id, K.INK3)
+		local won = false
+		for _, c in Challenges.ladderFor(t.id) do
+			won = won or (medalsBy[c.id] or 0) > 0
+		end
+		for _, disc in node.medals do
+			disc.Visible = won -- twelve rows of empty lamps are only noise
+		end
+		node.tag.Size = UDim2.fromOffset(0, won and 68 or 54)
 		local on = t.id == chosen
 		node.ring.Color = on and K.BRASS or K.CREAM
 		node.ring.Thickness = on and 8 or 4

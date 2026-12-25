@@ -495,3 +495,6 @@ centre-line dashes, or reduce `BOT_COUNT`.
 - 2026-12-25: checked who gets the admin panel: with the Studio exception off, a player who is not the
   owner has no panel and the server ignores their admin commands; the owner account gets it.
 - 2026-12-25 08:54 UTC: 4d1f184 (pipe walls, crowd) published to the live place after a three-player test.
+- 2026-12-25: Workshop preview: the lamp follows the camera over its left shoulder and the shade side is
+  darker, so the rig has form from every angle. Map: one drawn road instead of dots between courses, and a
+  course shows its row of medal lamps only once it has a medal.

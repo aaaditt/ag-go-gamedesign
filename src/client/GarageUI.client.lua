@@ -130,7 +130,8 @@ pcall(function() -- a recent addition; without it the light simply falls from ab
 end)
 
 local LIGHT = Color3.fromRGB(255, 240, 214)
-local view = K.new("ViewportFrame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Ambient = Color3.fromRGB(150, 150, 165), LightColor = LIGHT, LightDirection = Vector3.new(-1, -1.6, -0.8) }, stage) :: ViewportFrame
+local SHADE = Color3.fromRGB(112, 117, 142) -- the side away from the lamp
+local view = K.new("ViewportFrame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Ambient = SHADE, LightColor = LIGHT, LightDirection = Vector3.new(-1, -1.6, -0.8) }, stage) :: ViewportFrame
 local viewCam = K.new("Camera", { FieldOfView = 32 }, view) :: Camera
 view.CurrentCamera = viewCam
 
@@ -242,6 +243,8 @@ local function turn(dt: number)
 	viewCam.FieldOfView = 32 - punch * 7
 	local around = math.sqrt(36 * 36 - height * height)
 	viewCam.CFrame = CFrame.lookAt(Vector3.new(math.sin(angle) * around, height, math.cos(angle) * around), Vector3.new(0, 0.7, 0))
+	-- the lamp hangs over your left shoulder, so there is a lit side and a dark one all the way round
+	view.LightDirection = viewCam.CFrame:VectorToWorldSpace(Vector3.new(0.65, -0.9, -0.9))
 end
 
 local ratingPlate = K.frame(stage, UDim2.fromOffset(218, 40), UDim2.fromOffset(12, 12), K.INK, 8)
@@ -550,7 +553,7 @@ local function celebrate(text: string, id: string)
 	punch = 1
 	view.LightColor = Color3.new(1, 1, 1)
 	view.Ambient = Color3.new(1, 1, 1)
-	K.tween(view, 0.5, { LightColor = LIGHT, Ambient = Color3.fromRGB(150, 150, 165) })
+	K.tween(view, 0.5, { LightColor = LIGHT, Ambient = SHADE })
 	K.burst(stage, UDim2.fromOffset(STAGE_W / 2, 190), 24)
 	local tray = trays[slot]
 	local card = tray and tray.cards[id]
