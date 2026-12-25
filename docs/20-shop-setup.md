@@ -103,3 +103,7 @@ New items take part in managed pricing by default, so players in some countries 
 - **Never change what a pass gives** after somebody has bought it, except to add to it.
 - **"I paid and got nothing."** Coins are confirmed to Roblox only after they are saved. If saving failed, they arrive when the
   player rejoins. Ask them to do that first.
+- **Can a purchase get lost?** Run `python tools/test_money.py 600` after any change to DataService, SaveRules or MonetizationService. It
+  runs the real code on two pretend servers with crashes, failing writes, lost answers and quick rejoins. On 2026-12-25: 54,530 purchases
+  and 11,429 crashes, none lost, none given twice; five bugs put in on purpose were all caught. The shop asks for Robux only while the
+  player attribute `SaveReady` is on. What it can't cover: Roblox itself, and somebody's first real purchase.
