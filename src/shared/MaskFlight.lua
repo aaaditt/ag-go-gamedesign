@@ -151,19 +151,20 @@ function MaskFlight.landing(f: Flight, d: number, height: number, speed: number,
 	return d - from
 end
 
+-- a bend leans: how much higher its surface is, this far to the right of its middle
+local function leanOf(up: Vector3, right: Vector3, aside: number): number
+	return up.Y > 0.5 and -aside * (up.X * right.X + up.Z * right.Z) / up.Y or 0
+end
+
 -- Where a rig is over the road: how far down, how far to the right, how high
 function MaskFlight.place(f: Flight, at: Vector3): (number, number, number)
 	local line = f.survey.line
 	local d, hint = line:NearestDist(at, f.hint)
 	f.hint = hint
 	local right = flatOf(line:TangentAt(math.min(d, line.total - 5))):Cross(Vector3.yAxis).Unit
-	local to, up = at - line:PosAt(d), line:UpAt(d)
+	local to = at - line:PosAt(d)
 	local aside = to:Dot(right)
-	local over = to.Y
-	if up.Y > 0.5 then -- a bend leans: its outside is higher than its middle
-		over += aside * (up.X * right.X + up.Z * right.Z) / up.Y
-	end
-	return d, aside, over
+	return d, aside, to.Y - leanOf(line:UpAt(d), right, aside)
 end
 
 -- May this hop or float begin here? If not, the button gives a dash instead.
@@ -175,6 +176,33 @@ function MaskFlight.mayFly(f: Flight, at: Vector3, move: Masks.Move, up: number,
 	-- a float can be cut short, so only its rise has to fit; a hop is thrown and must land
 	local far = MaskFlight.landing(f, d, height, speed, up, nil, 0, gravity)
 	return MaskFlight.clearFrom(f, d) >= math.max(Masks.LOOK_AHEAD, far + LAND_ROOM)
+end
+
+-- The way a flight will go, a tenth of a second at a time, down to just above the road:
+-- KartController looks along it for gates and beams, which no table knows about.
+function MaskFlight.path(f: Flight, at: Vector3, up: number, fall: number?, seconds: number, speed: number, gravity: number): { Vector3 }
+	local line = f.survey.line
+	local d, aside = MaskFlight.place(f, at)
+	local y, vy = at.Y, up
+	local out = { at }
+	for i = 1, 80 do
+		vy -= gravity * 0.1
+		if fall and i * 0.1 < seconds then
+			vy = math.max(vy, -fall)
+		end
+		y += vy * 0.1
+		d += speed * 0.1
+		if d > line.total - 6 then
+			break -- a shortcut's end; what follows is open, or mayFly had said no
+		end
+		local right = flatOf(line:TangentAt(d)):Cross(Vector3.yAxis).Unit
+		local on = line:PosAt(d)
+		if vy < 0 and y - on.Y - leanOf(line:UpAt(d), right, aside) < 8 then
+			break
+		end
+		table.insert(out, Vector3.new(on.X, y, on.Z) + right * aside)
+	end
+	return out
 end
 
 -- Time to come down: any later and the flight would end in whatever comes next.

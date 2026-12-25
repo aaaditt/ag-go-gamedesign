@@ -114,6 +114,10 @@ local function fly(c, move, dt)
 		if f.survey.line.cumDist[i] <= d then f.hint = i end
 	end
 	if not Flight.mayFly(f, at, move, vy, speed, T.AirGravity) then return "dash" end
+	for i, p in Flight.path(f, at, vy, move.fall, move.seconds, speed, T.AirGravity) do -- what the game looks along for beams
+		local step, off = touching(c, p)
+		if i > 1 and step and off.Y < 3.5 then return "dash" end -- the ball it sends is 2.5 across the middle
+	end
 	local glides, cut = rnd() < 0.3, false
 	local stick, stickFor, t = 0, 0, 0
 	while t < 12 do
@@ -135,7 +139,7 @@ local function fly(c, move, dt)
 		if step and (t > 0.25 or p.Y < 0) then
 			if p.Y < -0.5 then return "overhead" end
 			local _, _, height = Flight.place(f, at)
-			if math.abs(height) > 14 then print(id_, move.kind, height, at.Y, step.fork or 0, step.seg, which, f.survey.line == c.main); return "wrong road" end
+			if math.abs(height) > 14 then return "wrong road" end
 			if step.mid.UpVector.Y < 0.55 or step.curl > 0.002 then return "on a wall" end
 			local along = flat.Unit:Dot((step.mid.LookVector * Vector3.new(1, 0, 1)).Unit)
 			if along < 0.6 then return "sideways" end
@@ -149,7 +153,7 @@ end
 
 local BAD = { "overhead", "wrong road", "on a wall", "sideways", "fell", "never down" }
 for _, id in IDS do
-	math.randomseed(7); id_ = id
+	math.randomseed(7)
 	local c = course(id)
 	for _, name in { "bullfrog", "thistle" } do
 		local move, n, air = Masks.byId[name].move, {}, 0

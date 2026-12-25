@@ -11,4 +11,5 @@ return {
 	drift = false,
 	launchHeld = false, -- pre-launch boiler charge
 	glideHeld = false, -- airborne glide
+	racerAhead = false, -- somebody the Lodestone can pull us towards (MaskController)
 }
