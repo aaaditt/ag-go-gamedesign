@@ -457,3 +457,5 @@ centre-line dashes, or reduce `BOT_COUNT`.
   but without `Technology` Studio took the place for an old one, moved it to Soft on opening, and that
   is what went live. With `Technology = Future` it stays Realistic: cast shadows, lamps that light
   things. Costs 0 to 3 fps in four races here. Devices that don't get the fancy look keep Soft.
+- 2026-12-25: 7d31c56 (lighting) published over the live place, after three clients voted, raced e4t3 and
+  started a rematch. Still open there: server size, four thumbnails.
