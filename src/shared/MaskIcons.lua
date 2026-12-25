@@ -80,7 +80,7 @@ local ICONS: { [string]: (Pen) -> () } = {
 				local a = math.rad(turn)
 				local x, y = 0.5 + s * math.cos(a) * 0.36, 0.52 + math.sin(a) * 0.38
 				p.bar("base", x, y, 0.3, 0.1, s * turn, 0.5)
-				p.disc(i == 2 and "glow" or "metal", 0.5 + s * math.cos(a) * 0.43, 0.52 + math.sin(a) * 0.47, 0.14)
+				p.disc(if i == 2 then "glow" else "metal", 0.5 + s * math.cos(a) * 0.43, 0.52 + math.sin(a) * 0.47, 0.14)
 			end
 		end
 		plate(p, 0.52)
@@ -135,7 +135,7 @@ function MaskIcons.draw(parent: Instance, maskId: string, size: UDim2, pos: UDim
 	local box = K.new("Frame", { Name = "Box", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1 }, holder) :: Frame
 	K.new("UIAspectRatioConstraint", { AspectRatio = 1 }, box) -- a mask is never squashed
 	local metal = (Masks.finishById[finishId or ""] or Masks.finishById.plain).color
-	local tones: { [string]: Color3 } = {
+	local tones: { [Tone]: Color3 } = {
 		metal = metal,
 		base = def.base:Lerp(def.color, 0.22), -- the leather itself is too dark for our dark panels
 		glow = def.color,

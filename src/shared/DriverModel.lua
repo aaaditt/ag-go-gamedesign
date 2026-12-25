@@ -4,8 +4,10 @@
 -- drawn from a seed, so the same bot always looks the same.
 --
 -- The face is a handful of loose pieces (eyes, brows, two halves of a mouth) that RigMotion
--- finds by name and moves, stretches and tilts: that is every expression there is.
+-- finds by name and moves, stretches and tilts: that is every expression there is. A mask
+-- (MaskModel) takes the place of goggles and glasses; the same loose pieces go in front of it.
 
+local MaskModel = require(script.Parent:WaitForChild("MaskModel"))
 local RigKit = require(script.Parent:WaitForChild("RigKit"))
 
 export type Style = {
@@ -100,6 +102,14 @@ local hats: { [string]: HatFn } = {
 	end,
 }
 
+-- how far each of them comes from the middle of the head, sideways: a mask's ears and horns
+-- stand outside that
+local REACH: { [string]: number } = {
+	none = 0, cap = 1.28, top = 1.52, lantern = 1.47, straw = 1.97, bees = 1.77, woolly = 1.2, hard = 1.38,
+	bowler = 1.52, kerchief = 1.18, stargazer = 1.12, storm = 1.52, crown = 1.27,
+}
+local PUFFS = 1.75 -- hair in two puffs takes as much room as a brim
+
 local function egg(p: BasePart)
 	local mesh = Instance.new("SpecialMesh")
 	mesh.MeshType = Enum.MeshType.Sphere
@@ -117,9 +127,11 @@ local function feature(k: RigKit.Kit, name: string, size: Vector3, where: CFrame
 	p:SetAttribute("At", where)
 end
 
-local function face(k: RigKit.Kit, style: Style)
+local function face(k: RigKit.Kit, style: Style, masked: boolean)
 	local eyeX, eyeY, front = 0.43, 0.14, -1.13
-	if style.face == "goggles" then
+	if masked then
+		eyeX, eyeY, front = 0.5, 0.16, -1.44
+	elseif style.face == "goggles" then
 		eyeX, eyeY, front = 0.48, 0.18, -1.2
 	elseif style.face == "glasses" then
 		eyeX, eyeY, front = 0.47, 0.15, -1.17
@@ -131,8 +143,9 @@ local function face(k: RigKit.Kit, style: Style)
 		lipY, lipZ = -0.52, -1.24 -- in front of the beard
 	end
 	if k.lite then -- far away, or a phone: dark eyes and a mouth are enough
-		feature(k, "PupilL", v(0.32, 0.5, 0.2), at(-eyeX, eyeY, -0.97), INK)
-		feature(k, "PupilR", v(0.32, 0.5, 0.2), at(eyeX, eyeY, -0.97), INK)
+		local z = masked and -1.28 or -0.97
+		feature(k, "PupilL", v(0.32, 0.5, 0.2), at(-eyeX, eyeY, z), INK)
+		feature(k, "PupilR", v(0.32, 0.5, 0.2), at(eyeX, eyeY, z), INK)
 		feature(k, "MouthL", v(0.62, 0.16, 0.22), at(0, lipY, lipZ), LIPS)
 		return
 	end
@@ -141,7 +154,9 @@ local function face(k: RigKit.Kit, style: Style)
 	local brow = style.hairColor:Lerp(INK, 0.35) -- pale hair would vanish on pale skin
 	for _, s in { -1, 1 } do
 		local side = s < 0 and "L" or "R"
-		if style.face == "goggles" then
+		if masked then -- a little smaller, so the lens behind shows all round and can light up
+			feature(k, "White" .. side, v(0.58, 0.62, 0.3), at(s * eyeX, eyeY, -1.27), CREAM)
+		elseif style.face == "goggles" then
 			k.add(v(0.4, 0.95, 0.95), at(s * eyeX, eyeY, -0.98) * ALONG_Z, Color3.fromRGB(150, 226, 234), M.SmoothPlastic, CYL)
 		elseif style.face == "glasses" then
 			k.add(v(0.25, 0.8, 0.8), at(s * eyeX, eyeY, -1.02) * ALONG_Z, CREAM, M.SmoothPlastic, CYL)
@@ -152,12 +167,13 @@ local function face(k: RigKit.Kit, style: Style)
 		feature(k, "Brow" .. side, v(0.66, 0.19, 0.24), at(s * eyeX, browY, front - 0.05), brow)
 		feature(k, "Mouth" .. side, v(0.42, 0.16, 0.22), at(s * 0.16, lipY, lipZ), LIPS)
 	end
-	if style.face == "monocle" then
+	if style.face == "monocle" and not masked then
 		k.add(v(0.14, 0.95, 0.95), at(eyeX, eyeY, -0.95) * ALONG_Z, BRASS, M.Metal, CYL)
 	end
 end
 
-function DriverModel.build(k: RigKit.Kit, style: Style)
+-- `mask` and `finish` are ids from Masks; none, or one nobody knows, leaves the usual face
+function DriverModel.build(k: RigKit.Kit, style: Style, mask: string?, finish: string?)
 	local bulk = style.bulk or 1
 	local skin, coat, accent, hair = style.skin, style.coat, style.accent, style.hairColor
 	-- the hub is the chest, so the whole driver leans from the seat
@@ -183,7 +199,11 @@ function DriverModel.build(k: RigKit.Kit, style: Style)
 			egg(head)
 			hats[style.hat](k, style.hatColor, accent)
 
-			face(k, style)
+			local masked = MaskModel.exists(mask)
+			face(k, style, masked)
+			if masked then
+				MaskModel.build(k, mask :: string, finish, math.max(DriverModel.reach(style), style.hair == "puffs" and PUFFS or 0))
+			end
 
 			local top: any = style.hat == "none" and k.add or k.fine -- a light rig needs no hair under a hat
 			if style.hair == "short" then
@@ -239,6 +259,10 @@ local COATS = { Color3.fromRGB(64, 84, 106), Color3.fromRGB(118, 78, 54), Color3
 -- one rival's hat on its own, for a player's avatar; pieces sit round the middle of a head
 function DriverModel.hat(k: RigKit.Kit, style: Style)
 	hats[style.hat](k, style.hatColor, style.accent)
+end
+
+function DriverModel.reach(style: Style): number
+	return REACH[style.hat] or 0
 end
 
 local HATS = { "cap", "top", "straw", "woolly", "bowler", "kerchief", "none" }

@@ -41,7 +41,16 @@ local function rigModel(name: string, player: Player, card: any, at: CFrame, win
 	root.CFrame = at
 	root.Parent = model
 	model.PrimaryPart = root
-	KartModel.Build(model, root, { loadout = card.loadout, paint = Rivals.paintColor(card.paint), driver = winner, detail = winner, levels = levels, who = player.Name }, false)
+	KartModel.Build(model, root, {
+		loadout = card.loadout,
+		paint = Rivals.paintColor(card.paint),
+		driver = winner,
+		detail = winner,
+		levels = levels,
+		who = player.Name,
+		mask = player:GetAttribute("MaskId") :: string?,
+		finish = player:GetAttribute("MaskFinish") :: string?,
+	}, false)
 	for _, p in model:GetDescendants() do
 		if p:IsA("BasePart") then
 			LodChunks.trimShadow(p, 2.6) -- eight rigs of a hundred parts each: only their bodies cast
