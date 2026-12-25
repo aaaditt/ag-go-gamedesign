@@ -494,3 +494,4 @@ centre-line dashes, or reduce `BOT_COUNT`.
   half brightness and made the stands look like dark balls. Autopilot e1t1 and e4t2: no respawns, no errors.
 - 2026-12-25: checked who gets the admin panel: with the Studio exception off, a player who is not the
   owner has no panel and the server ignores their admin commands; the owner account gets it.
+- 2026-12-25 08:54 UTC: 4d1f184 (pipe walls, crowd) published to the live place after a three-player test.
