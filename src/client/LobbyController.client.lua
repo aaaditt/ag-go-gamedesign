@@ -355,8 +355,17 @@ end)
 -- it takes two taps: one slip of the thumb must not throw a race away
 local quit: TextButton
 local sureUntil = 0
+local nothingToLose = false -- the race is over: one tap will do
+Bus.on("finished", function()
+	nothingToLose = true
+end)
+for _, event in { "launch", "reset", "travel" } do
+	Bus.on(event, function()
+		nothingToLose = false
+	end)
+end
 quit = K.button(gui, "LEAVE", UDim2.fromOffset(92, 44), UDim2.new(1, -66, 0, 8), K.INK2, function()
-	if os.clock() < sureUntil then
+	if nothingToLose or os.clock() < sureUntil then
 		sureUntil = 0
 		quit.Text = "LEAVE"
 		leaveCourse()
