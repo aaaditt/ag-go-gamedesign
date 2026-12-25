@@ -425,21 +425,24 @@ local LIT = ColorSequence.new({
 	ColorSequenceKeypoint.new(0.501, Color3.new()),
 	ColorSequenceKeypoint.new(1, Color3.new()),
 })
-local LIT_ALPHA = NumberSequence.new({
-	NumberSequenceKeypoint.new(0, 0.66),
-	NumberSequenceKeypoint.new(0.06, 0.72),
-	NumberSequenceKeypoint.new(0.061, 1),
-	NumberSequenceKeypoint.new(0.88, 1),
-	NumberSequenceKeypoint.new(0.881, 0.7),
-	NumberSequenceKeypoint.new(1, 0.62),
-})
+local function edges(height: number): NumberSequence
+	local lip = height > 100 and 12 / height or 0.12 -- a tall card is no thicker than a tall button
+	return NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.66),
+		NumberSequenceKeypoint.new(lip / 2, 0.72),
+		NumberSequenceKeypoint.new(lip / 2 + 0.001, 1),
+		NumberSequenceKeypoint.new(1 - lip, 1),
+		NumberSequenceKeypoint.new(1 - lip + 0.001, 0.7),
+		NumberSequenceKeypoint.new(1, 0.62),
+	})
+end
 -- Makes any button look like a raised enamel key: light on the top edge, a dark lip below.
 -- Pressing swaps the two, so the key sinks. Leaves the button's own colour alone.
 function K.dress(b: TextButton, radius: number)
 	b.AutoButtonColor = false
 	local depth = K.frame(b, UDim2.fromScale(1, 1), UDim2.new(), Color3.new(1, 1, 1), radius)
 	depth.Name = "Depth"
-	local light = K.new("UIGradient", { Color = LIT, Transparency = LIT_ALPHA, Rotation = 90 }, depth) :: UIGradient
+	local light = K.new("UIGradient", { Color = LIT, Transparency = edges(b.Size.Y.Offset), Rotation = 90 }, depth) :: UIGradient
 	local glow = K.frame(b, UDim2.fromScale(1, 1), UDim2.new(), Color3.new(1, 1, 1), radius)
 	glow.Name = "Glow"
 	glow.BackgroundTransparency = 1

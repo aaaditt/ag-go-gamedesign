@@ -665,13 +665,9 @@ local function giftWords(data: any): string?
 	if data.daily then
 		return visitWords(data)
 	end
-	local finish, masks = Masks.finishById[data.finishId or ""], data.masks or {}
-	if finish and finish.pack then
-		return nil -- the shop says thank you itself
-	elseif finish then
-		return ("New mask finish: %s!"):format(finish.name)
-	elseif (data.gifts or 0) > 0 then
-		return ("Gifts collected: +%s coins!"):format(K.comma(data.gifts))
+	local masks = data.masks or {}
+	if data.finishId or (data.gifts or 0) > 0 then
+		return nil -- SHOP and REWARDS show these themselves
 	elseif #masks > 1 then -- a regular's first visit since there are masks
 		return ("%d masks are waiting for you. %s in a race!"):format(#masks, maskKey())
 	elseif #masks == 1 then
