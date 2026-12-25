@@ -74,6 +74,9 @@ local purse = K.frame(panel, UDim2.fromOffset(196, 46), UDim2.new(1, -340, 0, 5)
 K.edge(purse, 2)
 K.icon(purse, "coin", 32, UDim2.fromOffset(9, 7))
 local coinText = K.text(purse, "", 28, { Position = UDim2.fromOffset(50, 0), Size = UDim2.new(1, -60, 1, -2), FontFace = K.DISPLAY, TextColor3 = K.BRASS })
+local starPlate = K.frame(panel, UDim2.fromOffset(118, 46), UDim2.new(1, -470, 0, 5), K.INK, 23)
+K.edge(starPlate, 2)
+local starText = K.text(starPlate, "", 27, { Size = UDim2.new(1, 0, 1, -2), FontFace = K.DISPLAY, TextColor3 = K.BRASS, TextXAlignment = Enum.TextXAlignment.Center })
 local doneButton = K.button(panel, "DONE", UDim2.fromOffset(124, 50), UDim2.new(1, -124, 0, 3), K.CORAL, close)
 doneButton.TextSize = 27
 
@@ -247,10 +250,10 @@ local function turn(dt: number)
 	view.LightDirection = viewCam.CFrame:VectorToWorldSpace(Vector3.new(0.65, -0.9, -0.9))
 end
 
-local ratingPlate = K.frame(stage, UDim2.fromOffset(218, 40), UDim2.fromOffset(12, 12), K.INK, 8)
+local ratingPlate = K.frame(stage, UDim2.fromOffset(258, 40), UDim2.fromOffset(12, 12), K.INK, 8)
 K.edge(ratingPlate, 2)
-local ratingText = K.text(ratingPlate, "", 25, { Position = UDim2.fromOffset(12, 0), Size = UDim2.fromOffset(130, 38), FontFace = K.DISPLAY })
-local ratingDiff = K.text(ratingPlate, "", 25, { Position = UDim2.fromOffset(140, 0), Size = UDim2.fromOffset(68, 38), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Right })
+local ratingText = K.text(ratingPlate, "", 25, { Position = UDim2.fromOffset(12, 0), Size = UDim2.fromOffset(170, 38), FontFace = K.DISPLAY })
+local ratingDiff = K.text(ratingPlate, "", 25, { Position = UDim2.fromOffset(180, 0), Size = UDim2.fromOffset(68, 38), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Right })
 local showPlate = K.frame(stage, UDim2.fromOffset(170, 40), UDim2.new(1, -182, 0, 12), K.BRASS, 8)
 K.edge(showPlate, 2)
 K.text(showPlate, "SHOWPIECE", 25, { Size = UDim2.new(1, 0, 1, -2), FontFace = K.DISPLAY, TextColor3 = K.INK, TextXAlignment = Enum.TextXAlignment.Center })
@@ -294,7 +297,7 @@ local function drawStats(now: KartParts.Stats, would: KartParts.Stats?)
 		bar.value.TextColor3 = d == 0 and K.CREAM or d > 0 and K.GOOD or K.BAD
 	end
 	K.count(ratingText, now.rating, function(n)
-		return ("Rating %d"):format(n)
+		return ("Rig rating %d"):format(n)
 	end)
 	local d = would and would.rating - now.rating or 0
 	ratingDiff.Text = d == 0 and "" or ("%+d"):format(d)
@@ -397,10 +400,17 @@ local function trayFor(which: string): Tray
 			pot(p.id, p.name, p.color)
 		end
 		for _, p in Rivals.PRIZE_PAINTS do
-			pot(p.id, p.name, p.color)
+			if not p.pack then
+				pot(p.id, p.name, p.color)
+			end
 		end
 		for _, r in Rivals.list do
 			pot(r.id, r.paintName, r.color)
+		end
+		for _, p in Rivals.PRIZE_PAINTS do -- last, so nobody sees a gap where one is hidden
+			if p.pack then
+				pot(p.id, p.name, p.color)
+			end
 		end
 	else
 		for _, part in KartParts.bySlot[which] do
@@ -643,6 +653,10 @@ local function refreshParts(tray: Tray, card: any, levels: { [string]: number },
 	end
 end
 
+-- A paint from the shop is only here once it is yours: anywhere else it would be an advert
+local function packOwned(): boolean
+	return player:GetAttribute("StarterOwned") == true
+end
 local function paintInfo(id: string): (string, string, boolean, string)
 	for _, p in Rivals.STARTER_PAINTS do
 		if p.id == id then
@@ -650,7 +664,9 @@ local function paintInfo(id: string): (string, string, boolean, string)
 		end
 	end
 	local prize = Rivals.prizeById[id]
-	if prize then
+	if prize and prize.pack then
+		return prize.name, "It leaves two ribbons of light behind your rig.", packOwned(), packOwned() and "Yours" or ""
+	elseif prize then
 		local days = (player:GetAttribute("DaysVisited") :: number?) or 0
 		local medals = (player:GetAttribute("MedalTotal") :: number?) or 0
 		local duo = (player:GetAttribute("DuoRaces") :: number?) or 0
@@ -673,6 +689,8 @@ end
 
 local function refreshPaint(tray: Tray, card: any)
 	for id, c in tray.cards do
+		local prize = Rivals.prizeById[id]
+		c.button.Visible = not (prize and prize.pack) or packOwned()
 		local _, _, open, short = paintInfo(id)
 		c.button.BackgroundColor3 = open and K.PAPER or K.INK2
 		c.holder.BackgroundTransparency = open and 0 or 0.55
@@ -738,6 +756,7 @@ refresh = function()
 	noticeNews(levels)
 
 	K.count(coinText, coins)
+	starText.Text = ("★ %d"):format((player:GetAttribute("TotalStars") :: number?) or 0)
 	local saved = cards()
 	for i, tab in rigTabs do
 		local on = i == activeIndex()
@@ -826,7 +845,7 @@ local function queueDraw()
 		refresh()
 	end)
 end
-for _, attr in { "Coins", "OwnedJson", "CardsJson", "ActiveCard", "RivalWinsJson", "AdminUnlockAll" } do
+for _, attr in { "Coins", "OwnedJson", "CardsJson", "ActiveCard", "RivalWinsJson", "AdminUnlockAll", "TotalStars", "StarterOwned" } do
 	player:GetAttributeChangedSignal(attr):Connect(queueDraw)
 end
 
