@@ -320,6 +320,37 @@ Players.PlayerRemoving:Connect(function(player)
 	ready[player] = nil
 end)
 
+-- Slower rigs are lifted halfway to the best one here, so that driving decides (docs/19,
+-- 0.11). KartController drives with it. Bots don't count, and alone there is nobody to catch.
+local function lift(racers: { Player })
+	local best = 0
+	local own: { [Player]: number } = {}
+	for _, p in racers do
+		own[p] = (p:GetAttribute("StatTopSpeed") :: number?) or 1
+		best = math.max(best, own[p])
+	end
+	for p, top in own do
+		p:SetAttribute("LiftTop", best - top > 0.01 and top + (best - top) / 2 or 0)
+	end
+end
+local function unlift(player: Player)
+	if player:GetAttribute("LiftTop") then
+		player:SetAttribute("LiftTop", nil)
+	end
+end
+RaceState.onLeave(unlift)
+local function watchLift(player: Player)
+	player:GetAttributeChangedSignal("InGroupRace"):Connect(function()
+		if not player:GetAttribute("InGroupRace") then
+			unlift(player)
+		end
+	end)
+end
+Players.PlayerAdded:Connect(watchLift)
+for _, p in Players:GetPlayers() do
+	watchLift(p)
+end
+
 local function start(gate: Gate)
 	local id = gate.picked :: string
 	local racers: { Player } = {}
@@ -336,6 +367,7 @@ local function start(gate: Gate)
 		return
 	end
 	local heat = RaceState.startGroup(racers, id)
+	lift(racers) -- before anybody can launch: a lifted run sets no records
 	if #racers > 1 then -- a crew; somebody alone has the normal results buttons
 		crews[heat] = { heat = heat, answers = {}, gone = {}, endsAt = nil, racing = #racers }
 	end

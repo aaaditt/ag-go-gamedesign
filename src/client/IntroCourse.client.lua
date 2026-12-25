@@ -209,7 +209,7 @@ Bus.on("playMode", function(on: boolean)
 	arrive()
 end)
 player:GetAttributeChangedSignal("CourseId"):Connect(arrive)
-for _, event in { "launch", "openGarage", "openMap", "openGadgets" } do
+for _, event in { "launch", "openGarage", "openMap", "openGadgets", "openMasks", "openRewards", "openShop" } do
 	Bus.on(event, stop)
 end
 -- The input still does its own job: we only listen. Someone already busy while the course

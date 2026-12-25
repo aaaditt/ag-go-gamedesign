@@ -18,6 +18,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Bus = require(Shared:WaitForChild("ClientBus"))
 local Course = require(Shared:WaitForChild("Course"))
 local K = require(Shared:WaitForChild("UIKit"))
+local Masks = require(Shared:WaitForChild("Masks"))
 local Quality = require(Shared:WaitForChild("Quality"))
 local State = require(Shared:WaitForChild("DriveState"))
 local Tracks = require(Shared:WaitForChild("Tracks"))
@@ -378,8 +379,12 @@ local function readGround()
 	end
 end
 
+local function maskColor(): Color3? -- while its ability runs, everything burns in it
+	local worn = State.mask ~= "" and Masks.byId[State.maskId]
+	return worn and worn.color or nil
+end
 local function boostColor(): Color3
-	return Tuning.DriftColors[State.boostStage] or AMBER
+	return maskColor() or Tuning.DriftColors[State.boostStage] or AMBER
 end
 local function skidColor(): Color3
 	local c = Tuning.DriftColors[State.stage]
@@ -450,6 +455,27 @@ end
 Bus.on("skidBoost", boostSparks)
 Bus.on("trickLanded", function(count: number)
 	boostSparks(math.min(count, 3))
+end)
+Bus.on("maskUsed", function()
+	local color = maskColor()
+	if not color then
+		return
+	end
+	paint(skidSparks, color)
+	paint(ring, color:Lerp(WHITE, 0.4))
+	paint(slamRing, color:Lerp(WHITE, 0.4))
+	emitAll(skidSparks, 24)
+	emitAll(ring, 3)
+	if State.maskFlight then -- off the ground: it leaves a ring behind
+		emitAll(slamRing, 6)
+	end
+end)
+Bus.on("maskBurst", function()
+	paint(skidSparks, maskColor() or AMBER)
+	emitAll(skidSparks, 30)
+	emitAll(flames, 12)
+	fireUntil = os.clock() + 0.5
+	gust(0.8)
 end)
 Bus.on("crash", function() -- its sparks, and a bump's, are in HitFx
 	paint(ring, dustColor)
@@ -733,7 +759,8 @@ RunService.RenderStepped:Connect(function(dt)
 	end
 
 	-- flames
-	local burning = State.boost > 0 or os.clock() < fireUntil
+	local using = maskColor()
+	local burning = State.boost > 0 or using ~= nil or os.clock() < fireUntil
 	switch(flames, burning)
 	switch(flameTrails, burning and settle == 0)
 	put(glow, "Enabled", burning and fancy)
