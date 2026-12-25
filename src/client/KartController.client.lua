@@ -9,6 +9,7 @@
 --           Space = launch charge at start, GLIDE while airborne
 --           R = back on the road · hold R = restart
 
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -535,7 +536,9 @@ local function onPad(input: InputObject)
 		local x = input.Position.X
 		padState.steer = math.abs(x) > 0.15 and x or 0
 	else
-		padState.down[input.KeyCode] = input.UserInputState ~= Enum.UserInputState.End
+		-- an A that presses a menu button doesn't build steam as well
+		local forMenu = input.KeyCode == Enum.KeyCode.ButtonA and GuiService.SelectedObject ~= nil
+		padState.down[input.KeyCode] = input.UserInputState ~= Enum.UserInputState.End and not forMenu
 	end
 end
 UserInputService.InputBegan:Connect(onPad)

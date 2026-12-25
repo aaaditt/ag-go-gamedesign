@@ -1,8 +1,10 @@
 --!strict
 -- Event list for the loaded course, on the right of the start line.
 
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Challenges = require(Shared:WaitForChild("Challenges"))
@@ -40,6 +42,11 @@ local function pick(def: Challenges.ChallengeDef)
 	chosen = def.id
 	setChallengeRemote:FireServer(def.id)
 	Bus.fire("challenge", def)
+end
+
+-- where a gamepad starts in the list, and comes back to after it is redrawn
+local function start(): GuiObject?
+	return rows:FindFirstChild("Start", true) :: GuiObject?
 end
 
 local draw: () -> ()
@@ -81,19 +88,26 @@ local function drawOne(trackId: string, double: boolean)
 			pick(ladder[i])
 		end
 		draw()
+		K.select(start())
 	end
 	local bar = K.frame(rows, UDim2.new(1, 0, 0, 84), UDim2.new())
 	bar.LayoutOrder = 2
 	K.button(bar, "<", UDim2.new(0.5, -5, 1, 0), UDim2.new(), K.INK3, function()
 		step(-1)
 	end).TextSize = 44
-	K.button(bar, ">", UDim2.new(0.5, -5, 1, 0), UDim2.new(0.5, 5, 0, 0), K.INK3, function()
+	local onward = K.button(bar, ">", UDim2.new(0.5, -5, 1, 0), UDim2.new(0.5, 5, 0, 0), K.INK3, function()
 		step(1)
-	end).TextSize = 44
+	end)
+	onward.TextSize = 44
+	onward.Name = "Start"
 end
 
 -- closed cards are 58 high, the chosen one 112: 5 * 58 + 112 + gaps = 432
 function draw()
+	local selected = GuiService.SelectedObject
+	if selected and selected:IsDescendantOf(rows) then -- it is about to go, and wouldn't let go by itself
+		GuiService.SelectedObject = nil
+	end
 	K.clear(rows)
 	local trackId = Course.idOf(player)
 	local rating = (player:GetAttribute("Rating") :: number?) or 0
@@ -111,10 +125,14 @@ function draw()
 	local few = not showAll and ((player:GetAttribute("TotalStars") :: number?) or 0) < NEW
 	panel.Size = UDim2.fromOffset(340, few and 236 or 500)
 	if few then
-		K.button(rows, "MORE EVENTS", UDim2.new(1, 0, 0, 52), UDim2.new(), K.INK3, function()
+		local pad = UserInputService.PreferredInput == Enum.PreferredInput.Gamepad
+		local more = K.button(rows, pad and "D-PAD: MORE EVENTS" or "MORE EVENTS", UDim2.new(1, 0, 0, 52), UDim2.new(), K.INK3, function()
 			showAll = true
 			draw()
-		end).LayoutOrder = 99
+			K.select(start())
+		end)
+		more.LayoutOrder = 99
+		more.Name = "Start"
 	end
 	for i, def in Challenges.ladderFor(trackId) do
 		if few and def.id ~= chosen then
@@ -128,6 +146,9 @@ function draw()
 		local back = on and K.INK3 or K.INK2
 		local b = K.new("TextButton", { Size = UDim2.new(1, 0, 0, on and 112 or 58), LayoutOrder = i, BackgroundColor3 = back, Text = "", AutoButtonColor = not locked }, rows) :: TextButton
 		K.corner(b, 10)
+		if on and not few then
+			b.Name = "Start"
+		end
 		if on then
 			K.new("UIStroke", { Color = K.BRASS, Thickness = 3, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, b)
 		end
@@ -196,7 +217,18 @@ for _, attr in { "Rating", "StarsJson", "BestTimesJson", "AdminUnlockAll" } do
 	player:GetAttributeChangedSignal(attr):Connect(redraw)
 end
 workspace:GetAttributeChangedSignal("WeeklyCourse"):Connect(redraw)
+-- The d-pad steps onto the list, B or a choice steps off it. Nothing else may stay selected
+-- on the way to a race: the stick would steer an unseen cursor, and A could press LEAVE.
+local DPAD = { [Enum.KeyCode.DPadUp] = true, [Enum.KeyCode.DPadDown] = true, [Enum.KeyCode.DPadLeft] = true, [Enum.KeyCode.DPadRight] = true }
+UserInputService.InputBegan:Connect(function(input)
+	if DPAD[input.KeyCode] and panel.Visible and not GuiService.SelectedObject then
+		GuiService.SelectedObject = start()
+	end
+end)
+UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(redraw)
+
 Bus.on("playMode", function(active: boolean)
+	GuiService.SelectedObject = nil
 	inPlay = active
 	panel.Visible = active and not player:GetAttribute("InGroupRace")
 	if active and not player:GetAttribute("InGroupRace") then
@@ -207,6 +239,7 @@ Bus.on("playMode", function(active: boolean)
 end)
 for _, event in { "chargeStart", "launch" } do -- steam is building: show them the grid
 	Bus.on(event, function()
+		GuiService.SelectedObject = nil
 		panel.Visible = false
 	end)
 end

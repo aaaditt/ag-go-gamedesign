@@ -464,3 +464,12 @@ centre-line dashes, or reduce `BOT_COUNT`.
   to the defaults for about an hour and three quarters (nobody had visited). `LightingStyle` can't be
   set by a script either. `execute_luau` can do both, so trying a property there proves nothing.
   The test helpers now report every script error, and the last build is looked at before publishing.
+- 2026-12-25: f67554c (the sky fix) published over the live place at 04:53 UTC.
+- 2026-12-25: **Gamepad: nothing unseen stays selected.** The yard's RACE button stayed selected on the
+  start line, so the stick would move a hidden cursor and A would press a button instead of only
+  building steam. The selection is now dropped on entering or leaving play and at launch, and an A that
+  presses a button builds no steam. The event list can be reached with the d-pad (it couldn't be
+  before) and lets go once an event is chosen.
+  Tested with sent d-pad presses, and Return in place of A: list opened, moved through, event chosen,
+  race started; e1t3 finished. Studio reports no pad, so A itself, the stick, the triggers and the
+  gamepad wording are not tested.
