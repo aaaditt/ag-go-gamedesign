@@ -22,6 +22,7 @@ local Jobs = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Jobs
 local Masks = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Masks"))
 local Rewards = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Rewards"))
 local Bots = require(script.Parent:WaitForChild("Bots"))
+local Pack = require(script.Parent:WaitForChild("Pack"))
 local RaceState = require(script.Parent:WaitForChild("RaceState"))
 local SaveRules = require(script.Parent:WaitForChild("SaveRules"))
 local Gadgets = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Gadgets"))
@@ -177,6 +178,7 @@ local function publish(player: Player)
 	player:SetAttribute("MedalsJson", HttpService:JSONEncode(medals))
 	player:SetAttribute("MedalTotal", medalTotal)
 	player:SetAttribute("Finishes", p.finishes)
+	player:SetAttribute("RaceForm", p.form)
 	player:SetAttribute("StarterOwned", p.grants.starter == true)
 	player:SetAttribute("MasksJson", HttpService:JSONEncode(SaveRules.unlockedMasks(p)))
 	player:SetAttribute("FinishesJson", HttpService:JSONEncode(SaveRules.ownedFinishes(p, isVip(player))))
@@ -1011,6 +1013,9 @@ reportFinishRemote.OnServerEvent:Connect(function(player, success, styleClaim)
 	SaveRules.earn(p, ledger, coins, "Gameplay", def.mode)
 	p.lastCourse = def.trackId
 	local races = def.mode == "GrandRace" or def.mode == "Duel" or def.mode == "Showdown"
+	if races and home and not tainted then -- the next rivals are picked to be a match
+		p.form = Pack.learn(p.form, (def.par :: { number })[3] / Pack.CLEAN, driven)
+	end
 	local newCourse = success and not p.jobs.courses[def.trackId]
 	local work = SaveRules.work(p, {
 		finish = success and 1 or 0,

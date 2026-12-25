@@ -20,6 +20,11 @@ Pack.FIELD = { 0.965, 0.93, 0.88, 0.82, 0.76, 0.7 } -- the rest, best first
 Pack.FORM = 0.02 -- how much better or worse a rival may be on the day
 Pack.NEWCOMER = 0.15 -- slower for someone without stars...
 Pack.GROWN = 15 -- ...and not at all from this many
+Pack.CLEAN = 0.96 -- gold is this much of a clean run (Challenges.GOLD)
+Pack.MATCH = 0.985 -- once a racer's own pace is known, the nemesis is this much of it...
+Pack.HELP = 0.2 -- ...and less for those below a clean run, by this much of what they lack
+Pack.LEARN = 0.4 -- how much the latest race counts towards that pace
+Pack.KNOWN = { 0.7, 1.3 } -- paces believed; 1 is a clean run
 Pack.WORLD_TOP = { 1, 1.06, 1.12, 1.18 } -- the top-speed stat a world expects
 Pack.RIG_SHARE = 0.6 -- how much of a better rig than that its rivals match
 Pack.FIGHTERS = 3 -- rivals fighting each racer
@@ -157,6 +162,22 @@ function Pack.lineUp(rival: Rival, dist: number)
 	rival.react = quick and math.random() * 0.12 or 0.1 + math.random() * 0.3
 	rival.surge = quick and 143 + math.random() * 9 or 116 + math.random() * 22
 	rival.hold = quick and 0.95 + math.random() * 0.4 or 0.7 + math.random() * 0.35
+end
+
+-- What a race says about somebody's pace. `form` 0: nothing known yet.
+function Pack.learn(form: number, clean: number, seconds: number): number
+	local pace = math.clamp(clean / math.max(seconds, 1), Pack.KNOWN[1], Pack.KNOWN[2])
+	return form <= 0 and pace or form + (pace - form) * Pack.LEARN
+end
+
+-- How much better or worse than usual a field should be for this racer. It is settled before
+-- the start: nobody speeds up in a race because somebody is winning it.
+function Pack.shadeFor(form: number, stars: number, rig: number): number
+	if form <= 0 then
+		return -Pack.NEWCOMER * math.max(0, 1 - stars / Pack.GROWN)
+	end
+	local pace = math.clamp(form, Pack.KNOWN[1], Pack.KNOWN[2])
+	return pace * (Pack.MATCH - Pack.HELP * math.max(1 - pace, 0)) / rig - Pack.NEMESIS
 end
 
 -- `shade`: an event may want its rival a little easier or harder
@@ -380,7 +401,7 @@ function Pack.step(field: Field, racers: { Racer }, now: number, dt: number)
 			end
 		end
 
-		local low, high = (mark and Pack.EFFORT[1] or Pack.BACK_EFFORT) * profile.clean, Pack.EFFORT[2]
+		local low, high = (mark and Pack.EFFORT[1] or Pack.BACK_EFFORT) * profile.clean, Pack.EFFORT[2] * math.max(rival.skill, 1)
 		local clear, leading = math.huge, false -- studs to the nearest racer; in front of any?
 		for _, racer in racers do
 			clear = math.min(clear, math.abs(d - racer.dist))

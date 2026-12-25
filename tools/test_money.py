@@ -49,6 +49,7 @@ def build() -> str:
     files = {f"Shared/{n}": ROOT / f"src/shared/{n}.lua" for n in SHARED}
     files |= {f"Shared/Routes/{p.stem}": p for p in (ROOT / "src/shared/Routes").glob("*.lua")}
     files["Server/SaveRules"] = ROOT / "src/server/SaveRules.lua"
+    files["Server/Pack"] = ROOT / "src/server/Pack.lua"
     services = {"Server/DataService": "DataService", "Server/MonetizationService": "MonetizationService"}
     out = "local current\n" + head + "local disk, meta, modules = {}, {}, {}\n" + BEFORE
 

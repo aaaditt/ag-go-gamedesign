@@ -34,6 +34,7 @@ export type Profile = {
 	milestones: number, -- medal milestones already paid
 	launches: number,
 	finishes: number, -- events finished
+	form: number, -- how quick this racer is, 1 being a clean run; 0 until the first race (Pack.learn)
 	raced2: boolean, -- has started another race after finishing one
 	receipts: { string }, -- the last purchases granted, so none is granted twice
 	dailyStreak: number, -- days visited; a missed day takes nothing away
@@ -91,6 +92,7 @@ function SaveRules.default(): Profile
 		milestones = 0,
 		launches = 0,
 		finishes = 0,
+		form = 0,
 		raced2 = false,
 		receipts = {},
 		dailyStreak = 0,
@@ -325,7 +327,7 @@ function SaveRules.fromSaved(saved: any, today: number): Profile
 		end
 	end
 	local new = SaveRules.default()
-	for _, k in { "coins", "activeCard", "xp", "milestones", "launches", "finishes", "dailyStreak", "lastDailyDay" } do
+	for _, k in { "coins", "activeCard", "xp", "milestones", "launches", "finishes", "form", "dailyStreak", "lastDailyDay" } do
 		(p :: any)[k] = number((p :: any)[k], 0) or (new :: any)[k]
 	end
 	for _, k in { "partLevels", "rivalWins", "stars", "bestTimes", "bestStyle", "duos" } do

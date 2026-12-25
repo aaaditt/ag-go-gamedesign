@@ -435,10 +435,20 @@ local lines = 0
 for _, m in ui.sent do if m[1] == old and m[2].text:find("masks are waiting") then lines += 1 end end
 check("old: one line about them", lines, 1)
 c = has(old)
+check("old: pace not known yet", old:GetAttribute("RaceForm"), 0)
+race(old, 50, 1, "e1t1_race")
+local pace = 44 / 0.96 / 50
+check("one race tells a pace", math.abs(old:GetAttribute("RaceForm") - pace) < 1e-6)
+race(old, 90, nil, "e1t1_cogs")
+check("a detour for cogs doesn't", math.abs(old:GetAttribute("RaceForm") - pace) < 1e-6)
+race(old, 1, 1, "e1t1_race")
+check("nobody is believed beyond reason", old:GetAttribute("RaceForm") > pace and old:GetAttribute("RaceForm") <= 1.3)
+check("a damaged pace is forgotten", { Rules.fromSaved(oldSave({ form = 0 / 0 }), TODAY).form, Rules.fromSaved(oldSave({ form = "x" }), TODAY).form, Rules.fromSaved(oldSave({ form = 1.1 }), TODAY).form }, { 0, 0, 1.1 })
 r = race(old)
-check("old: a finish pays", { has(old) > c, old:GetAttribute("Finishes") }, { true, 58 })
+check("old: a finish pays", { has(old) > c, old:GetAttribute("Finishes") }, { true, 61 })
 leave(old)
-check("old: saved as it was, plus the new", { disk.p_202.finishes, disk.p_202.receipts, disk.p_202.ownedParts.from_later, disk.p_202.mask }, { 58, { "a", "b" }, true, "bullfrog" })
+check("old: saved as it was, plus the new", { disk.p_202.finishes, disk.p_202.receipts, disk.p_202.ownedParts.from_later, disk.p_202.mask }, { 61, { "a", "b" }, true, "bullfrog" })
+check("old: the pace is saved", disk.p_202.form > 0)
 disk.p_303 = "broken"
 local broken = join(303)
 advance(10)

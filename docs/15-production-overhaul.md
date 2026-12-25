@@ -516,3 +516,9 @@ centre-line dashes, or reduce `BOT_COUNT`.
 - 2026-12-25 18:19 UTC: a43ec0c published: no Robux prompt without a loaded save, saves every minute (was three), longer last write, tools/test_money.py. Tested: 600 stress runs, a purchase during a pretend outage in Studio, three-player race and rematch.
 - 2026-12-25: tools/test_money.py now covers the starter pack too: 400 runs, 35,416 purchases, 7,729 crashes, 1,095 packs, nothing lost or doubled; of four bugs put in on purpose three were caught, the fourth (asking only once) is healed by the next visit. Closed: 'a mask change mid-race is ignored' can't be reached, launching closes the mask picker and the shop. Tests and docs only: the live game needs no update.
 - 2026-12-26: a pass bought just before leaving is asked about once more 45 s after they return, so the starter pack and VIP arrive in that same visit. Failing test first, then 400 stress runs passed. Outside Studio only; goes live with the next publish (three-player test first).
+- 2026-12-26: **Rivals who match you.** The first live saves showed somebody winning nearly every race in a first sitting (three stars on
+  all eight events, about 6% under our gold times). The lead rival was fixed at 6% over gold, and slower still for newcomers. Now each race
+  tells the save a pace (`form`, attribute `RaceForm`; `Pack.learn`), and the next field is picked to match it (`Pack.shadeFor`). It is
+  settled before the start: nobody speeds up because somebody is winning. `tools/packsim.py` races pretend people against the real Pack:
+  a quick one won 100% of races before and 75% now, a slow one 15% before and 54% now. Not yet raced in Studio, NOT LIVE: next publish,
+  after a real race there and the three-player test.

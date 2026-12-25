@@ -27,7 +27,6 @@ local MAX_BOTS = 7
 local USUAL_CRUISE = 47
 local WORLD_PACE = { 1, 1.06, 1.12, 1.18 }
 local PEACE = 3 -- stars; rivals leave anyone with fewer alone, so the first race is only driving
-local GOLD_SHARE = 0.96 -- gold is this much of a clean run (Challenges.GOLD)
 local SEND_EVERY = 1 / 15
 local PAD_HALF = 25 -- the line ends mid finish pad; racers are home at its near edge
 
@@ -147,7 +146,7 @@ local function profileOf(courseId: string, track: Instance, line: SplineUtil.Spl
 		end
 	end
 	local par = Challenges.byId[courseId .. "_race"].par :: { number }
-	local profile = Pack.profile(line, pads, flights, par[3] / GOLD_SHARE)
+	local profile = Pack.profile(line, pads, flights, par[3] / Pack.CLEAN)
 	profiles[line] = profile
 	return profile
 end
@@ -158,29 +157,32 @@ function Bots.setUp(heat: RaceState.Heat, config: Config)
 	if not line then
 		return
 	end
-	local first, stars, top, members, newest = 0, 0, 0, 0, math.huge
+	local first, top, members, newest = 0, 0, 0, math.huge
 	for player, place in heat.members do
 		first = math.max(first, place)
 		local has = (player:GetAttribute("TotalStars") :: number?) or 0
-		stars += has
 		newest = math.min(newest, has)
 		top += (player:GetAttribute("StatTopSpeed") :: number?) or 1
 		members += 1
 	end
-	stars /= math.max(members, 1)
 	top = members > 0 and top / members or 1
 	local def = Tracks.byId[heat.courseId]
 	local count = math.clamp(config.count, 0, MAX_BOTS)
-	-- the same rivals for everybody in the heat: easier while its racers are new, easier or
-	-- harder as the event asks, in rigs about as good as theirs
-	local shade = -Pack.NEWCOMER * math.max(0, 1 - stars / Pack.GROWN)
+	-- the same rivals for everybody in the heat: as quick as its racers have shown themselves to
+	-- be, easier while they are new, easier or harder as the event asks, in rigs about as good
+	local usualTop = Pack.WORLD_TOP[def.world] or 1
+	local rig = 1 + (usualTop + (top - usualTop) * Pack.RIG_SHARE - 1) * Tuning.DownhillStatShare
+	local shade = 0
+	for player in heat.members do
+		local form = (player:GetAttribute("RaceForm") :: number?) or 0
+		shade += Pack.shadeFor(form, (player:GetAttribute("TotalStars") :: number?) or 0, rig) / members
+	end
 	if config.cruiseOverride then
 		local usual = USUAL_CRUISE * (WORLD_PACE[def.world] or 1) * (1 + 0.02 * (def.order - 1))
 		shade += (config.cruiseOverride / usual - 1) * 0.5
 	end
 	local field = Pack.newField(profileOf(heat.courseId, course.track, line), count, def.world, shade)
-	local usualTop = Pack.WORLD_TOP[def.world] or 1
-	field.rig = 1 + (usualTop + (top - usualTop) * Pack.RIG_SHARE - 1) * Tuning.DownhillStatShare
+	field.rig = rig
 	field.gentle = config.peaceful == true or newest < PEACE
 	local grid: BotGrid = {
 		line = line,
