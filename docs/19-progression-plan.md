@@ -26,7 +26,7 @@ copies printed below are the first draft.
 2. **Hop and Float follow the road.** While a flight started by a mask lasts, `KartController` bends the heading along the road and
    clamps the sideways position to the road's half width less 3 studs; steering still moves the rig within that. WP2 test: 50 presses at
    random places on each course, at most 2% rescues.
-3. **Look ahead.** If a loop, pipe, barrel, jump ramp, gap or cannon lies within `Masks.LOOK_AHEAD` (300 studs) ahead, or the rig is on one, Hop and Float
+3. **Look ahead.** (As built: `MaskFlight.mayFly` tries three heights, `Masks.RISES`, and only then dashes; the dial shows beforehand which it will be. There is no fixed 300 studs.) If a loop, pipe, barrel, jump ramp, gap or cannon lies within `Masks.LOOK_AHEAD` (300 studs) ahead, or the rig is on one, Hop and Float
    become `Masks.INSTEAD` (a dash). Needs a lookup for ramps and gaps; build it once per course.
 4. **Bullfrog is the first mask** (rank 3 or three finishes); The Hare comes at 12 stars. **Old Ram** bursts stacks: each adds 0.4 s of charge, up to 2 s, with a loud, visible burst.
    Wherever a text below says "The Hare" for the first mask, it is Bullfrog.

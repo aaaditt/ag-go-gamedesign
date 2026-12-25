@@ -499,3 +499,14 @@ centre-line dashes, or reduce `BOT_COUNT`.
   darker, so the rig has form from every angle. Map: one drawn road instead of dots between courses, and a
   course shows its row of medal lamps only once it has a medal.
 - 2026-12-25 09:07 UTC: c585e9d (Workshop light, map road) published after a three-player test.
+- 2026-12-25: **Progression** (branch `progression`, plan in docs/19): eight masks with abilities, daily and
+  weekly jobs, playtime gifts, a visit ladder that waits when a day is missed, ranks with rewards, a shop
+  with 10 toppers and 8 trails for coins, mask finishes, Robux items that stay hidden until their products exist
+  (docs/20), the own rig parked in the yard, results told one thing at a time.
+  Tested in Studio: an old save keeps everything; repeated claims and purchases pay once; a new player's
+  first race; iPhone 7 size; twelve races over nine courses with all eight masks, no respawns or script errors;
+  three clients voted, raced e4t3 with the group lift and started a rematch.
+  Not tested: live saves with the new fields, a real phone or gamepad, more than three players, sound by ear,
+  and any Robux purchase (no products exist yet).
+- 2026-12-25: found on the way, and live until now: after the first race nobody could jump in the yard.
+  The kart took the rider's jump away and never gave it back.
