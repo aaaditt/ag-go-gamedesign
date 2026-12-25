@@ -126,13 +126,38 @@ TweenService:Create(glow, TweenInfo.new(1.1, Enum.EasingStyle.Sine, Enum.EasingD
 K.wiggleOn(race, K.icon(race, "flag", 42, UDim2.fromOffset(28, 26)))
 local raceText = K.text(race, "", 34, { Position = UDim2.fromOffset(84, 15), Size = UDim2.new(1, -102, 0, 38), FontFace = K.DISPLAY })
 local raceWhere = K.text(race, "", 22, { Position = UDim2.fromOffset(84, 51), Size = UDim2.new(1, -102, 0, 26), FontFace = K.BODY_BOLD, TextTruncate = Enum.TextTruncate.AtEnd })
-local goal = K.text(gui, "", 22, { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -20), Size = UDim2.fromOffset(640, 30), FontFace = K.BODY_BOLD, TextXAlignment = Enum.TextXAlignment.Center })
-local goalEdge = K.new("UIStroke", { Color = K.INK, Thickness = 3 }, goal) :: UIStroke
+-- What to aim for, just above the sign. When it is a part you can pay for, the line is a
+-- button to the Workshop (which opens at that same part), with a small arrow to say so.
+local GOAL_H, FINGER = 30, 44 -- the line itself, and the least a thumb can hit on the screen
+local buyable = false
+local goal = K.new("TextButton", { AnchorPoint = Vector2.new(0.5, 1), Size = UDim2.fromOffset(0, GOAL_H), AutomaticSize = Enum.AutomaticSize.X, BackgroundTransparency = 1, Text = "", AutoButtonColor = false, Active = false, Selectable = false }, gui) :: TextButton
+local goalRow = K.list(goal, 12, Enum.FillDirection.Horizontal)
+goalRow.VerticalAlignment = Enum.VerticalAlignment.Bottom
+local goalText = K.text(goal, "", 22, { Size = UDim2.fromOffset(0, GOAL_H), AutomaticSize = Enum.AutomaticSize.X, FontFace = K.BODY_BOLD, TextXAlignment = Enum.TextXAlignment.Center })
+local goalEdge = K.new("UIStroke", { Color = K.INK, Thickness = 3 }, goalText) :: UIStroke
+local goalArrow = K.frame(goal, UDim2.fromOffset(18, GOAL_H), UDim2.new())
+goalArrow.LayoutOrder = 1
+goalArrow.Visible = false
+for _, s in { -1, 1 } do
+	local leg = K.shape(goalArrow, 9, GOAL_H / 2 + 1 + s * 4, 15, 5, K.BRASS, 2, -s * 45)
+	K.new("UIStroke", { Color = K.INK, Thickness = 2 }, leg)
+end
+K.wiggleOn(goal, goalArrow)
+goal.Activated:Connect(function()
+	if buyable and not going then
+		Bus.fire("uiClick")
+		Bus.fire("openGarage")
+	end
+end)
 K.fit(goal)
 local function placeGoal() -- just above the sign, whatever size the sign is
 	goal.Position = UDim2.new(0.5, 0, 1, -28 - race.AbsoluteSize.Y)
+	-- it grows upwards only: the words stay where they are and RACE is never covered
+	local scale = goal:FindFirstChildOfClass("UIScale") :: UIScale
+	goal.Size = UDim2.fromOffset(0, buyable and math.max(math.ceil(FINGER / scale.Scale), GOAL_H) or GOAL_H)
 end
 race:GetPropertyChangedSignal("AbsoluteSize"):Connect(placeGoal)
+;(goal:FindFirstChildOfClass("UIScale") :: UIScale):GetPropertyChangedSignal("Scale"):Connect(placeGoal)
 placeGoal()
 local function drawRace()
 	if going then
@@ -142,7 +167,11 @@ local function drawRace()
 	named = nextUp()
 	raceText.Text = new and "FIRST RACE" or "RACE"
 	raceWhere.Text = ("%s, %s"):format(Tracks.byId[named.trackId].name, named.name)
-	goal.Text = new and "Roll down the hill. Be first to the bottom. That's the job." or Goals.line(player)
+	goalText.Text = new and "Roll down the hill. Be first to the bottom. That's the job." or Goals.line(player)
+	local part = not new and Goals.nextPart(player) or nil -- the part that line names
+	buyable = part ~= nil and part.cost <= ((player:GetAttribute("Coins") :: number?) or 0)
+	goal.Active, goal.Selectable, goalArrow.Visible = buyable, buyable, buyable
+	placeGoal()
 end
 
 local queued = false
@@ -184,8 +213,8 @@ local function update()
 		drawRace()
 		race.Position = RACE_AT + UDim2.fromOffset(0, 190)
 		K.spring(race, 0.45, { Position = RACE_AT })
-		goal.TextTransparency, goalEdge.Transparency = 1, 1
-		K.tween(goal, 0.6, { TextTransparency = 0 })
+		goalText.TextTransparency, goalEdge.Transparency = 1, 1
+		K.tween(goalText, 0.6, { TextTransparency = 0 })
 		K.tween(goalEdge, 0.6, { Transparency = 0 })
 	end
 end

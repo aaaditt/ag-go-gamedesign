@@ -198,6 +198,7 @@ RunService.Heartbeat:Connect(function(dt)
 		context.Enabled = listening
 	end
 	glide.show(racing and not Prompts.onTouch())
+	keyHint.Visible = State.maskReady -- the key only shows when pressing it does something
 	local d = def
 	if not (racing and d) then
 		InputState.racerAhead = false

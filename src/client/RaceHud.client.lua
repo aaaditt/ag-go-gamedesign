@@ -89,7 +89,10 @@ for i = 1, ROWS do
 		gap = K.text(f, "", 16, { Position = UDim2.new(1, -68, 0, 0), Size = UDim2.new(0, 60, 1, 0), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Right }),
 	}
 end
--- Five rows are too small to read on a phone: there, only you and the two beside you, larger
+-- under the first row, when places are left out between it and the next one
+local skipLine = K.frame(rows[1].frame, UDim2.new(1, -16, 0, 2), UDim2.new(0, 8, 1, 1), K.BRASS, 1)
+skipLine.Visible = false
+-- Five rows are too small to read on a phone: there, only three, larger
 local shown = ROWS
 local PHONE_ROWS, PHONE_ROW_H = 3, 46
 Prompts.watch(function()
@@ -212,9 +215,12 @@ local function drawPlace(place: number, total: number, now: number)
 end
 
 local function drawStandings(place: number)
-	local first = math.clamp(place - shown // 2, 1, math.max(#order - shown + 1, 1))
+	-- the leader always has the top row; the rest of the rows stay around you
+	local others = shown - 1
+	local from = math.clamp(place - others // 2, 2, math.max(#order - others + 1, 2))
+	skipLine.Visible = from > 2
 	for i, row in rows do
-		local rank = first + i - 1
+		local rank = i == 1 and 1 or from + i - 2
 		local racer = i <= shown and order[rank] or nil
 		row.frame.Visible = racer ~= nil and #order > 1
 		if not racer then
@@ -224,6 +230,7 @@ local function drawStandings(place: number)
 		row.frame.BackgroundColor3 = mine and K.TEAL or K.INK
 		row.frame.BackgroundTransparency = mine and 0.05 or 0.15
 		row.rank.Text = tostring(rank)
+		row.rank.TextColor3 = rank == 1 and K.BRASS or K.CREAM
 		row.chip.BackgroundColor3 = racer.color
 		row.name.Text = racer.name
 		row.name.TextColor3 = racer.nemesis and K.CORAL or K.CREAM

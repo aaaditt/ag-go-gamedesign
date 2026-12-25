@@ -34,6 +34,10 @@ for i, a in BAY_ANGLES do
 end
 Fair.BAYS = bays
 
+-- Where each player's own rig stands, seen by nobody else (client/OwnRig builds it): left of
+-- the way to the race gate, nose to the spawn. On the floor, -Z is the way the rig faces.
+local HOME = CFrame.lookAt(v(-17.2, 0, 19.5), v(-17.2, 0, 30)) -- further left or nearer and the dock covers it
+
 -- ============ the stage ============
 local STAGE = v(-38, 0, 8.5) -- far enough left to leave the workshop gate clear from spawn
 local function stage(lobby: Folder, anchor: BasePart)
@@ -269,8 +273,9 @@ local function pad(lobby: Folder, x: number, z: number, width: number, rise: num
 end
 
 local function toys(lobby: Folder)
-	pad(lobby, -14, 26, 7, 22)
-	drum(lobby, "BounceDot", v(-14, 0.68, 26), 0.08, 3, Kit.CREAM, M.Fabric)
+	-- behind the cannon: across the avenue is where your own rig stands
+	pad(lobby, 15.5, 7.5, 7, 22)
+	drum(lobby, "BounceDot", v(15.5, 0.68, 7.5), 0.08, 3, Kit.CREAM, M.Fabric)
 
 	local cushion = v(-15.5, 0, -13)
 	pad(lobby, 14, 26, 6, 30, cushion + v(0, 5, 0))
@@ -285,9 +290,9 @@ local function toys(lobby: Folder)
 		part(lobby, "CannonLip", v(0.8, 2.3, 2.3), tube * at(0, 0, -3) * CFrame.Angles(0, math.rad(90), 0), Kit.INK, M.Metal, Kit.CYL)
 		solid(lobby, "CannonFoot", v(2.2, 1.4, 3), aim * at(s * 4.6, 0.7, 0.8), Kit.IRON, M.Metal)
 	end
-	for _, s in { -1, 1 } do
-		local sign = part(lobby, "ToySign", v(7, 1.7, 0.3), at(s * 14, 1, 31.2) * CFrame.Angles(math.rad(-30), 0, 0), Kit.INK, M.Metal) -- in front: the barrels hid it
-		Kit.label(sign, Enum.NormalId.Back, s < 0 and "BOUNCE" or "STEAM CANNON", Kit.CREAM)
+	for words, spot in { BOUNCE = v(15.5, 1, 12.7), ["STEAM CANNON"] = v(14, 1, 31.2) } do -- in front: the barrels hid it
+		local sign = part(lobby, "ToySign", v(7, 1.7, 0.3), at(spot) * CFrame.Angles(math.rad(-30), 0, 0), Kit.INK, M.Metal)
+		Kit.label(sign, Enum.NormalId.Back, words, Kit.CREAM)
 	end
 
 	-- the steam organ: one floor key per pipe, a major scale
@@ -350,7 +355,8 @@ function Fair.build(lobby: Folder, anchor: BasePart)
 		bay(lobby, i)
 	end
 	stalls(lobby)
-	workbench(lobby, CFrame.lookAt(v(-22, 0, 19.5), v(0, 0, 34)), "BATHTUB + KITE")
+	part(lobby, "HomeBay", Vector3.one, HOME, Kit.INK).Transparency = 1
+	workbench(lobby, CFrame.lookAt(v(-17.2, 0, 6), v(-17.2, 0, 30)), "BATHTUB + KITE") -- behind your own rig
 	workbench(lobby, CFrame.lookAt(v(22, 0, 19.5), v(0, 0, 34)), "PIANO ON WHEELS")
 	for _, s in { -1, 1 } do
 		for _, z in { 12, -4, -20, -42 } do
