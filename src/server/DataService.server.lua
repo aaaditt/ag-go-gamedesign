@@ -43,6 +43,8 @@ local selectGadgetRemote = remote("SelectGadget")
 local selectMaskRemote = remote("SelectMask")
 local selectFinishRemote = remote("SelectFinish")
 local buyFinishRemote = remote("BuyFinish")
+local buyExtraRemote = remote("BuyExtra")
+local selectExtraRemote = remote("SelectExtra")
 local claimGiftRemote = remote("ClaimGift")
 
 local buyPartRemote = Instance.new("RemoteEvent")
@@ -178,6 +180,9 @@ local function publish(player: Player)
 	player:SetAttribute("StarterOwned", p.grants.starter == true)
 	player:SetAttribute("MasksJson", HttpService:JSONEncode(SaveRules.unlockedMasks(p)))
 	player:SetAttribute("FinishesJson", HttpService:JSONEncode(SaveRules.ownedFinishes(p, isVip(player))))
+	player:SetAttribute("ExtrasJson", HttpService:JSONEncode(SaveRules.ownedExtras(p)))
+	player:SetAttribute("TrailId", p.trail)
+	player:SetAttribute("TopperId", p.topper)
 	publishProgress(player, p)
 	local finish = SaveRules.finishShown(p, isVip(player))
 	if player:GetAttribute("MaskId") ~= p.mask or player:GetAttribute("MaskFinish") ~= finish then
@@ -618,6 +623,39 @@ buyFinishRemote.OnServerEvent:Connect(function(player, id)
 	rewardFxRemote:FireClient(player, { coins = 0, stars = 0, finishId = id })
 end)
 
+-- ============ trails and toppers ============
+-- a topper is part of the rig: one already standing at the start line is built again
+local function wearExtras(player: Player, topperBefore: string)
+	if player:GetAttribute("TopperId") ~= topperBefore then
+		rebuildKartBus:Fire(player)
+	end
+end
+
+buyExtraRemote.OnServerEvent:Connect(function(player, id)
+	local p = profiles[player]
+	if not p or RaceState.isRacing(player) then
+		return
+	end
+	local ledger: SaveRules.Ledger = {}
+	local topper = p.topper
+	if SaveRules.buyExtra(p, id, ledger) then
+		settle(player, p, SaveRules.unlockedMasks(p), ledger)
+		wearExtras(player, topper)
+	end
+end)
+
+selectExtraRemote.OnServerEvent:Connect(function(player, kind, id)
+	local p = profiles[player]
+	if not p or RaceState.isRacing(player) then
+		return
+	end
+	local topper = p.topper
+	if SaveRules.selectExtra(p, kind, id) then
+		publish(player)
+		wearExtras(player, topper)
+	end
+end)
+
 -- ============ gifts for time played ============
 playMinuteBus.Event:Connect(function(player: Player)
 	local p = profiles[player]
@@ -998,6 +1036,9 @@ reportFinishRemote.OnServerEvent:Connect(function(player, success, styleClaim)
 		if f.rank and f.rank > rankBefore and f.rank <= rank then
 			newFinish = f.id
 		end
+	end
+	for _, name in SaveRules.rankExtras(rankBefore, rank) do
+		table.insert(jobNews, ("The %s is yours! Put it on your rig in the SHOP."):format(name))
 	end
 	local newMasks, maskFitted = settle(player, p, masksBefore, ledger)
 	if rank > rankBefore then

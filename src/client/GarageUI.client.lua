@@ -160,7 +160,8 @@ end
 
 local previewKey = ""
 local function drawPreview(loadout: { [string]: string }, paint: string, levels: { [string]: number })
-	local key = paint
+	local topper = player:GetAttribute("TopperId") :: string?
+	local key = paint .. "|" .. (topper or "")
 	for _, s in KartParts.SLOTS do
 		key ..= "|" .. loadout[s] .. tostring(levels[loadout[s]] or 1) -- a level changes its metal
 	end
@@ -180,7 +181,7 @@ local function drawPreview(loadout: { [string]: string }, paint: string, levels:
 	root.CFrame = CFrame.new()
 	root.Parent = model
 	model.PrimaryPart = root
-	KartModel.Build(model, root, { loadout = loadout, paint = Rivals.paintColor(paint), levels = levels }, false)
+	KartModel.Build(model, root, { loadout = loadout, paint = Rivals.paintColor(paint), levels = levels, topper = topper }, false)
 	for _, d in model:GetDescendants() do
 		if d:IsA("SurfaceGui") and d.Parent and d.Parent:IsA("BasePart") then
 			d.Parent.Transparency = 1 -- a picture shows no writing, and a race number is nothing without it
@@ -845,7 +846,7 @@ local function queueDraw()
 		refresh()
 	end)
 end
-for _, attr in { "Coins", "OwnedJson", "CardsJson", "ActiveCard", "RivalWinsJson", "AdminUnlockAll", "TotalStars", "StarterOwned" } do
+for _, attr in { "Coins", "OwnedJson", "CardsJson", "ActiveCard", "RivalWinsJson", "AdminUnlockAll", "TotalStars", "StarterOwned", "TopperId" } do
 	player:GetAttributeChangedSignal(attr):Connect(queueDraw)
 end
 

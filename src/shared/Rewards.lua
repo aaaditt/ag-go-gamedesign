@@ -4,6 +4,7 @@
 -- costs nothing.
 
 local Shared = script.Parent
+local Extras = require(Shared:WaitForChild("Extras"))
 local Masks = require(Shared:WaitForChild("Masks"))
 local Ranks = require(Shared:WaitForChild("Ranks"))
 local Rivals = require(Shared:WaitForChild("Rivals"))
@@ -11,7 +12,7 @@ local Rivals = require(Shared:WaitForChild("Rivals"))
 export type Gift = { minutes: number, coins: number }
 export type Goal = { id: string, text: string, kind: string, goal: number, coins: number }
 export type Day = { day: number, coins: number, paint: string?, finish: string?, mask: string? }
-export type Step = { rank: number, coins: number, title: string?, mask: string?, finish: string? }
+export type Step = { rank: number, coins: number, title: string?, mask: string?, finish: string?, topper: string? }
 
 local Rewards = {}
 
@@ -73,6 +74,11 @@ function Rewards.road(): { Step }
 		for _, f in Masks.FINISHES do
 			if f.rank == rank then
 				step.finish = f.id
+			end
+		end
+		for _, e in Extras.TOPPERS do
+			if e.rank == rank then
+				step.topper = e.id
 			end
 		end
 		table.insert(steps, step)

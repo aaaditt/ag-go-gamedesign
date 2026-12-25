@@ -7,7 +7,7 @@
 -- Wheels sit on the chassis; everything else rides on one "body" mover, so RigMotion can
 -- bounce and lean it. A full rig is at most 110 pieces, the light one (detail = false) 45;
 -- one made only of showpieces (Showpieces.lua) comes to about 180 and 60. A mask on the driver
--- adds up to 14, or 11.
+-- adds up to 14, or 11; a topper (TopperModel) up to 12.
 -- Metal trim follows each part's level: iron, steel, brass, gold, then gold with a glow.
 --
 -- The rig faces -Z. Origin = centre of the 6x2x9 chassis; road is at y = -3.5.
@@ -15,9 +15,11 @@
 local KartParts = require(script.Parent:WaitForChild("KartParts"))
 local RigKit = require(script.Parent:WaitForChild("RigKit"))
 local DriverModel = require(script.Parent:WaitForChild("DriverModel"))
+local Extras = require(script.Parent:WaitForChild("Extras"))
 local Masks = require(script.Parent:WaitForChild("Masks"))
 local Rivals = require(script.Parent:WaitForChild("Rivals"))
 local Showpieces = require(script.Parent:WaitForChild("Showpieces"))
+local TopperModel = require(script.Parent:WaitForChild("TopperModel"))
 
 export type Look = {
 	loadout: { [string]: string },
@@ -28,6 +30,7 @@ export type Look = {
 	detail: boolean?, -- false = the light version, for crowds and far away
 	mask: string?, -- on the driver, and its finish: ids from Masks. A rival always wears their own
 	finish: string?,
+	topper: string?, -- an id from Extras. Some rivals have one of their own
 }
 
 local KartModel = {}
@@ -60,17 +63,18 @@ type Layout = {
 	block: Vector3,
 	lamps: Vector3?, -- mirrored; nil = the frame has its own
 	tail: Vector3,
+	topper: Vector3, -- the tray; tools/test_toppers.py checks that nothing else gets there
 }
 local LAYOUT: { [string]: Layout } = {
-	crate = { front = -5, rear = 3.4, halfFront = 2.3, halfRear = 3, frontScale = 0.78, rearScale = 1.3, seat = v(0, 0.4, 0.9), nose = v(0, -1.5, -2), engine = v(0, 0, 0.8), wing = v(0, 0.2, 1.1), block = v(0.4, -1.1, -0.6), lamps = v(1.5, 0.9, -5), tail = v(2.2, 1, 6.2) },
-	bathtub = { front = -3.2, rear = 3.2, halfFront = 3, halfRear = 3, frontScale = 0.85, rearScale = 0.85, seat = v(0, 0.9, 0.6), nose = v(0, 0.2, 0), engine = v(0, 0.2, 2.2), wing = v(0, 1.4, 1.9), block = v(-0.6, -1.4, 0), lamps = v(1.5, 2.6, -4.8), tail = v(1.8, 0.8, 7.4) },
-	canoe = { front = -5, rear = 5, halfFront = 1.9, halfRear = 1.9, frontScale = 0.95, rearScale = 0.95, seat = v(0, 0.1, -0.6), nose = v(0, -0.6, -3.2), engine = v(0, -0.6, 0), wing = v(0, 0.2, 2.3), block = v(0.9, -0.7, 0), lamps = v(1.2, 1.9, -6.6), tail = v(0.9, 1.7, 7.4) },
-	needle = { front = -6.4, rear = 4.8, halfFront = 3.1, halfRear = 3.1, frontScale = 0.95, rearScale = 1.2, seat = v(0, 0.1, 1.2), nose = v(0, -1.7, -5), engine = v(0, -0.9, 1.3), wing = v(0, -0.4, 3), block = v(1.2, -1.4, 0), lamps = v(1.1, 0.2, -8), tail = v(1.1, 0.3, 7.4) },
-	beetle = { front = -3.5, rear = 3.3, halfFront = 2.9, halfRear = 2.9, frontScale = 0.95, rearScale = 0.95, seat = v(0, 1.1, -0.6), nose = v(0, -0.9, -0.9), engine = v(0, 0.2, 0.2), wing = v(0, 0.9, 0.9), block = v(-0.5, -0.9, 0), tail = v(1.6, 0.6, 5.6) },
-	bed = { front = -4.2, rear = 4.2, halfFront = 2.9, halfRear = 2.9, frontScale = 0.8, rearScale = 0.8, seat = v(0, 1.2, 0.4), nose = v(0, -0.6, -1.3), engine = v(0, -0.6, 3.3), wing = v(0, 0.4, 3), block = v(-0.2, -1, -1), lamps = v(2.9, 3.6, -5.6), tail = v(2.4, 0.2, 6) },
-	piano = { front = -5.2, rear = 3.6, halfFront = 2.6, halfRear = 3, frontScale = 0.9, rearScale = 0.9, seat = v(0, 0.8, 1.4), nose = v(0, -0.3, -3.4), engine = v(0, -0.4, 1), wing = v(0, 0.2, 1.4), block = v(-0.2, -1.2, 1), lamps = v(2.2, 0.8, -7.6), tail = v(2.2, 0.4, 5.8) },
-	whale = { front = -4.9, rear = 4.2, halfFront = 3.2, halfRear = 3.2, frontScale = 0.9, rearScale = 0.9, seat = v(0, 1.4, 1.1), nose = v(0, -1, -3.4), engine = v(0, -0.3, 0.3), wing = v(0, -0.5, 0.7), block = v(-0.5, -0.9, 0.7), tail = v(1.9, 0.1, 5.3) },
-	teacup = { front = -2.9, rear = 2.9, halfFront = 3.5, halfRear = 3.5, frontScale = 0.75, rearScale = 0.75, seat = v(0, 0.7, 0), nose = v(0, -0.6, 0.1), engine = v(0, -0.2, 1.2), wing = v(0, 1.4, 0.8), block = v(-1.5, -1.6, 0), lamps = v(1.4, 1.2, -4), tail = v(2, -0.6, 5) },
+	crate = { front = -5, rear = 3.4, halfFront = 2.3, halfRear = 3, frontScale = 0.78, rearScale = 1.3, seat = v(0, 0.4, 0.9), nose = v(0, -1.5, -2), engine = v(0, 0, 0.8), wing = v(0, 0.2, 1.1), block = v(0.4, -1.1, -0.6), lamps = v(1.5, 0.9, -5), tail = v(2.2, 1, 6.2), topper = v(4.1, 2.3, 0) },
+	bathtub = { front = -3.2, rear = 3.2, halfFront = 3, halfRear = 3, frontScale = 0.85, rearScale = 0.85, seat = v(0, 0.9, 0.6), nose = v(0, 0.2, 0), engine = v(0, 0.2, 2.2), wing = v(0, 1.4, 1.9), block = v(-0.6, -1.4, 0), lamps = v(1.5, 2.6, -4.8), tail = v(1.8, 0.8, 7.4), topper = v(4.9, 1.9, 0) },
+	canoe = { front = -5, rear = 5, halfFront = 1.9, halfRear = 1.9, frontScale = 0.95, rearScale = 0.95, seat = v(0, 0.1, -0.6), nose = v(0, -0.6, -3.2), engine = v(0, -0.6, 0), wing = v(0, 0.2, 2.3), block = v(0.9, -0.7, 0), lamps = v(1.2, 1.9, -6.6), tail = v(0.9, 1.7, 7.4), topper = v(4.4, 2, 0) },
+	needle = { front = -6.4, rear = 4.8, halfFront = 3.1, halfRear = 3.1, frontScale = 0.95, rearScale = 1.2, seat = v(0, 0.1, 1.2), nose = v(0, -1.7, -5), engine = v(0, -0.9, 1.3), wing = v(0, -0.4, 3), block = v(1.2, -1.4, 0), lamps = v(1.1, 0.2, -8), tail = v(1.1, 0.3, 7.4), topper = v(4.3, 1.8, 0) },
+	beetle = { front = -3.5, rear = 3.3, halfFront = 2.9, halfRear = 2.9, frontScale = 0.95, rearScale = 0.95, seat = v(0, 1.1, -0.6), nose = v(0, -0.9, -0.9), engine = v(0, 0.2, 0.2), wing = v(0, 0.9, 0.9), block = v(-0.5, -0.9, 0), tail = v(1.6, 0.6, 5.6), topper = v(4, 1.9, -2) },
+	bed = { front = -4.2, rear = 4.2, halfFront = 2.9, halfRear = 2.9, frontScale = 0.8, rearScale = 0.8, seat = v(0, 1.2, 0.4), nose = v(0, -0.6, -1.3), engine = v(0, -0.6, 3.3), wing = v(0, 0.4, 3), block = v(-0.2, -1, -1), lamps = v(2.9, 3.6, -5.6), tail = v(2.4, 0.2, 6), topper = v(4, 2, 0) },
+	piano = { front = -5.2, rear = 3.6, halfFront = 2.6, halfRear = 3, frontScale = 0.9, rearScale = 0.9, seat = v(0, 0.8, 1.4), nose = v(0, -0.3, -3.4), engine = v(0, -0.4, 1), wing = v(0, 0.2, 1.4), block = v(-0.2, -1.2, 1), lamps = v(2.2, 0.8, -7.6), tail = v(2.2, 0.4, 5.8), topper = v(4.5, 1.9, 0) },
+	whale = { front = -4.9, rear = 4.2, halfFront = 3.2, halfRear = 3.2, frontScale = 0.9, rearScale = 0.9, seat = v(0, 1.4, 1.1), nose = v(0, -1, -3.4), engine = v(0, -0.3, 0.3), wing = v(0, -0.5, 0.7), block = v(-0.5, -0.9, 0.7), tail = v(1.9, 0.1, 5.3), topper = v(4, 2, 0) },
+	teacup = { front = -2.9, rear = 2.9, halfFront = 3.5, halfRear = 3.5, frontScale = 0.75, rearScale = 0.75, seat = v(0, 0.7, 0), nose = v(0, -0.6, 0.1), engine = v(0, -0.2, 1.2), wing = v(0, 1.4, 0.8), block = v(-1.5, -1.6, 0), lamps = v(1.4, 1.2, -4), tail = v(2, -0.6, 5), topper = v(5, 3.1, 0) },
 }
 
 -- Joins cross-sections into two side walls. station = { z, half width, bottom, top }
@@ -566,6 +570,7 @@ local wings: { [string]: Builder } = {
 }
 
 -- ============ BLOCK (strapped to the left running board) ============
+local FOOT = v(1.6, 0, 0) -- where a topper's bracket meets the body, on every frame
 local BX = -3.9
 local blocks: { [string]: Builder } = {
 	sandbag = function(k, c)
@@ -710,6 +715,16 @@ function KartModel.Build(model: Model, root: BasePart, look: Look, welded: boole
 				k.add(v(tail.X * 2 + 0.7, 0.5, 0.3), at(0, tail.Y, tail.Z), TAIL, M.Neon)
 			end
 		end)
+
+		local topper = look.topper
+		if rival then
+			topper = Extras.OF_RIVAL[rival.id]
+		end
+		if topper then
+			k.mount(layout.topper, 3, function()
+				TopperModel.build(k, topper :: string, FOOT - v(layout.topper.X, layout.topper.Y, 0))
+			end)
+		end
 
 		fit("frame", layout.seat, function()
 			cockpit(k, look.driver == true)
