@@ -26,6 +26,7 @@ def main() -> int:
         return 2
     files = {f"Shared/{n}": ROOT / f"src/shared/{n}.lua" for n in SHARED}
     files |= {f"Shared/Routes/{p.stem}": p for p in (ROOT / "src/shared/Routes").glob("*.lua")}
+    files["Client/RewardWords"] = ROOT / "src/client/RewardWords.lua"
     files |= {f"Server/{n}": ROOT / "src/server" / f for n, f in SERVER.items()}
     src = (ROOT / "tools/rewards_harness.luau").read_text(encoding="utf-8")
     for name, path in files.items():

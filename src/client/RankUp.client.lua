@@ -3,6 +3,7 @@
 -- what it brought and leaves by itself. It never waits for a click.
 -- A new mask is the bigger moment and gets the bigger plate: its picture, what it does and
 -- the button that uses it. One plate, however many masks and whether or not a rank came too.
+-- While one is up or still owed, the player's PlateUp attribute is true: VisitCard waits for it.
 
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
@@ -15,28 +16,24 @@ local HudKit = require(Shared:WaitForChild("HudKit"))
 local K = require(Shared:WaitForChild("UIKit"))
 local MaskIcons = require(Shared:WaitForChild("MaskIcons"))
 local Masks = require(Shared:WaitForChild("Masks"))
+local PlatePlace = require(script.Parent:WaitForChild("PlatePlace"))
 local Prompts = require(Shared:WaitForChild("Prompts"))
 local Quality = require(Shared:WaitForChild("Quality"))
 local Ranks = require(Shared:WaitForChild("Ranks"))
 
-local LONGEST_WAIT = 9 -- the results are told first, but don't wait for ever
+local LONGEST_WAIT = 14 -- the results are told first, but don't wait for ever
 local STAYS = 4.5
 local MASK_STAYS = 8 -- there is more to read, and a button
 
 local player = Players.LocalPlayer
 
 local gui = K.screen("RankUp", 16)
-local plate = K.frame(gui, UDim2.fromOffset(372, 128), UDim2.new(), K.INK, 16)
+local RANK_W = 372
+local plate = K.frame(gui, UDim2.fromOffset(RANK_W, 128), UDim2.new(), K.INK, 16)
 plate.AnchorPoint = Vector2.new(0.5, 0)
 K.fit(plate)
 local glide = HudKit.glide(plate, UDim2.fromOffset(0, -290))
--- on the left, where the times board comes out later: never over the podium
-local function place()
-	local narrow = workspace.CurrentCamera.ViewportSize.X < 1000
-	glide.moveTo(narrow and UDim2.fromOffset(126, 12) or UDim2.fromOffset(212, 150))
-end
-workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(place)
-place()
+plate:AddTag("ToastClear")
 K.new("UIStroke", { Color = K.BRASS, Thickness = 3, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, plate)
 
 -- a cog with the rank in the middle
@@ -55,12 +52,15 @@ local number = K.text(face, "", 38, { Size = UDim2.fromScale(1, 1), FontFace = K
 local head = K.text(plate, "", 18, { Position = UDim2.fromOffset(128, 12), Size = UDim2.new(1, -144, 0, 24), FontFace = K.BODY_BOLD, TextColor3 = K.SAND })
 local title = K.text(plate, "", 28, { Position = UDim2.fromOffset(128, 34), Size = UDim2.new(1, -144, 0, 40), FontFace = K.DISPLAY, TextScaled = true })
 K.new("UITextSizeConstraint", { MaxTextSize = 30, MinTextSize = 16 }, title)
-local coins = K.text(plate, "", 20, { Position = UDim2.fromOffset(128, 78), Size = UDim2.new(1, -144, 0, 30), FontFace = K.DISPLAY, TextColor3 = K.BRASS })
+local ahead = K.text(plate, "", 20, { Position = UDim2.fromOffset(128, 78), Size = UDim2.new(1, -144, 0, 30), FontFace = K.DISPLAY, TextColor3 = K.SAND })
 
 -- ============ the mask plate ============
 local MASK_W, MASK_H, RANK_H = 440, 466, 36
 local maskPlate = K.panel(gui, UDim2.fromOffset(MASK_W, MASK_H), UDim2.new())
 maskPlate.AnchorPoint = Vector2.new(0.5, 0)
+maskPlate:AddTag("ToastClear")
+maskPlate.ZIndex = 2
+local behind = K.frame(gui, UDim2.fromScale(1, 1), UDim2.new()) -- scraps fly out from under the plate, never over the picture
 K.fit(maskPlate)
 local maskGlide = HudKit.glide(maskPlate, UDim2.fromScale(0, -1.4))
 local mHead = K.text(maskPlate, "", 28, { Position = UDim2.fromOffset(20, 8), Size = UDim2.new(1, -40, 0, 38), FontFace = K.DISPLAY, TextColor3 = K.BRASS, TextXAlignment = Enum.TextXAlignment.Center })
@@ -84,14 +84,14 @@ local keyText = K.text(key, "", 27, { Size = UDim2.new(1, 0, 1, -3), FontFace = 
 local howAfter = word(3, K.BODY_BOLD)
 local mRank = K.text(maskPlate, "", 24, { Position = UDim2.fromOffset(16, MASK_H - 10), Size = UDim2.new(1, -32, 0, RANK_H), FontFace = K.DISPLAY, TextColor3 = K.BRASS, TextXAlignment = Enum.TextXAlignment.Center })
 
-local worn = true -- is the mask on the plate the one on your face?
+local worn = true -- it is on your face, or the button here puts it there
 local function drawHow()
 	local input = UserInputService.PreferredInput
 	local touch, pad = input == Enum.PreferredInput.Touch, input == Enum.PreferredInput.Gamepad
 	key.Visible, howAfter.Visible = worn, worn
 	key.Size = UDim2.fromOffset(touch and 92 or 46, 40)
 	keyText.Text = touch and "MASK" or pad and "B" or "E"
-	howBefore.Text = not worn and "Put it on in KIT." or touch and "Tap" or "Press"
+	howBefore.Text = not worn and "Put one on in KIT." or touch and "Tap" or "Press"
 	howAfter.Text = "in a race"
 end
 Prompts.watch(drawHow)
@@ -100,34 +100,83 @@ local token = 0
 local onCourse, racing = false, false
 
 local leave: () -> ()
-local kitButton = K.button(maskPlate, "SEE YOUR MASKS", UDim2.fromOffset(300, 78), UDim2.fromOffset((MASK_W - 300) / 2, 374), K.TEAL, function()
+local function seeMasks()
 	leave()
 	if onCourse then -- off the results card first, as its WORKSHOP button does
 		Bus.fire("forceReset")
 	end
 	Bus.fire("openMasks")
+end
+
+-- One main button. `use` is what it does: "try" the mask they have on in the next event,
+-- "wear" the new one, or "see" them all. Nothing while it is on its way or has gone.
+local use, offered = "see", ""
+local MAIN_Y = 374
+local remotes = ReplicatedStorage:WaitForChild("Remotes")
+local mainButton: TextButton
+local function wear()
+	if use ~= "wear" then
+		return -- a second press
+	end
+	use = "wait"
+	mainButton.Text = "ONE MOMENT"
+	local mine = token
+	local remote = remotes:FindFirstChild("SelectMask")
+	if remote and remote:IsA("RemoteEvent") then
+		remote:FireServer(offered)
+	end
+	local till = os.clock() + 3
+	while player:GetAttribute("MaskId") ~= offered and os.clock() < till do
+		task.wait()
+	end
+	if token ~= mine then
+		return
+	elseif player:GetAttribute("MaskId") ~= offered then
+		use = "wear"
+		mainButton.Text = "TRY AGAIN"
+		return
+	end
+	mainButton.Text = "WEARING IT!"
+	mainButton.BackgroundColor3 = K.INK3
+	Bus.fire("fitted")
+	task.wait(1.1)
+	if token == mine then
+		leave()
+	end
+end
+mainButton = K.button(maskPlate, "", UDim2.fromOffset(300, 78), UDim2.fromOffset((MASK_W - 300) / 2, MAIN_Y), K.TEAL, function()
+	if use == "try" then
+		leave()
+		Bus.fire("resultNext") -- the result card's NEXT button
+	elseif use == "see" then
+		seeMasks()
+	else
+		wear()
+	end
 end)
-kitButton.TextSize = 27
+mainButton.TextSize = 27
+local allButton = K.button(maskPlate, "ALL MASKS", UDim2.fromOffset(132, 58), UDim2.fromOffset(290, MAIN_Y + 10), K.INK3, seeMasks)
+
+local function setUse(to: string, id: string)
+	use, offered = to, id
+	mainButton.Text = to == "try" and "TRY IT NOW" or to == "wear" and "WEAR IT" or "SEE YOUR MASKS"
+	mainButton.BackgroundColor3 = to == "see" and K.TEAL or K.CORAL
+	local beside = to == "wear"
+	allButton.Visible = beside
+	mainButton.Size = UDim2.fromOffset(beside and 254 or 300, 78)
+	mainButton.Position = UDim2.fromOffset(beside and 20 or (MASK_W - 300) / 2, MAIN_Y)
+end
+local function onPlate(target: Instance?): boolean
+	return target ~= nil and target:IsDescendantOf(maskPlate)
+end
 
 local lastSelected: GuiObject? = nil -- where a gamepad was before it stepped onto the plate
 GuiService:GetPropertyChangedSignal("SelectedObject"):Connect(function()
 	local now = GuiService.SelectedObject
-	if now and now ~= kitButton then
+	if now and not onPlate(now) then
 		lastSelected = now
 	end
 end)
-
--- on the left of a result, as the rank plate; on the right in the yard, clear of the dock
-local function placeMask(yard: boolean)
-	local vp = workspace.CurrentCamera.ViewportSize
-	local half = MASK_W / 2 * math.clamp(math.min(vp.X / 1280, vp.Y / 720), 0.42, 1.6)
-	local narrow = vp.X < 1000
-	if yard then -- on a phone it stops short of the jump button
-		maskGlide.moveTo(UDim2.new(1, -half - (narrow and 104 or 24), 0, narrow and 8 or 84))
-	else
-		maskGlide.moveTo(UDim2.fromOffset(half + (narrow and 12 or 30), narrow and 8 or 84))
-	end
-end
 
 local function drawPicture(ids: { string })
 	K.clear(picture)
@@ -154,23 +203,29 @@ local function drawPicture(ids: { string })
 end
 
 -- ============ when ============
+-- What still has to be told. A rank that is not seen in time shows in the yard's wallet; a
+-- mask waits, because nothing else shows it.
+type News = { rank: number?, masks: { string }, fitted: boolean }
+local owed: News = { rank = nil, masks = {}, fitted = false }
+local up = false
+local function flag()
+	player:SetAttribute("PlateUp", (up or owed.rank ~= nil or #owed.masks > 0) or nil)
+end
+
 function leave()
 	token += 1
+	up, use = false, "gone"
+	flag()
 	glide.show(false)
 	maskGlide.show(false)
-	if GuiService.SelectedObject == kitButton then
+	if onPlate(GuiService.SelectedObject) then
 		local back = lastSelected
 		K.select(back and back.Parent and back.Visible and back or nil)
 	end
 end
 
--- What still has to be told. A rank that is not seen in time shows in the yard's wallet; a
--- mask waits, because nothing else shows it.
-type News = { rank: number?, coins: number, masks: { string }, fitted: boolean }
-local owed: News = { rank = nil, coins = 0, masks = {}, fitted = false }
 local told = true
 local finishedAt = 0
-local yardFrom = 0 -- the visit's own toast has the yard's screen first
 
 local function where(): string?
 	if onCourse then
@@ -185,28 +240,44 @@ local function showMasks(news: News, yard: boolean)
 	mHead.Text = (news.fitted and (many and "YOUR FIRST %d MASKS" or "YOUR FIRST MASK") or many and "%d NEW MASKS" or "NEW MASK"):format(#news.masks)
 	mName.Text, mAbility.Text, mBlurb.Text = main.name, main.ability, main.blurb
 	mAbility.TextColor3 = main.color
-	worn = news.fitted or player:GetAttribute("MaskId") == main.id
+	local on = news.fitted or player:GetAttribute("MaskId") == main.id
+	worn = on or not many
+	setUse(many and "see" or not on and "wear" or yard and "see" or "try", main.id)
 	drawHow()
 	mRank.Visible = news.rank ~= nil
-	mRank.Text = news.rank and ("Rank %d, %s:  +%s coins"):format(news.rank, Ranks.title(news.rank), K.comma(news.coins)) or ""
+	mRank.Text = news.rank and ("Rank %d, %s"):format(news.rank, Ranks.title(news.rank)) or "" -- its coins are in the result's total
 	maskPlate.Size = UDim2.fromOffset(MASK_W, MASK_H + (news.rank and RANK_H or 0))
-	placeMask(yard)
+	PlatePlace(maskGlide, MASK_W, yard)
 	drawPicture(news.masks)
 	maskGlide.show(true)
 	Bus.fire("rankUp", news.rank)
 	task.delay(HudKit.T.enter, function()
-		if maskPlate.Visible and Quality.fancy() then
-			K.burst(maskPlate, UDim2.fromOffset(MASK_W / 2, 119), 24)
+		if up and maskPlate.Visible and Quality.fancy() then
+			local at, size = maskPlate.AbsolutePosition - gui.AbsolutePosition, maskPlate.AbsoluteSize
+			for x = 0, 1 do
+				for y = 1, 2 do
+					K.burst(behind, UDim2.fromOffset(at.X + x * size.X, at.Y + y * size.Y / 3), 9)
+				end
+			end
 		end
 	end)
 end
 
-local function showRank(rank: number, reward: number)
+local function nextTitle(rank: number): string
+	for later = rank + 1, Ranks.MAX do
+		if Ranks.title(later) ~= Ranks.title(rank) then
+			return ("%s at rank %d"):format(Ranks.title(later), later)
+		end
+	end
+	return "The highest title there is!"
+end
+local function showRank(rank: number, yard: boolean)
 	local newTitle = Ranks.title(rank) ~= Ranks.title(rank - 1)
 	number.Text = tostring(rank)
 	head.Text = newTitle and "NEW TITLE" or "RANK UP"
 	title.Text = Ranks.title(rank)
-	coins.Text = ("+%s coins"):format(K.comma(reward))
+	ahead.Text = nextTitle(rank)
+	PlatePlace(glide, RANK_W, yard)
 	cog.Rotation = 0
 	glide.show(true)
 	Bus.fire("rankUp", rank)
@@ -226,21 +297,23 @@ local function tell()
 	local from = os.clock()
 	repeat
 		task.wait(0.1)
-		local now = os.clock()
-	until token ~= mine or (place == "results" and (told or now - from > LONGEST_WAIT)) or (place == "yard" and now - from > 1 and now > yardFrom and not K.menuOpen())
+		local waited = os.clock() - from
+		local free = place == "results" and (told or waited > LONGEST_WAIT) or place == "yard" and waited > 1 and not K.menuOpen()
+	until token ~= mine or where() ~= place or (free and not player:GetAttribute("VisitUp"))
 	if token ~= mine or where() ~= place then
 		return -- racing again already
 	end
 	local news = owed
-	owed = { rank = nil, coins = 0, masks = {}, fitted = false }
+	owed = { rank = nil, masks = {}, fitted = false }
+	up = true
 	local big = #news.masks > 0
 	if big then
 		showMasks(news, place == "yard")
 	elseif news.rank then
-		showRank(news.rank, news.coins)
+		showRank(news.rank, place == "yard")
 	end
 	task.wait(big and MASK_STAYS or STAYS)
-	while token == mine and GuiService.SelectedObject == kitButton do
+	while token == mine and (onPlate(GuiService.SelectedObject) or use == "wait") do
 		task.wait(0.2) -- somebody is about to press it
 	end
 	if token == mine then
@@ -264,10 +337,11 @@ rewardRemote.OnClientEvent:Connect(function(data: any)
 		return
 	end
 	if data.rankUp then
-		owed.rank, owed.coins = data.rankUp, data.rankCoins or 0
+		owed.rank = data.rankUp
 	end
-	-- Several masks at once outside a race are an old save's: the yard's toast tells those
-	-- (RaceHudResults). One alone is what that day of play brought, and worth the plate.
+	-- Several masks at once outside a race are an old save's: a toast (RaceHudResults) or
+	-- the day's card (VisitCard) tells those. One alone is what that day of play brought, and
+	-- worth the plate.
 	local masks = type(data.masks) == "table" and data.masks or {}
 	if data.finish or #masks == 1 then
 		for _, id in masks do
@@ -277,9 +351,7 @@ rewardRemote.OnClientEvent:Connect(function(data: any)
 		end
 		owed.fitted = owed.fitted or (#masks > 0 and data.maskFitted == true)
 	end
-	if data.daily then
-		yardFrom = os.clock() + 6
-	end
+	flag()
 	tell()
 end)
 

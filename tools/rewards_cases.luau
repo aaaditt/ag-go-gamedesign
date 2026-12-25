@@ -414,6 +414,46 @@ for _ = 1, 30 do spot[1] += 10; advance(10) end
 local minutes = plain:GetAttribute("PlayMinutes")
 check("moving is", minutes >= 4 and minutes <= 5)
 
+-- what the result card and the day's card say (client/RewardWords)
+do
+	local Words = load_(node("Client/RewardWords"))
+	local pl = join(707, nil, true)
+	advance(10)
+	local wrong, most, days = {}, 0, 0
+	for i = 1, 40 do -- jobs, week goals, medals and ranks all come along in here
+		if i % 8 == 0 then
+			dayShift += 1
+			days += 1
+		end
+		local before = has(pl)
+		local seen = #sentTo(pl, "finish")
+		race(pl, i % 3 == 0 and 200 or 60, i % 4 + 1)
+		local told = sentTo(pl, "finish")
+		local data = told[#told]
+		local gained = has(pl) - before
+		if days > 0 and i % 8 == 0 then
+			gained = nil -- the new day pays in the same moment
+		end
+		if #told ~= seen + 1 or gained and Words.paid(data) ~= gained then
+			table.insert(wrong, { i, Words.paid(data), gained })
+		end
+		most = math.max(most, Words.paid(data) - data.coins - data.rankCoins)
+		advance(30)
+	end
+	check("the total shown is what the wallet gained", wrong, {})
+	check("with jobs or goals among it", most > 0)
+	check("job without coins", Words.bare("Job done: Finish 3 events, +150 coins."), "Job done: Finish 3 events.")
+	check("all jobs without coins", Words.bare("All three jobs done: +300 more!"), "All three jobs done!")
+	check("medals without coins", Words.bare("15 medals collected: +500 coins."), "15 medals collected.")
+	check("tomorrow's mask", Words.ahead(1, {}).mask, "thistle")
+	check("a mask they have is not news", Words.ahead(1, { thistle = true }).mask == nil)
+	check("the next special day", Words.ahead(7, {}).day, 10)
+	check("a finish", { Words.ahead(20, {}).day, Words.ahead(20, {}).finish }, { 21, "frost" })
+	check("nothing special left", { Words.ahead(45, {}).day, Words.ahead(45, {}).coins }, { 46, 275 })
+	check("day 1 has no extras", #Words.today({ daily = 1 }), 0)
+	leave(pl)
+end
+
 -- the server closes: everybody is saved
 local lastCoins = has(plain)
 for _, f in closing do task.spawn(f) end
