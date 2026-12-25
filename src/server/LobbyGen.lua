@@ -166,7 +166,7 @@ function LobbyGen.Build(): Folder
 	local race = gateway(lobby, at(0, 0, -56), "PlayPortal", "RACE", "Walk in to start", Kit.CORAL, 1.2)
 	Kit.light(race, 30, 1.4)
 	gateway(lobby, at(-38, 0, -42) * CFrame.Angles(0, math.rad(24), 0), "GaragePortal", "WORKSHOP", "Build your rig", Kit.BRASS, 1)
-	gateway(lobby, at(38, 0, -42) * CFrame.Angles(0, math.rad(-24), 0), "MultiplayerPortal", "GROUP RACE", "Everyone starts together", Kit.TEAL, 1)
+	gateway(lobby, at(38, 0, -42) * CFrame.Angles(0, math.rad(-24), 0), "MultiplayerPortal", "GROUP RACE", "Slower rigs get a lift", Kit.TEAL, 1)
 
 	Works.build(lobby, Tracks.byId[Tracks.DEFAULT].name)
 	Fair.build(lobby, anchor)

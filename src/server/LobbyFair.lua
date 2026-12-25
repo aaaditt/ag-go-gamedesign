@@ -10,6 +10,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Gadgets = require(Shared:WaitForChild("Gadgets"))
 local Jobs = require(Shared:WaitForChild("Jobs"))
 local KartModel = require(Shared:WaitForChild("KartModel"))
+local Masks = require(Shared:WaitForChild("Masks"))
 local Rivals = require(Shared:WaitForChild("Rivals"))
 local Tracks = require(Shared:WaitForChild("Tracks"))
 local Kit = require(script.Parent:WaitForChild("LobbyKit"))
@@ -312,16 +313,20 @@ local function toys(lobby: Folder)
 end
 
 -- ============ notice boards ============
--- MapBoard and GadgetStand open their screens when walked into (LobbyService);
+-- MapBoard and GadgetStand (the KIT board) open their screens when walked into (LobbyService);
 -- LobbyBoards keeps the other two up to date.
 local function boards(lobby: Folder)
 	local worlds, kits, jobs = {}, {}, {}
 	for i, world in Tracks.WORLDS do
 		worlds[i] = world.stars == 0 and ("%s: open to all"):format(world.name) or ("%s: ★ %d"):format(world.name, world.stars)
 	end
-	for i = 1, 5 do
+	for i = 1, 3 do
 		local gadget = Gadgets.list[i]
 		kits[i] = gadget.starsNeeded == 0 and ("%s: yours already"):format(gadget.name) or ("%s: ★ %d"):format(gadget.name, gadget.starsNeeded)
+	end
+	for i = 1, 2 do -- the first two masks, below the gadgets
+		local mask = Masks.list[i]
+		table.insert(kits, ("%s mask: %s"):format(mask.name, mask.rank and ("rank %d"):format(mask.rank) or ("★ %d"):format(mask.stars or 0)))
 	end
 	for i, job in Jobs.forDay(Jobs.today()) do
 		jobs[i] = ("%s  +%d"):format(job.text, job.coins)
@@ -330,7 +335,7 @@ local function boards(lobby: Folder)
 		return CFrame.lookAt(v(x, 0, z), v(tx, 0, tz))
 	end
 	Kit.board(lobby, "MapBoard", facing(27, 39, 4, 24), "COURSES", Kit.TEAL, worlds, "Walk into the board to pick a course")
-	Kit.board(lobby, "GadgetStand", facing(-27, 39, -4, 24), "GADGETS", Kit.CORAL, kits, "Walk into the board to choose yours")
+	Kit.board(lobby, "GadgetStand", facing(-27, 39, -4, 24), "KIT", Kit.CORAL, kits, "Walk into the board to choose gadget and mask")
 	Kit.board(lobby, "JobsBoard", facing(-22, 60, 0, 38), "TODAY'S JOBS", Kit.CORAL, jobs, ("All three: +%d more"):format(Jobs.ALL_DONE))
 	Kit.board(lobby, "TopBoard", facing(22, 60, 0, 38), "TOP BUILDERS", Kit.TEAL, { "", "", "", "", "" }, "Most stars in this yard")
 	-- under the marquee, on the way to the balcony; each player's LobbyLife fills it in
