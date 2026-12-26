@@ -522,3 +522,7 @@ centre-line dashes, or reduce `BOT_COUNT`.
   settled before the start: nobody speeds up because somebody is winning. `tools/packsim.py` races pretend people against the real Pack:
   a quick one won 100% of races before and 75% now, a slow one 15% before and 54% now. Not yet raced in Studio, NOT LIVE: next publish,
   after a real race there and the three-player test.
+- 2026-12-26 01:05 UTC: 21d8097 published: rivals matched to each racer's pace, and the second look at passes after a quick return.
+  Raced in Studio: the pace is learned and saved after each race (autopilot 1st, 1st, 3rd); against rivals set for a quick racer (1.18)
+  it came 6th and 5th, in the pack all the way. Three-player race and rematch passed on the second try; on the first, player 3 never
+  reported a finish (PC at 97% load, Roblox's own scripts had failed in that window; cause not proven, watch for it).
