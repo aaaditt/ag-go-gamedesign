@@ -36,6 +36,7 @@ selectTrackRemote.OnServerEvent:Connect(function(player, trackId)
 		return
 	end
 	RaceState.leave(player)
+	player:SetAttribute("ChallengeId", def.id .. "_race") -- until their pick arrives: a quick launch needs an event of this course
 	player:SetAttribute("CourseId", def.id)
 	Courses.ensure(def.id)
 	if rebuildKartBus then

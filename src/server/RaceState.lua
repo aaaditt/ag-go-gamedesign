@@ -51,6 +51,7 @@ export type Heat = {
 	startedAt: number,
 	resetAt: number?, -- when somebody last went back to the line in the middle of it
 	members: { [Player]: number }, -- place on the grid
+	done: { [Player]: boolean }, -- home in a group race: free to start something of their own
 }
 
 local runs: { [Player]: Run } = {}
@@ -88,7 +89,7 @@ end
 
 -- ============ heats ============
 local function newHeat(courseId: string, isGroup: boolean): Heat
-	local heat: Heat = { id = nextHeatId, courseId = courseId, isGroup = isGroup, ended = false, startedAt = os.clock(), members = {} }
+	local heat: Heat = { id = nextHeatId, courseId = courseId, isGroup = isGroup, ended = false, startedAt = os.clock(), members = {}, done = {} }
 	nextHeatId += 1
 	return heat
 end
@@ -117,6 +118,7 @@ function RaceState.leave(player: Player)
 	heats[player] = nil
 	heat.members[player] = nil
 	player:SetAttribute("HeatId", nil)
+	player:SetAttribute("InGroupRace", nil)
 	for _, fn in leaveListeners do
 		fn(player)
 	end
@@ -135,7 +137,7 @@ end
 -- the player's heat; makes one of their own if they have none that is still going
 function RaceState.heatOf(player: Player): Heat
 	local heat = heats[player]
-	if heat and not heat.ended and heat.courseId == Course.idOf(player) then
+	if heat and not heat.ended and not heat.done[player] and heat.courseId == Course.idOf(player) then
 		return heat
 	end
 	RaceState.leave(player)
@@ -182,7 +184,7 @@ end
 
 function RaceState.inActiveGroup(player: Player): boolean
 	local heat = heats[player]
-	return heat ~= nil and heat.isGroup and not heat.ended
+	return heat ~= nil and heat.isGroup and not heat.ended and not heat.done[player]
 end
 
 -- ============ a run ============
@@ -249,6 +251,10 @@ function RaceState.finish(player: Player)
 	if run and run.racing then
 		for _, fn in finishListeners do
 			fn(player)
+		end
+		local heat = heats[player]
+		if heat and heat.isGroup then
+			heat.done[player] = true
 		end
 		run.racing = false -- last: fixing the place still needs the run
 	end

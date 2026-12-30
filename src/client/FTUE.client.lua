@@ -196,7 +196,7 @@ RunService.Heartbeat:Connect(function(dt)
 	if steered > 1 and not finished.steer then
 		learn("steer")
 	end
-	if airTime > 0.1 and InputState.glideHeld and not finished.glide then
+	if airTime > 0.1 and InputState.shownGlide and not finished.glide then
 		learn("glide")
 	end
 	since += dt

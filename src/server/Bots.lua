@@ -516,18 +516,33 @@ end
 -- may see an honest finisher a little behind), and another player has to have really driven
 -- there, not just say so.
 local FINISH_SLACK = 10
+-- who was let past at the line, by whom: when they are home too, that one is not ahead of
+-- them as well, or a close finish has two seconds and no winner
+local yielded: { [Player]: { [Player]: boolean } } = {}
+Players.PlayerRemoving:Connect(function(player)
+	yielded[player] = nil
+end)
 local function placeOf(heat: RaceState.Heat, grid: BotGrid, player: Player, final: boolean): number
 	local mine = progressOf(player).dist + (final and FINISH_SLACK or 0)
 	local ahead = 0
+	if final then
+		yielded[player] = {}
+	end
 	for racer in grid.home do
-		ahead += racer ~= player and 1 or 0
+		local past = yielded[racer :: any]
+		ahead += racer ~= player and not (past and past[player]) and 1 or 0
 	end
 	for _, bot in grid.bots do
 		ahead += not grid.home[bot] and bot.run.dist > mine and 1 or 0
 	end
 	for other in heat.members do
 		local further = other ~= player and not grid.home[other] and progressOf(other).dist > math.max(mine, 5)
-		ahead += further and (not final or RaceState.nearFinish(other)) and 1 or 0
+		if further and (not final or RaceState.nearFinish(other)) then
+			ahead += 1
+			if final then
+				yielded[player][other] = true
+			end
+		end
 	end
 	return ahead + 1
 end

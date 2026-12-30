@@ -532,7 +532,7 @@ end)
 equipPartRemote.OnServerEvent:Connect(function(player, slot, partId)
 	local p = profiles[player]
 	local part = typeof(partId) == "string" and KartParts.byId[partId]
-	if not (p and part) or part.slot ~= slot or not p.ownedParts[part.id] then
+	if not (p and part) or part.slot ~= slot or not p.ownedParts[part.id] or RaceState.isRacing(player) then
 		return
 	end
 	p.cards[p.activeCard].loadout[part.slot] = part.id
@@ -561,7 +561,7 @@ end)
 -- ============ cards, paint, gadget ============
 selectCardRemote.OnServerEvent:Connect(function(player, index)
 	local p = profiles[player]
-	if not p or typeof(index) ~= "number" or not p.cards[index] or index == p.activeCard then
+	if not p or typeof(index) ~= "number" or not p.cards[index] or index == p.activeCard or RaceState.isRacing(player) then
 		return
 	end
 	p.activeCard = index
@@ -571,7 +571,7 @@ end)
 
 selectPaintRemote.OnServerEvent:Connect(function(player, id)
 	local p = profiles[player]
-	if not p or typeof(id) ~= "string" or not paintOwned(player, p, id) then
+	if not p or typeof(id) ~= "string" or not paintOwned(player, p, id) or RaceState.isRacing(player) then
 		return
 	end
 	p.cards[p.activeCard].paint = id
@@ -1013,7 +1013,7 @@ reportFinishRemote.OnServerEvent:Connect(function(player, success, styleClaim)
 	SaveRules.earn(p, ledger, coins, "Gameplay", def.mode)
 	p.lastCourse = def.trackId
 	local races = def.mode == "GrandRace" or def.mode == "Duel" or def.mode == "Showdown"
-	if races and home and not tainted then -- the next rivals are picked to be a match
+	if races and home and not tainted and not lifted then -- the next rivals are picked to be a match
 		p.form = Pack.learn(p.form, (def.par :: { number })[3] / Pack.CLEAN, driven)
 	end
 	local newCourse = success and not p.jobs.courses[def.trackId]

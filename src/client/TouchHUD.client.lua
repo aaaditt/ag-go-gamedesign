@@ -99,20 +99,20 @@ local function control(icon: string, text: string?, x: number, high: boolean, si
 end
 
 -- steering: bottom-left pair
-control("left", nil, 0.08, false, 1, K.TEAL, function()
-	InputState.steer = -1
-end, function()
-	if InputState.steer < 0 then
-		InputState.steer = 0
-	end
-end)
-control("right", nil, 0.2, false, 1, K.TEAL, function()
-	InputState.steer = 1
-end, function()
-	if InputState.steer > 0 then
-		InputState.steer = 0
-	end
-end)
+local pressed = { left = 0, right = 0 } -- when each went down; 0: it is up
+local function steer()
+	-- the later thumb wins, and the other takes over again when it lifts
+	InputState.steer = pressed.left == pressed.right and 0 or pressed.left > pressed.right and -1 or 1
+end
+for side, x in { left = 0.08, right = 0.2 } do
+	control(side, nil, x, false, 1, K.TEAL, function()
+		pressed[side] = os.clock()
+		steer()
+	end, function()
+		pressed[side] = 0
+		steer()
+	end)
+end
 
 -- right cluster. The engine runs by itself unless braking: two thumbs can't do it all
 control("brake", "BRAKE", 0.67, false, 0.85, K.BAD, function()
@@ -209,6 +209,7 @@ resize()
 -- A button hidden under a thumb never reports the thumb lifting, so let go of everything
 -- whenever the set of buttons changes.
 local function letGo()
+	pressed.left, pressed.right = 0, 0
 	InputState.steer = 0
 	InputState.throttle = gui.Enabled
 	InputState.brake = false

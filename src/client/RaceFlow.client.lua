@@ -106,7 +106,7 @@ local function finishRace(success: boolean, failReason: string?)
 		local style = DriveState.style
 		answered = false
 		task.spawn(function()
-			for _ = 1, 8 do
+			for _ = 1, 40 do -- on a slow line the server's rig can be seconds behind
 				report:FireServer(success, style)
 				task.wait(0.5)
 				if answered or state ~= "Finished" then

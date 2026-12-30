@@ -355,6 +355,7 @@ end)
 -- it takes two taps: one slip of the thumb must not throw a race away
 local quit: TextButton
 local sureUntil = 0
+local askedAt = 0 -- a double click is one answer, not two
 local nothingToLose = false -- the race is over: one tap will do
 local QUIT_AT = UDim2.new(1, -66, 0, 8)
 Bus.on("finished", function()
@@ -370,13 +371,16 @@ for _, event in { "launch", "reset", "travel" } do
 	end)
 end
 quit = K.button(gui, "LEAVE", UDim2.fromOffset(92, 44), QUIT_AT, K.INK2, function()
+	if not nothingToLose and os.clock() - askedAt < 0.35 then
+		return
+	end
 	if nothingToLose or os.clock() < sureUntil then
 		sureUntil = 0
 		quit.Text = "LEAVE"
 		leaveCourse()
 		return
 	end
-	sureUntil = os.clock() + 2.5
+	askedAt, sureUntil = os.clock(), os.clock() + 2.5
 	quit.Text = "SURE?"
 	task.delay(2.6, function()
 		if os.clock() >= sureUntil then
