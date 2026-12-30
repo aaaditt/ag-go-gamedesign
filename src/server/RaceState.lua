@@ -267,6 +267,9 @@ function RaceState.clear(player: Player)
 		heat.resetAt = os.clock()
 	end
 	runs[player] = nil
+	if heat and heat.done[player] then -- home, and going again: from here on they race for themselves
+		player:SetAttribute("InGroupRace", nil)
+	end
 	for _, fn in clearListeners do
 		fn(player)
 	end

@@ -20,7 +20,7 @@ export type Drawing = { lines: { Line }, startX: number, startY: number, finishX
 
 local Sketch = {}
 
-local MOST = 74 -- lines of main road
+local MOST = 74 -- lines of main road, unless the drawing asks for fewer
 local FORK_PIECES = 8
 local TILT = math.rad(30) -- how far the drawing looks down on the course
 
@@ -60,6 +60,11 @@ function Sketch.badges(segments: { RouteKit.Segment }): { Badge }
 		end
 	end
 	return found
+end
+
+-- how hard a course is, 1 to 5, by the pace of the rival who guards it
+function Sketch.level(rivalCruise: number): number
+	return math.clamp(math.floor((rivalCruise - 44) / 13 * 4 + 1.5), 1, 5)
 end
 
 -- The road's middle in space. TrackShape lays shortcuts plank by plank, which is slow; a
@@ -154,8 +159,8 @@ local function thin(flat: { Flat }, first: number, last: number, slack: number, 
 end
 
 -- Draws it from the side that shows the most of it. `rest` is called now and then, to wait
--- for the next frame in.
-function Sketch.draw(outline: Outline, aspect: number, rest: (() -> ())?): Drawing
+-- for the next frame in; `most` is how many lines the main road may take.
+function Sketch.draw(outline: Outline, aspect: number, rest: (() -> ())?, most: number?): Drawing
 	local flat: { Flat } = {}
 	local best, turn, scale, midX, midY = -1, 0, 1, 0, 0
 	for view = 0, 23 do
@@ -205,7 +210,7 @@ function Sketch.draw(outline: Outline, aspect: number, rest: (() -> ())?): Drawi
 			end
 		end
 		slack *= 1.25
-	until #keep - 1 <= MOST
+	until #keep - 1 <= (most or MOST) or slack > 1 -- a road with many flights can't get below those
 
 	local lines: { Line } = {}
 	local tall = math.max(outline.high - outline.low, 1)

@@ -38,10 +38,25 @@ local inPlay = false
 local showAll = false -- newcomers see one event until they ask for the rest
 local NEW = 9 -- stars
 
+local raceOn = false
+local kept = false -- picked in the middle of a group race
 local function pick(def: Challenges.ChallengeDef)
 	chosen = def.id
+	if player:GetAttribute("InGroupRace") then
+		kept = true -- a group race has its own event; this one waits until it is over
+		return
+	end
+	kept = false
 	setChallengeRemote:FireServer(def.id)
 	Bus.fire("challenge", def)
+end
+
+-- A group race may bring you to a course you haven't opened: only its Grand Race is yours.
+local function barred(def: Challenges.ChallengeDef): boolean
+	return def.mode ~= "GrandRace" and not Tracks.openTo(def.trackId, (player:GetAttribute("TotalStars") :: number?) or 0)
+end
+local function mayEnter(def: Challenges.ChallengeDef): boolean
+	return player:GetAttribute("AdminUnlockAll") == true or (Challenges.rated(def, (player:GetAttribute("Rating") :: number?) or 0) and not barred(def))
 end
 
 -- where a gamepad starts in the list, and comes back to after it is redrawn
@@ -76,14 +91,12 @@ local function drawOne(trackId: string, double: boolean)
 	K.text(b, par and ("%s: under %.1f s"):format(Challenges.MEDAL_NAMES[medal + 1], par) or "Gold medal won", 27, { Position = UDim2.fromOffset(16, 254), Size = UDim2.new(1, -32, 0, 36), FontFace = K.BODY_BOLD, TextColor3 = HudKit.MEDALS[math.min(medal + 1, 3)] })
 	K.text(b, ("Event %d of %d"):format(at, #ladder), 23, { Position = UDim2.fromOffset(16, 298), Size = UDim2.new(1, -32, 0, 32), TextColor3 = K.SAND })
 
-	-- the arrows step over events this rig can't enter yet
-	local rating = (player:GetAttribute("Rating") :: number?) or 0
-	local all = player:GetAttribute("AdminUnlockAll")
+	-- the arrows step over events you can't enter yet
 	local function step(by: number)
 		local i = at
 		repeat
 			i = (i + by - 1) % #ladder + 1
-		until i == at or all or Challenges.rated(ladder[i], rating)
+		until i == at or mayEnter(ladder[i])
 		if i ~= at then
 			pick(ladder[i])
 		end
@@ -138,7 +151,7 @@ function draw()
 		if few and def.id ~= chosen then
 			continue
 		end
-		local locked = not Challenges.rated(def, rating) and not player:GetAttribute("AdminUnlockAll")
+		local locked = not mayEnter(def)
 		local on = def.id == chosen
 		local got = (stars[def.id] :: number?) or 0
 		local best = bests[def.id]
@@ -164,7 +177,7 @@ function draw()
 		K.text(b, def.name, 20, { Position = UDim2.fromOffset(62, 5), Size = UDim2.new(1, -134, 0, 28), FontFace = K.DISPLAY, TextTransparency = dim, TextTruncate = Enum.TextTruncate.AtEnd })
 		K.text(b, K.stars(got, 3), 19, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -10, 0, 6), Size = UDim2.fromOffset(66, 26), TextXAlignment = Enum.TextXAlignment.Right, TextColor3 = K.BRASS, TextTransparency = dim })
 		if locked then
-			K.text(b, ("Needs a %d-rated rig. Yours is %d."):format(def.ratingRequired, rating), 15, { Position = UDim2.fromOffset(62, 31), Size = UDim2.new(1, -72, 0, 20), TextColor3 = K.BAD })
+			K.text(b, barred(def) and "Open this world first, with stars." or ("Needs a %d-rated rig. Yours is %d."):format(def.ratingRequired, rating), 15, { Position = UDim2.fromOffset(62, 31), Size = UDim2.new(1, -72, 0, 20), TextColor3 = K.BAD })
 		else
 			local mine = type(best) == "number" and best or nil
 			local medal = Challenges.medalFor(def, mine)
@@ -234,18 +247,32 @@ Bus.on("playMode", function(active: boolean)
 	if active and not player:GetAttribute("InGroupRace") then
 		sync()
 	elseif active then
-		Bus.fire("challenge", Challenges.ladderFor(Course.idOf(player))[1])
+		local race = Challenges.ladderFor(Course.idOf(player))[1]
+		chosen = race.id -- what the list shows once the group race is over
+		Bus.fire("challenge", race)
 	end
 end)
+-- The group race is over and we are back at the line: what was picked meanwhile holds from now
+-- on. Only then: choosing an event also takes you out of the crew that may race again.
+local function useKept()
+	if kept and inPlay and not raceOn and not player:GetAttribute("InGroupRace") then
+		sync()
+		panel.Visible = true
+	end
+end
+player:GetAttributeChangedSignal("InGroupRace"):Connect(useKept)
 for _, event in { "chargeStart", "launch" } do -- steam is building: show them the grid
 	Bus.on(event, function()
+		raceOn = true
 		GuiService.SelectedObject = nil
 		panel.Visible = false
 	end)
 end
 Bus.on("reset", function()
+	raceOn = false
 	panel.Visible = inPlay and not player:GetAttribute("InGroupRace")
 	if panel.Visible then
 		draw()
+		useKept()
 	end
 end)

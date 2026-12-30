@@ -1,8 +1,10 @@
 --!strict
--- The course map: one drawn landscape from the Vale to the Reef with a trail through all
--- twelve courses. Tap a course: the sheet beside the map draws its road and says what is
--- wild about it, the ticket below holds your record, and RACE goes there.
--- Drawn once, on first opening; after that only stars, locks and markers change.
+-- Choosing a course, in two views: PICTURES, a card for each of the twelve, a column to a
+-- world; and MAP, one drawn landscape from the Vale to the Reef with a trail through them all.
+-- Tap a course: the sheet beside it shows its picture and says what is wild about it. The
+-- ticket below holds its six ways to race; pick one, and RACE goes there.
+-- Each view is built once, when it is first wanted; after that only stars, locks and markers
+-- change.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -14,6 +16,7 @@ local Rivals = require(Shared:WaitForChild("Rivals"))
 local Bus = require(Shared:WaitForChild("ClientBus"))
 local HudKit = require(Shared:WaitForChild("HudKit"))
 local Course = require(Shared:WaitForChild("Course"))
+local Goals = require(Shared:WaitForChild("Goals"))
 local K = require(Shared:WaitForChild("UIKit"))
 local CoursePreview = require(script.Parent:WaitForChild("CoursePreview"))
 
@@ -39,11 +42,11 @@ local panel = K.frame(shade, UDim2.fromOffset(W, H), UDim2.fromScale(0.5, 0.5))
 panel.AnchorPoint = Vector2.new(0.5, 0.5)
 K.fitIn(panel, W + 28, H + 16)
 
-K.sign(panel, "COURSES", UDim2.fromOffset(200, 50), UDim2.fromOffset(0, 2), K.TEAL)
-local starPlate = K.frame(panel, UDim2.fromOffset(118, 46), UDim2.fromOffset(216, 4), K.INK, 23)
+K.sign(panel, "COURSES", UDim2.fromOffset(188, 50), UDim2.fromOffset(0, 2), K.TEAL)
+local starPlate = K.frame(panel, UDim2.fromOffset(102, 46), UDim2.fromOffset(200, 4), K.INK, 23)
 K.edge(starPlate, 2)
 local starText = K.text(starPlate, "", 27, { Size = UDim2.new(1, 0, 1, -2), FontFace = K.DISPLAY, TextColor3 = K.BRASS, TextXAlignment = Enum.TextXAlignment.Center })
-local medalPlate = K.frame(panel, UDim2.fromOffset(150, 46), UDim2.fromOffset(348, 4), K.INK, 23)
+local medalPlate = K.frame(panel, UDim2.fromOffset(136, 46), UDim2.fromOffset(312, 4), K.INK, 23)
 K.edge(medalPlate, 2)
 local function medalDisc(parent: Instance, x: number, y: number, px: number): Frame
 	local disc = K.shape(parent, x, y, px, px, K.INK2, px / 2)
@@ -55,30 +58,90 @@ plateDisc.BackgroundColor3 = HudKit.MEDALS[3]
 K.text(plateDisc, "1", 19, { Size = UDim2.fromScale(1, 1), FontFace = K.DISPLAY, TextColor3 = K.INK, TextXAlignment = Enum.TextXAlignment.Center })
 local medalText = K.text(medalPlate, "", 23, { Position = UDim2.fromOffset(46, 0), Size = UDim2.new(1, -54, 1, -2), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center })
 -- some events ask for a rig of a certain rating
-local rigPlate = K.frame(panel, UDim2.fromOffset(186, 46), UDim2.fromOffset(512, 4), K.INK, 23)
+local rigPlate = K.frame(panel, UDim2.fromOffset(160, 46), UDim2.fromOffset(458, 4), K.INK, 23)
 K.edge(rigPlate, 2)
 local rigText = K.text(rigPlate, "", 23, { Size = UDim2.new(1, 0, 1, -2), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center })
-local weekRibbon, weekText = K.ribbon(panel, "", UDim2.fromOffset(490, 40), UDim2.fromOffset(712, 7), 21)
+local weekRibbon, weekText = K.ribbon(panel, "", UDim2.fromOffset(410, 40), UDim2.fromOffset(630, 7), 21)
 local weekLock = K.icon(weekRibbon, "lock", 24, UDim2.fromOffset(12, 8))
 local function close()
 	K.close(shade)
 end
 local closeButton = K.button(panel, "CLOSE", UDim2.fromOffset(124, 48), UDim2.new(1, -124, 0, 3), K.INK3, close)
 closeButton.TextSize = 25
+local setView: (view: string) -> ()
+local view = "" -- "pictures" | "map"
+local viewButton = K.button(panel, "", UDim2.fromOffset(148, 48), UDim2.new(1, -284, 0, 3), K.TEAL, function()
+	setView(view == "map" and "pictures" or "map")
+end)
+viewButton.TextSize = 25
 
 local map = K.frame(panel, UDim2.fromOffset(MAP_W, MAP_H), UDim2.fromOffset(0, MAP_Y), K.INK2)
 map.ClipsDescendants = true
+map.Visible = false
+local gallery = K.frame(panel, UDim2.fromOffset(MAP_W, MAP_H), UDim2.fromOffset(0, MAP_Y), K.BLUEPRINT:Lerp(K.INK, 0.6))
+gallery.Visible = false
 local rim = K.frame(panel, UDim2.fromOffset(MAP_W, MAP_H), UDim2.fromOffset(0, MAP_Y))
 K.edge(rim, 5)
 
--- ============ the sheet: the chosen course, drawn ============
+-- ============ what is open ============
+local function starsNow(): number
+	return (player:GetAttribute("TotalStars") :: number?) or 0
+end
+local function unlocked(): boolean
+	return player:GetAttribute("AdminUnlockAll") == true
+end
+local function isOpen(world: number): boolean
+	return unlocked() or Tracks.worldUnlocked(world, starsNow())
+end
+local function isCourseOpen(id: string): boolean -- the course of the week always is
+	return unlocked() or Tracks.openTo(id, starsNow())
+end
+local function needOf(world: number): string
+	local need = Tracks.WORLDS[world].stars - starsNow()
+	return ("%d more %s"):format(need, need == 1 and "star" or "stars")
+end
+-- What the server will ask. A group race may have brought you to a course you haven't
+-- opened: its Grand Race is still yours while you are there.
+local function mayEnter(def: Challenges.ChallengeDef): boolean
+	if unlocked() then
+		return true
+	elseif not isCourseOpen(def.trackId) then
+		return def.mode == "GrandRace" and def.trackId == Course.idOf(player)
+	end
+	return Challenges.rated(def, (player:GetAttribute("Rating") :: number?) or 0)
+end
+
+-- ============ the sheet: the chosen course ============
 local SHEET_W = W - MAP_W - 16
 local sheet = K.frame(panel, UDim2.fromOffset(SHEET_W, MAP_H), UDim2.fromOffset(W - SHEET_W, MAP_Y), K.BLUEPRINT:Lerp(K.INK, 0.6))
 K.edge(sheet, 5)
 K.blueprint(sheet, SHEET_W, MAP_H)
-local sketch = CoursePreview.sketch(sheet, 24, 20, SHEET_W - 48, 164, 6)
-local hook = K.text(sheet, "", 23, { Position = UDim2.fromOffset(14, 194), Size = UDim2.fromOffset(SHEET_W - 28, 130), FontFace = K.BODY_BOLD, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Center })
-local badges = K.frame(sheet, UDim2.fromOffset(SHEET_W - 16, 70), UDim2.fromOffset(8, 326))
+-- its road, small, on a corner of the picture; without a picture the road is all of it
+local inset: Frame? = nil
+local real, shut = false, false
+local function placeInset()
+	if inset then
+		inset.Visible = real and not shut
+	end
+end
+local picture = CoursePreview.picture(sheet, 8, 8, SHEET_W - 16, 168, {
+	line = 6,
+	words = 27,
+	onPhoto = function(photo: boolean)
+		real = photo
+		placeInset()
+	end,
+})
+local corner = K.frame(sheet, UDim2.fromOffset(112, 72), UDim2.fromOffset(SHEET_W - 126, 98), K.INK, 6)
+corner.BackgroundTransparency = 0.2
+corner.ZIndex = 2
+corner.Visible = false
+inset = corner
+local sketch = CoursePreview.sketch(corner, 9, 8, 94, 56, 3, 30)
+local hook = K.text(sheet, "", 23, { Position = UDim2.fromOffset(14, 180), Size = UDim2.fromOffset(SHEET_W - 28, 98), FontFace = K.BODY_BOLD, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Center })
+local levelRow = K.frame(sheet, UDim2.fromOffset(101, 17), UDim2.fromOffset(SHEET_W / 2 - 104, 289))
+local levelText = K.text(sheet, "", 23, { Position = UDim2.fromOffset(SHEET_W / 2 + 10, 281), Size = UDim2.fromOffset(110, 32), FontFace = K.DISPLAY })
+local badges = K.frame(sheet, UDim2.fromOffset(SHEET_W - 16, 70), UDim2.fromOffset(8, 324))
 local badgeRow = K.list(badges, 6, Enum.FillDirection.Horizontal)
 badgeRow.Wraps = true
 badgeRow.HorizontalAlignment = Enum.HorizontalAlignment.Center
@@ -186,16 +249,18 @@ local LANDS: { Land } = {
 -- neighbours sit high and low in turn, so every name has room
 local spots: { Vector2 } = {}
 for i in Tracks.list do
-	spots[i] = Vector2.new(math.clamp((i - 0.5) * MAP_W / #Tracks.list, 54, MAP_W - 50), i % 2 == 0 and 124 or 288)
+	spots[i] = Vector2.new(math.clamp((i - 0.5) * MAP_W / #Tracks.list, 64, MAP_W - 64), i % 2 == 0 and 124 or 288)
 end
 local function curve(a: Vector2, b: Vector2, c: Vector2, d: Vector2, t: number): Vector2
 	return ((b * 2) + (c - a) * t + (a * 2 - b * 5 + c * 4 - d) * t * t + (b * 3 - a - c * 3 + d) * t * t * t) / 2
 end
 
-type Node = { button: TextButton, tag: Frame, stars: TextLabel, here: Frame, beaten: Frame, medals: { Frame }, ring: UIStroke, weekly: Frame }
+type Node = { picture: CoursePreview.Picture, tag: Frame, stars: TextLabel, here: Frame, face: Frame, beaten: Frame, medals: { Frame }, ring: UIStroke, weekly: Frame }
+type Print = { button: TextButton, picture: CoursePreview.Picture, stars: TextLabel, here: Frame, ring: UIStroke, weekly: Frame }
 -- down: the sheet is over the land; seen: drawn at least once
 type Veil = { frame: Frame, need: TextLabel, down: boolean, seen: boolean }
-local nodes: { [string]: Node } = {}
+local nodes: { [string]: Node } = {} -- on the map
+local prints: { [string]: Print } = {} -- in the gallery
 local veils: { Veil } = {}
 -- which lands were shut when the save arrived, so one that opened since can be unveiled
 local closedAtStart: { [number]: boolean } = {}
@@ -204,10 +269,11 @@ task.spawn(function()
 		task.wait(0.5)
 	end
 	for w, world in Tracks.WORLDS do
-		closedAtStart[w] = ((player:GetAttribute("TotalStars") :: number?) or 0) < world.stars
+		closedAtStart[w] = starsNow() < world.stars
 	end
 end)
 local chosen: string = Tracks.DEFAULT
+local way = 1 -- which of its six events
 local inPlay = false
 Bus.on("playMode", function(on: boolean)
 	inPlay = on
@@ -215,7 +281,77 @@ end)
 local refresh: () -> ()
 local turnTicket: () -> ()
 
-local function build()
+local function choose(id: string)
+	if chosen == id then
+		return
+	end
+	chosen = id
+	-- the same kind of race as before, if it can be had there
+	if not mayEnter(Challenges.ladderFor(id)[way]) then
+		way = 1
+	end
+	refresh()
+	turnTicket()
+end
+-- a tap also takes a gamepad on to what comes next
+local function press(id: string)
+	Bus.fire("uiClick")
+	choose(id)
+	K.select(panel:FindFirstChild("Go", true) :: GuiObject?)
+end
+
+local function hereFlag(parent: Instance, x: number, y: number): Frame
+	local flag = K.shape(parent, x, y, 34, 34, K.CORAL, 17)
+	K.new("UIStroke", { Color = K.CREAM, Thickness = 2 }, flag)
+	K.icon(flag, "flag", 20, UDim2.fromOffset(8, 7))
+	return flag
+end
+local function numberDisc(parent: Instance, x: number, y: number, n: number)
+	local disc = K.shape(parent, x, y, 30, 30, K.INK, 15)
+	K.new("UIStroke", { Color = K.CREAM, Thickness = 2 }, disc)
+	K.text(disc, tostring(n), 21, { Size = UDim2.new(1, 0, 1, -2), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center })
+end
+
+-- ============ the pictures ============
+local function buildGallery()
+	local GAP = 10
+	local wide = (MAP_W - GAP * (#Tracks.WORLDS + 1)) / #Tracks.WORLDS
+	local function left(world: number): number
+		return GAP + (world - 1) * (wide + GAP)
+	end
+	for w, world in Tracks.WORLDS do
+		K.sign(gallery, world.name, UDim2.fromOffset(wide, 36), UDim2.fromOffset(left(w), 9), world.color:Lerp(K.INK, 0.35), 23)
+	end
+	for i, t in Tracks.list do
+		local b = K.button(gallery, "", UDim2.fromOffset(wide, 110), UDim2.fromOffset(left(t.world), 53 + (t.order - 1) * 116), Tracks.WORLDS[t.world].color:Lerp(K.INK, 0.35), function()
+			choose(t.id)
+			K.select(panel:FindFirstChild("Go", true) :: GuiObject?)
+		end)
+		b.Name = t.id
+		b.SelectionGained:Connect(function()
+			choose(t.id)
+		end)
+		local photo = CoursePreview.picture(b, 4, 4, wide - 8, 98, { foot = 32, line = 3, most = 34, words = 22 })
+		photo.show(t.id)
+		local band = K.frame(b, UDim2.fromOffset(wide - 8, 32), UDim2.fromOffset(4, 70), K.INK)
+		band.BackgroundTransparency = 0.2
+		K.text(band, t.name, 21, { Position = UDim2.fromOffset(9, 0), Size = UDim2.new(1, -86, 1, -2), FontFace = K.DISPLAY, TextTruncate = Enum.TextTruncate.AtEnd })
+		local got = K.text(band, "", 21, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -8, 0, 0), Size = UDim2.new(0, 70, 1, -2), FontFace = K.DISPLAY, TextColor3 = K.BRASS, TextXAlignment = Enum.TextXAlignment.Right })
+		numberDisc(b, 23, 23, i)
+		local weekly = K.ribbon(b, "2x COINS", UDim2.fromOffset(92, 28), UDim2.fromOffset(wide - 100, 9), 21)
+		prints[t.id] = {
+			button = b,
+			picture = photo,
+			stars = got,
+			here = hereFlag(b, 60, 23),
+			ring = b:FindFirstChildOfClass("UIStroke") :: UIStroke,
+			weekly = weekly,
+		}
+	end
+end
+
+-- ============ the map ============
+local function buildMap()
 	for w, world in Tracks.WORLDS do
 		local look = LANDS[w]
 		local land = K.frame(map, UDim2.fromOffset(LAND_W, MAP_H), UDim2.fromOffset((w - 1) * LAND_W, 0), Color3.new(1, 1, 1))
@@ -247,21 +383,19 @@ local function build()
 		end
 	end
 
-	-- a locked land is under a dust sheet; its courses stay hidden until it opens
+	-- a locked land is under a dust sheet; its courses show through it, dark
 	for w in Tracks.WORLDS do
 		local veil = K.frame(map, UDim2.fromOffset(LAND_W, MAP_H), UDim2.fromOffset((w - 1) * LAND_W, 0), rgb(20, 26, 44))
 		veil.BackgroundTransparency = 0.28
 		veil.ZIndex = 2
-		local disc = K.shape(veil, LAND_W / 2, 176, 92, 92, K.INK2, 46)
-		K.edge(disc, 4)
-		K.icon(disc, "lock", 48, UDim2.fromOffset(22, 20), K.BRASS)
-		local need = K.text(veil, "", 29, { Position = UDim2.fromOffset(0, 236), Size = UDim2.new(1, 0, 0, 38), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center })
-		K.text(veil, "to open this world", 21, { Position = UDim2.fromOffset(0, 270), Size = UDim2.new(1, 0, 0, 28), TextXAlignment = Enum.TextXAlignment.Center })
+		local plate = K.frame(veil, UDim2.fromOffset(214, 36), UDim2.fromOffset((LAND_W - 214) / 2, MAP_H - 42), K.INK, 18)
+		K.edge(plate, 2)
+		K.icon(plate, "lock", 22, UDim2.fromOffset(14, 6), K.BRASS)
+		local need = K.text(plate, "", 21, { Position = UDim2.fromOffset(42, 0), Size = UDim2.new(1, -52, 1, -2), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center })
 		veil.Active = true
 		veil.InputBegan:Connect(function(input)
 			if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-				K.shake(disc) -- "locked", said twice
-				K.shake(need)
+				K.shake(plate)
 			end
 		end)
 		veils[w] = { frame = veil, need = need, down = closedAtStart[w] == true, seen = false }
@@ -275,19 +409,19 @@ local function build()
 	for i, t in Tracks.list do
 		local at = spots[i]
 		local rival = Rivals.byId[t.rivalId]
-		local color = Tracks.WORLDS[t.world].color:Lerp(K.INK, 0.12)
-		local b = K.new("TextButton", { Name = t.id, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(at.X, at.Y), Size = UDim2.fromOffset(76, 76), BackgroundColor3 = color, Text = tostring(i), TextSize = 34, FontFace = K.DISPLAY, TextColor3 = K.CREAM, ZIndex = 5 }, map) :: TextButton
-		K.corner(b, 38)
-		K.dress(b, 38)
+		local b = K.new("TextButton", { Name = t.id, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(at.X, at.Y), Size = UDim2.fromOffset(112, 72), BackgroundColor3 = Tracks.WORLDS[t.world].color:Lerp(K.INK, 0.12), Text = "", ZIndex = 5 }, map) :: TextButton
+		K.corner(b, 10)
+		K.dress(b, 10)
 		K.new("UIScale", {}, b) -- to pop with
 		local ring = K.new("UIStroke", { Color = K.CREAM, Thickness = 4, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, b) :: UIStroke
+		local photo = CoursePreview.picture(b, 3, 3, 106, 66, { line = 3, most = 24, radius = 8 })
+		photo.show(t.id)
+		numberDisc(b, 13, 62, i)
 		-- the rival's colours, ticked once they are beaten
-		local face = K.shape(b, 68, 62, 28, 28, rival.color, 14)
+		local face = K.shape(b, 101, 62, 28, 28, rival.color, 14)
 		K.new("UIStroke", { Color = K.CREAM, Thickness = 2 }, face)
 		local beaten = K.icon(face, "tick", 20, UDim2.fromOffset(4, 4), K.INK)
-		local here = K.shape(b, 8, 8, 36, 36, K.CORAL, 18)
-		K.new("UIStroke", { Color = K.CREAM, Thickness = 2 }, here)
-		K.icon(here, "flag", 22, UDim2.fromOffset(8, 7))
+		local here = hereFlag(b, 10, 8)
 
 		local tag = K.shape(map, math.clamp(at.X, 76, MAP_W - 84), at.Y + 42, 0, 68, K.INK, 8)
 		tag.AnchorPoint = Vector2.new(0.5, 0) -- hangs from its course: it is shorter until there is a medal
@@ -306,21 +440,16 @@ local function build()
 		local weekly = K.ribbon(map, "2x COINS", UDim2.fromOffset(96, 28), UDim2.fromOffset(math.clamp(at.X - 48, 6, MAP_W - 102), at.Y - 66), 21)
 		weekly.Rotation = -4
 		weekly.ZIndex = 6
-		nodes[t.id] = { button = b, tag = tag, stars = got, here = here, beaten = beaten, medals = medals, ring = ring, weekly = weekly }
+		nodes[t.id] = { picture = photo, tag = tag, stars = got, here = here, face = face, beaten = beaten, medals = medals, ring = ring, weekly = weekly }
 
-		local function choose()
-			if chosen ~= t.id then
-				chosen = t.id
-				refresh()
-				K.pop(b)
-				turnTicket()
-			end
-		end
-		b.SelectionGained:Connect(choose)
+		b.SelectionGained:Connect(function()
+			choose(t.id)
+		end)
 		b.Activated:Connect(function()
-			Bus.fire("uiClick")
-			choose()
-			K.select(panel:FindFirstChild("Go", true) :: GuiObject?)
+			if chosen ~= t.id then
+				K.pop(b)
+			end
+			press(t.id)
 		end)
 	end
 end
@@ -335,51 +464,93 @@ turnTicket = function() -- the ticket is swapped for the next one
 	K.pop(band)
 end
 local bandNumber = K.text(band, "", 58, { Size = UDim2.new(1, 0, 1, -4), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center })
-local tName = K.text(ticket, "", 36, { Position = UDim2.fromOffset(142, 8), Size = UDim2.fromOffset(510, 44), FontFace = K.DISPLAY, TextColor3 = K.INK })
-local tWorld = K.text(ticket, "", 21, { Position = UDim2.fromOffset(142, 52), Size = UDim2.fromOffset(510, 28), TextColor3 = K.PAPER_INK, TextTruncate = Enum.TextTruncate.AtEnd })
-local rivalDot = K.shape(ticket, 156, 114, 28, 28, K.CORAL, 14)
+local tName = K.text(ticket, "", 34, { Position = UDim2.fromOffset(138, 6), Size = UDim2.fromOffset(300, 44), FontFace = K.DISPLAY, TextColor3 = K.INK })
+local tWorld = K.text(ticket, "", 21, { Position = UDim2.fromOffset(138, 48), Size = UDim2.fromOffset(300, 28), TextColor3 = K.PAPER_INK, TextTruncate = Enum.TextTruncate.AtEnd })
+local rivalDot = K.shape(ticket, 151, 113, 26, 26, K.CORAL, 13)
 K.new("UIStroke", { Color = K.INK, Thickness = 2 }, rivalDot)
-local tRival = K.text(ticket, "", 21, { Position = UDim2.fromOffset(180, 88), Size = UDim2.fromOffset(476, 52), FontFace = K.BODY_BOLD, TextColor3 = K.INK, TextWrapped = true })
-local function fact(x: number, w: number, label: string): (TextLabel, TextLabel)
-	K.text(ticket, label, 21, { Position = UDim2.fromOffset(x, 12), Size = UDim2.fromOffset(w, 28), TextColor3 = K.PAPER_INK })
-	local big = K.text(ticket, "", 34, { Position = UDim2.fromOffset(x, 40), Size = UDim2.fromOffset(w, 42), FontFace = K.DISPLAY, TextColor3 = K.INK })
-	local small = K.text(ticket, "", 21, { Position = UDim2.fromOffset(x, 86), Size = UDim2.fromOffset(w, 54), TextColor3 = K.PAPER_INK, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top })
-	return big, small
+local tRival = K.text(ticket, "", 21, { Position = UDim2.fromOffset(173, 82), Size = UDim2.fromOffset(268, 62), FontFace = K.BODY_BOLD, TextColor3 = K.INK, TextWrapped = true })
+K.dashes(ticket, 450, 6, 140, true, rgb(196, 176, 140))
+
+-- the ways to race it: one key per event, the ring round its icon in the metal of its medal
+local WAY_WORDS = { GrandRace = "RACE", BeatClock = "CLOCK", CogRush = "COGS", GateRun = "GATES", Duel = "DUEL", Showdown = "SHOWDOWN" }
+local WAY_W = 97
+type Way = { button: TextButton, ring: UIStroke, medal: UIStroke, icon: Frame, lock: Frame, stars: TextLabel, word: TextLabel }
+local ways: { Way } = {}
+for e, def in Challenges.ladderFor(Tracks.DEFAULT) do -- the same six on every course
+	local function take()
+		if way ~= e then
+			way = e
+			refresh()
+		end
+	end
+	local b = K.button(ticket, "", UDim2.fromOffset(WAY_W, 82), UDim2.fromOffset(464 + (e - 1) * (WAY_W + 6), 9), K.INK2, function()
+		take()
+		K.select(panel:FindFirstChild("Go", true) :: GuiObject?)
+	end)
+	b.SelectionGained:Connect(take)
+	local disc = K.shape(b, 26, 26, 38, 38, K.INK, 19)
+	ways[e] = {
+		button = b,
+		ring = b:FindFirstChildOfClass("UIStroke") :: UIStroke,
+		medal = K.new("UIStroke", { Color = K.INK3, Thickness = 3 }, disc) :: UIStroke,
+		icon = HudKit.icon(disc, HudKit.MODE_ICON[def.mode], UDim2.fromOffset(23, 23), UDim2.fromScale(0.5, 0.5), K.CREAM, K.INK),
+		lock = K.icon(disc, "lock", 24, UDim2.fromOffset(7, 6), K.SAND),
+		stars = K.text(b, "", 15, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -5, 0, 12), Size = UDim2.fromOffset(48, 26), TextColor3 = K.BRASS, TextXAlignment = Enum.TextXAlignment.Right }),
+		word = K.text(b, WAY_WORDS[def.mode], 21, { Position = UDim2.fromOffset(0, 46), Size = UDim2.new(1, 0, 0, 28), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center }),
+	}
 end
-local tStars, tEvents = fact(674, 180, "Stars")
-local tMedals: { Frame } = {}
-for e = 1, 6 do
-	tMedals[e] = medalDisc(ticket, 685 + (e - 1) * 27, 128, 21)
-end
-local tBest, tMedal = fact(862, 216, "Best Grand Race")
-K.dashes(ticket, 1088, 6, 140, true, rgb(196, 176, 140))
-local go = K.button(ticket, "RACE", UDim2.fromOffset(212, 84), UDim2.fromOffset(1106, 14), K.CORAL, function()
-	local id = chosen
+local tWay = K.text(ticket, "", 22, { Position = UDim2.fromOffset(464, 92), Size = UDim2.fromOffset(616, 28), FontFace = K.BODY_BOLD, TextColor3 = K.INK, TextTruncate = Enum.TextTruncate.AtEnd })
+local tGoal = K.text(ticket, "", 21, { Position = UDim2.fromOffset(464, 118), Size = UDim2.fromOffset(616, 28), TextColor3 = K.PAPER_INK, TextTruncate = Enum.TextTruncate.AtEnd })
+K.dashes(ticket, 1092, 6, 140, true, rgb(196, 176, 140))
+
+local goNote: TextLabel
+local going = false
+-- The order matters, as in JobsUI: the event list takes a course's first event when it finds
+-- itself on another course, so the course has to have changed here before the event is chosen.
+local function race()
+	local def = Challenges.ladderFor(chosen)[way]
+	if not mayEnter(def) then
+		K.shake(goNote)
+		return
+	elseif going then
+		return
+	elseif player:GetAttribute("InGroupRace") then
+		Bus.fire("toast", "Finish or leave the group race first.")
+		return
+	end
 	close()
-	if inPlay and id == Course.idOf(player) then
-		return -- already on its start line
+	local elsewhere = def.trackId ~= Course.idOf(player)
+	if inPlay and not elsewhere then
+		Bus.fire("pickEvent", def) -- already on its start line
+		return
 	end
+	going = true
 	-- a course nobody has loaded takes the server a moment to build
-	Bus.fire("travel", "course", id, player:GetAttribute("InGroupRace") and 1.2 or 3)
-	if inPlay then
-		task.wait(0.26) -- behind the shutters
+	Bus.fire("travel", "course", def.trackId, elsewhere and 4 or nil)
+	task.wait(0.26) -- behind the shutters
+	if elsewhere then
+		selectTrackRemote:FireServer(def.trackId)
+		local till = os.clock() + 3
+		while Course.idOf(player) ~= def.trackId do
+			if os.clock() > till then
+				going = false
+				Bus.fire("toast", "Couldn't get to that course. Try once more.")
+				return
+			end
+			task.wait()
+		end
 	end
-	selectTrackRemote:FireServer(id)
-	task.wait(0.3)
+	Bus.fire("pickEvent", def)
 	enterPlayRemote:FireServer() -- no-op if already at the start line
-end)
+	going = false
+end
+local go = K.button(ticket, "RACE", UDim2.fromOffset(212, 84), UDim2.fromOffset(1106, 14), K.CORAL, race)
 go.Name = "Go"
 go.TextSize = 42
 K.edge(go, 4)
-local goNote = K.text(ticket, "", 22, { Position = UDim2.fromOffset(1106, 106), Size = UDim2.fromOffset(212, 34), FontFace = K.DISPLAY, TextColor3 = K.BAD_INK, TextXAlignment = Enum.TextXAlignment.Center })
+goNote = K.text(ticket, "", 22, { Position = UDim2.fromOffset(1106, 106), Size = UDim2.fromOffset(212, 34), FontFace = K.DISPLAY, TextColor3 = K.BAD_INK, TextXAlignment = Enum.TextXAlignment.Center })
 
 -- ============ drawing ============
-local function isOpen(world: number): boolean
-	return player:GetAttribute("AdminUnlockAll") == true or Tracks.worldUnlocked(world, (player:GetAttribute("TotalStars") :: number?) or 0)
-end
-local function isCourseOpen(id: string): boolean -- the course of the week always is
-	return player:GetAttribute("AdminUnlockAll") == true or Tracks.openTo(id, (player:GetAttribute("TotalStars") :: number?) or 0)
-end
 local function clock(seconds: number): string
 	return ("%d:%05.2f"):format(seconds // 60, seconds % 60)
 end
@@ -395,25 +566,19 @@ local function timeLeft(): string
 	return hours >= 2 and (", %d hours left"):format(hours) or ", ends soon"
 end
 
-refresh = function()
-	local starsBy = K.json(player:GetAttribute("StarsJson"))
-	local wins = K.json(player:GetAttribute("RivalWinsJson"))
-	local total = (player:GetAttribute("TotalStars") :: number?) or 0
-	local active = Course.idOf(player)
-	local week = workspace:GetAttribute("WeeklyCourse")
-	local medalsBy = K.json(player:GetAttribute("MedalsJson"))
-	local function light(discs: { Frame }, trackId: string, unlit: Color3)
-		for e, c in Challenges.ladderFor(trackId) do
-			if discs[e] then
-				discs[e].BackgroundColor3 = HudKit.MEDALS[medalsBy[c.id] or 0] or unlit
-			end
-		end
+local function starsOn(id: string, starsBy: { [string]: any }): (number, number)
+	local got, of = 0, 0
+	for _, c in Challenges.ladderFor(id) do
+		got += starsBy[c.id] or 0
+		of += 3
 	end
-	starText.Text = ("★ %d"):format(total)
-	rigText.Text = ("Rig rating %d"):format((player:GetAttribute("Rating") :: number?) or 0)
-	medalText.Text = ("%d/%d"):format((player:GetAttribute("MedalTotal") :: number?) or 0, Challenges.MILESTONES[#Challenges.MILESTONES].medals)
+	return got, of
+end
 
-	for w, world in Tracks.WORLDS do
+local function drawMap(starsBy: { [string]: any }, medalsBy: { [string]: any })
+	local wins = K.json(player:GetAttribute("RivalWinsJson"))
+	local week, active = workspace:GetAttribute("WeeklyCourse"), Course.idOf(player)
+	for w in Tracks.WORLDS do
 		local veil = veils[w]
 		local open = isOpen(w)
 		if open and veil.frame.Visible and veil.down then -- opened since you last looked
@@ -427,72 +592,134 @@ refresh = function()
 			veil.down = true
 			veil.frame.Visible = true
 			veil.frame.Position = UDim2.fromOffset((w - 1) * LAND_W, 0)
+			veil.need.Text = needOf(w) .. " to open"
 		elseif not veil.seen then
 			veil.frame.Visible = false
 		end
 		veil.seen = true
-		local need = world.stars - total
-		veil.need.Text = ("%d more %s"):format(need, need == 1 and "star" or "stars")
 	end
 	for _, t in Tracks.list do
 		local node = nodes[t.id]
 		local open = isCourseOpen(t.id)
-		local got, of = 0, 0
-		for _, c in Challenges.ladderFor(t.id) do
-			got += starsBy[c.id] or 0
-			of += 3
-		end
-		node.button.Visible, node.tag.Visible = open, open
-		node.weekly.Visible = open and t.id == week
+		local got, of = starsOn(t.id, starsBy)
+		node.picture.lock(not open and "" or nil) -- the plate on its land says what it takes
+		node.weekly.Visible = t.id == week
 		node.here.Visible = t.id == active
+		node.face.Visible = open
 		node.beaten.Visible = (wins[t.rivalId] or 0) >= 2
+		node.stars.Visible = open
 		node.stars.Text = got >= of and "★ all" or ("★ %d of %d"):format(got, of)
-		light(node.medals, t.id, K.INK3)
 		local won = false
-		for _, c in Challenges.ladderFor(t.id) do
-			won = won or (medalsBy[c.id] or 0) > 0
+		for e, c in Challenges.ladderFor(t.id) do
+			local medal = medalsBy[c.id] or 0
+			won = won or medal > 0
+			node.medals[e].BackgroundColor3 = HudKit.MEDALS[medal] or K.INK3
 		end
 		for _, disc in node.medals do
-			disc.Visible = won -- twelve rows of empty lamps are only noise
+			disc.Visible = open and won -- twelve rows of empty lamps are only noise
 		end
-		node.tag.Size = UDim2.fromOffset(0, won and 68 or 54)
+		node.tag.Size = UDim2.fromOffset(0, not open and 30 or won and 68 or 54)
 		local on = t.id == chosen
 		node.ring.Color = on and K.BRASS or K.CREAM
 		node.ring.Thickness = on and 8 or 4
-
-		if on then
-			local world, rival = Tracks.WORLDS[t.world], Rivals.byId[t.rivalId]
-			local won = wins[t.rivalId] or 0
-			band.BackgroundColor3 = world.color:Lerp(K.INK, 0.12)
-			bandNumber.Text = node.button.Text
-			tName.Text = t.name
-			if sheetShows ~= t.id then
-				sheetShows = t.id
-				hook.Text = t.hook
-				sketch.show(t.id)
-				CoursePreview.badges(badges, t.id)
-			end
-			tWorld.Text = ("%s. %s."):format(world.name, world.blurb)
-			rivalDot.BackgroundColor3 = rival.color
-			tRival.Text = won >= 2 and ("You beat %s. The %s paint is yours."):format(rival.name, rival.paintName)
-				or ("Rival: %s. Win %s to earn %s paint."):format(rival.name, won == 1 and "once more" or "two Showdowns", rival.paintName)
-			tStars.Text = ("★ %d of %d"):format(got, of)
-			local cleared = 0
-			for _, c in Challenges.ladderFor(t.id) do
-				cleared += (starsBy[c.id] or 0) > 0 and 1 or 0
-			end
-			tEvents.Text = ("%d of 6 cleared"):format(cleared)
-			light(tMedals, t.id, rgb(214, 194, 156))
-			local raceDef = Challenges.ladderFor(t.id)[1]
-			local best = K.json(player:GetAttribute("BestTimesJson"))[raceDef.id]
-			local medal = Challenges.medalFor(raceDef, best)
-			tBest.Text = type(best) == "number" and clock(best) or "No time yet"
-			tMedal.Text = medal == 3 and "Gold medal time"
-				or raceDef.par and ("%s medal: beat %s"):format(Challenges.MEDAL_NAMES[medal + 1], clock(raceDef.par[medal + 1])) or ""
-			goNote.Text = t.id == week and "DOUBLE COINS" or t.id == active and "You are here" or ""
-			goNote.TextColor3 = t.id == week and K.BAD_INK or K.PAPER_INK
-		end
 	end
+end
+
+local RIM = rgb(12, 16, 28)
+local function drawGallery(starsBy: { [string]: any })
+	local week, active = workspace:GetAttribute("WeeklyCourse"), Course.idOf(player)
+	for _, t in Tracks.list do
+		local card = prints[t.id]
+		local open = isCourseOpen(t.id)
+		local got, of = starsOn(t.id, starsBy)
+		card.picture.lock(not open and needOf(t.world) or nil)
+		card.stars.Text = not open and "" or got >= of and "★ all" or ("★ %d/%d"):format(got, of)
+		card.here.Visible = t.id == active
+		card.weekly.Visible = t.id == week
+		local on = t.id == chosen
+		card.ring.Color = on and K.BRASS or RIM
+		card.ring.Thickness = on and 5 or 2
+	end
+end
+
+local function drawTicket(starsBy: { [string]: any }, medalsBy: { [string]: any })
+	local t = Tracks.byId[chosen]
+	local world, rival = Tracks.WORLDS[t.world], Rivals.byId[t.rivalId]
+	local ladder = Challenges.ladderFor(t.id)
+	local open = isCourseOpen(t.id)
+	local double = workspace:GetAttribute("WeeklyCourse") == t.id
+	local got, of = starsOn(t.id, starsBy)
+	local won = K.json(player:GetAttribute("RivalWinsJson"))[t.rivalId] or 0
+
+	if sheetShows ~= t.id then
+		sheetShows = t.id
+		hook.Text = t.hook
+		picture.show(t.id)
+		sketch.show(t.id)
+		CoursePreview.badges(badges, t.id)
+		levelText.Text = CoursePreview.level(levelRow, t.id, 17)
+	end
+	picture.lock(not open and needOf(t.world) .. " to open" or nil)
+	shut = not open
+	placeInset()
+
+	band.BackgroundColor3 = world.color:Lerp(K.INK, 0.12)
+	bandNumber.Text = tostring(table.find(Tracks.list, t) or "")
+	tName.Text = t.name
+	tWorld.Text = ("%s, ★ %d of %d"):format(world.name, got, of)
+	rivalDot.BackgroundColor3 = rival.color
+	tRival.Text = won >= 2 and ("You beat %s. %s is yours."):format(rival.name, rival.paintName)
+		or ("Rival: %s. %s for %s."):format(rival.name, won == 1 and "1 more win" or "2 wins", rival.paintName)
+
+	for e, c in ladder do
+		local look, on, may = ways[e], e == way, mayEnter(c)
+		look.button.BackgroundColor3 = on and K.TEAL or may and K.INK2 or K.INK3
+		look.ring.Color = on and K.BRASS or RIM
+		look.ring.Thickness = on and 5 or 2
+		look.medal.Color = HudKit.MEDALS[medalsBy[c.id] or 0] or K.INK3
+		look.icon.Visible, look.lock.Visible = may, not may
+		look.stars.Text = K.stars(starsBy[c.id] or 0, 3)
+		look.stars.TextTransparency = may and 0 or 0.5
+		look.word.TextTransparency = may and 0 or 0.35
+	end
+
+	local def = ladder[way]
+	local may = mayEnter(def)
+	tWay.Text = def.blurb
+	tGoal.TextColor3 = may and K.PAPER_INK or K.BAD_INK
+	if may then
+		local best = K.json(player:GetAttribute("BestTimesJson"))[def.id]
+		local medal = Challenges.medalFor(def, best)
+		local reward = Goals.topReward(def) + ((starsBy[def.id] or 0) == 0 and Goals.FIRST_CLEAR or 0)
+		tGoal.Text = ("%s. %s. Up to %s coins."):format(
+			type(best) == "number" and "Best " .. clock(best) or "No time yet",
+			def.par and medal < 3 and ("%s medal: beat %s"):format(Challenges.MEDAL_NAMES[medal + 1], clock(def.par[medal + 1])) or "Gold medal won",
+			K.comma(double and reward * 2 or reward)
+		)
+	elseif not open then
+		tGoal.Text = ("%s to open %s. Every event has 3."):format(needOf(t.world), world.name)
+	else
+		tGoal.Text = ("Needs a rig rated %d. Yours is %d. See the Workshop."):format(def.ratingRequired, (player:GetAttribute("Rating") :: number?) or 0)
+	end
+	go.Text = may and "RACE" or "LOCKED"
+	go.BackgroundColor3 = may and K.CORAL or K.INK3
+	goNote.Text = not may and (open and ("Needs rig %d"):format(def.ratingRequired) or needOf(t.world)) or double and "DOUBLE COINS" or t.id == Course.idOf(player) and "You are here" or ""
+	goNote.TextColor3 = (not may or double) and K.BAD_INK or K.PAPER_INK
+end
+
+refresh = function()
+	local starsBy = K.json(player:GetAttribute("StarsJson"))
+	local medalsBy = K.json(player:GetAttribute("MedalsJson"))
+	local week = workspace:GetAttribute("WeeklyCourse")
+	starText.Text = ("★ %d"):format(starsNow())
+	rigText.Text = ("Rig rating %d"):format((player:GetAttribute("Rating") :: number?) or 0)
+	medalText.Text = ("%d/%d"):format((player:GetAttribute("MedalTotal") :: number?) or 0, Challenges.MILESTONES[#Challenges.MILESTONES].medals)
+	if view == "map" then
+		drawMap(starsBy, medalsBy)
+	else
+		drawGallery(starsBy)
+	end
+	drawTicket(starsBy, medalsBy)
 
 	local featured = type(week) == "string" and Tracks.byId[week]
 	weekRibbon.Visible = featured ~= nil and featured ~= false
@@ -500,8 +727,8 @@ refresh = function()
 		local open = isCourseOpen(featured.id)
 		weekRibbon.BackgroundColor3 = open and K.CORAL or K.INK3
 		weekLock.Visible = not open
-		weekText.Text = open and ("DOUBLE COINS: %s%s"):format(featured.name, timeLeft())
-			or ("Locked, double coins: %s%s"):format(featured.name, timeLeft())
+		weekText.Text = open and ("2x COINS: %s%s"):format(featured.name, timeLeft())
+			or ("Locked, 2x coins: %s%s"):format(featured.name, timeLeft())
 	end
 end
 
@@ -510,8 +737,7 @@ local weekPick = K.new("TextButton", { Size = UDim2.fromScale(1, 1), BackgroundT
 weekPick.Activated:Connect(function()
 	local week = workspace:GetAttribute("WeeklyCourse")
 	if type(week) == "string" and Tracks.byId[week] then
-		chosen = week
-		refresh()
+		choose(week)
 	end
 end)
 
@@ -533,23 +759,74 @@ for _, attr in { "WeeklyCourse", "WeeklyEnds" } do
 	workspace:GetAttributeChangedSignal(attr):Connect(queueDraw)
 end
 
+-- ============ the two views ============
 local turning: Tween? = nil
-Bus.on("openMap", function()
-	if not next(nodes) then
-		build()
+local function stopMill()
+	if turning then
+		turning:Cancel()
+		turning = nil
 	end
-	chosen = Course.idOf(player)
+end
+setView = function(to: string)
+	view = to
+	if to == "map" and not next(nodes) then
+		buildMap()
+	elseif to == "pictures" and not next(prints) then
+		buildGallery()
+	end
+	map.Visible, gallery.Visible = to == "map", to == "pictures"
+	viewButton.Text = to == "map" and "PICTURES" or "MAP"
 	refresh()
-	K.open(shade, panel, nodes[chosen].button, function()
-		if turning then
-			turning:Cancel()
-			turning = nil
-		end
-	end)
-	if sails and not turning then -- the mill turns while you look
+	stopMill()
+	if sails and to == "map" then -- the mill turns while you look
 		sails.Rotation = 0
 		turning = game:GetService("TweenService"):Create(sails, TweenInfo.new(14, Enum.EasingStyle.Linear, Enum.EasingDirection.In, -1), { Rotation = 360 })
 		;(turning :: Tween):Play()
 	end
+end
+
+-- a world that has opened since you last saw the map: its sheet comes off before your eyes
+local function newlyOpen(): boolean
+	for w in Tracks.WORLDS do
+		local veil = veils[w]
+		local shut = veil and veil.down or not veil and closedAtStart[w]
+		if shut and isOpen(w) then
+			return true
+		end
+	end
+	return false
+end
+
+Bus.on("openMap", function()
+	if K.isOpen(shade) then
+		return
+	end
+	chosen = Course.idOf(player)
+	way = 1
+	for e, c in Challenges.ladderFor(chosen) do
+		if c.id == player:GetAttribute("ChallengeId") and mayEnter(c) then
+			way = e
+		end
+	end
+	setView(newlyOpen() and "map" or view ~= "" and view or "pictures")
+	local first = view == "map" and map:FindFirstChild(chosen) or gallery:FindFirstChild(chosen)
+	K.open(shade, panel, first :: GuiObject?, stopMill)
 end)
 Bus.on("launch", close)
+
+-- the pictures come in the background, one at a time, the ones most likely wanted first
+task.spawn(function()
+	if not game:IsLoaded() then
+		game.Loaded:Wait()
+	end
+	task.wait(6)
+	local ids = { Course.idOf(player) }
+	for _, open in { true, false } do
+		for _, t in Tracks.list do
+			if isCourseOpen(t.id) == open and not table.find(ids, t.id) then
+				table.insert(ids, t.id)
+			end
+		end
+	end
+	CoursePreview.preload(ids)
+end)

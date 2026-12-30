@@ -1,10 +1,11 @@
 --!strict
--- Group races. Everyone at the GROUP RACE gate votes on one of three courses, then lines
--- up together with a shared countdown; bots fill the rest of the grid. After the race the
--- crew is asked: rematch, or vote on the next course? Several groups can run at once.
+-- Group races. Everyone at the GROUP RACE gate votes on one of six courses, or for a
+-- surprise, then lines up together with a shared countdown; bots fill the rest of the grid.
+-- After the race the crew is asked: rematch, or vote on the next course? Several groups can
+-- run at once.
 --
--- The server decides everything. A client may only say "I want in", "I want out", "course
--- 1, 2 or 3" and "rematch or next", each checked here. Nobody is ever pulled into a race
+-- The server decides everything. A client may only say "I want in", "I want out", "this
+-- course" and "rematch or next", each checked here. Nobody is ever pulled into a race
 -- they didn't ask for: whoever starts, leaves or rebuilds something else in the meantime
 -- has a different heat by then, and drops out.
 
@@ -30,7 +31,7 @@ local function remote(name: string): RemoteEvent
 end
 local groupRaceRemote = remote("GroupRace") -- the countdown
 local joinQueueRemote = remote("JoinMpQueue")
--- to the server: ("vote", 1..3) | ("leave") | ("answer", "rematch" | "next" | "no")
+-- to the server: ("vote", course id | "surprise") | ("leave") | ("answer", "rematch" | "next" | "no")
 -- to a client: what its vote or its crew looks like now; see tellGate and tellCrew
 local voteRemote = remote("GroupVote")
 
@@ -42,10 +43,12 @@ local VOTE_MAX = 30 -- ...but the first one never waits longer than this
 local ALL_VOTED = 3 -- everybody has chosen: go sooner
 local PICKED_TIME = 3 -- to see what won, while the course gets built
 local ANSWER_TIME = 15 -- after the last racer is home
-local CHOICES = 3
+local WAIT_MOST = 60 -- after the first one is home: whoever is still out then stays out
+local CHOICES = 6
+local SURPRISE = "surprise" -- a vote for any one of them
 
 type Heat = RaceState.Heat
-type Member = { heat: Heat?, choice: number? } -- heat: the one they were in when they joined
+type Member = { heat: Heat?, choice: string? } -- heat: the one they were in when they joined
 type Gate = {
 	members: { [Player]: Member },
 	order: { Player }, -- by arrival: who stands where on the grid
@@ -54,10 +57,10 @@ type Gate = {
 	opened: number,
 	endsAt: number,
 	picked: string?,
-	why: string?, -- votes | tie | nobody | rematch
+	why: string?, -- votes | tie | nobody | surprise | rematch
 }
 type Answer = "rematch" | "next" | "no"
-type Crew = { heat: Heat, answers: { [Player]: Answer | false }, gone: { [Player]: boolean }, endsAt: number?, racing: number }
+type Crew = { heat: Heat, answers: { [Player]: Answer | false }, gone: { [Player]: boolean }, endsAt: number?, firstHome: number?, racing: number }
 
 local gates: { Gate } = {}
 local crews: { [Heat]: Crew } = {}
@@ -79,17 +82,17 @@ local function openToGate(gate: Gate, id: string): boolean
 	return false
 end
 
--- Keeps the choices they can race and fills up with new ones, from different worlds
--- where possible. The course they have just raced only comes back when nothing else is
--- left; the first world is open to everyone, so with it there are always three.
-local function fillOptions(gate: Gate)
-	local old = gate.options
+-- Keeps the choices they can race and fills up with new ones, spread over the worlds. The
+-- course they have just raced only comes when nothing else is left. The first world is open to
+-- everyone, so there are always three; new players may have no more than that.
+-- Says whether somebody has lost their vote by it.
+local function fillOptions(gate: Gate): boolean
 	local kept: { [string]: boolean } = {}
-	local worlds: { [number]: boolean } = {}
-	for _, id in old do
+	local worlds: { number } = table.create(#Tracks.WORLDS, 0) -- how many are offered from each
+	for _, id in gate.options do
 		if openToGate(gate, id) then
 			kept[id] = true
-			worlds[Tracks.byId[id].world] = true
+			worlds[Tracks.byId[id].world] += 1
 		end
 	end
 	local pool: { string } = {}
@@ -99,52 +102,54 @@ local function fillOptions(gate: Gate)
 		end
 	end
 	rng:Shuffle(pool)
-	local weekly = workspace:GetAttribute("WeeklyCourse") -- pays double, so worth offering
-	local at = type(weekly) == "string" and table.find(pool, weekly) or nil
-	if at then
-		table.insert(pool, 1, table.remove(pool, at) :: string)
-	end
-	if gate.last and not kept[gate.last] and openToGate(gate, gate.last) then
-		table.insert(pool, gate.last)
-	end
+	local weekly = workspace:GetAttribute("WeeklyCourse") -- pays double, so always offered if it can be
+	local first = type(weekly) == "string" and table.find(pool, weekly) ~= nil and weekly or nil
 	local function draw(): string?
+		local best = 0
 		for i, id in pool do
-			if id ~= gate.last and not worlds[Tracks.byId[id].world] then
-				return table.remove(pool, i)
+			if id == first then
+				best, first = i, nil
+				break
+			elseif best == 0 or worlds[Tracks.byId[id].world] < worlds[Tracks.byId[pool[best]].world] then
+				best = i
 			end
 		end
-		return table.remove(pool, 1)
+		if best > 0 then
+			return table.remove(pool, best)
+		end
+		local last = gate.last
+		if last and not kept[last] and openToGate(gate, last) then
+			kept[last] = true
+			return last
+		end
+		return nil
 	end
 	local options = {}
 	for i = 1, CHOICES do
-		local id: string? = old[i]
+		local id: string? = gate.options[i]
 		if not (id and kept[id]) then
-			id = draw()
-			for _, member in gate.members do
-				if member.choice == i then
-					member.choice = nil -- they voted for something that is gone
-				end
+			id = draw() -- in the same place, so that the others stay where they are
+			if id then
+				worlds[Tracks.byId[id].world] += 1
 			end
 		end
 		if id then
-			worlds[Tracks.byId[id].world] = true
 			table.insert(options, id)
 		end
 	end
 	gate.options = options
+	local lost = false
+	for _, member in gate.members do
+		local choice = member.choice
+		if choice and choice ~= SURPRISE and not table.find(options, choice) then
+			member.choice = nil -- they voted for something that is gone
+			lost = true
+		end
+	end
+	return lost
 end
 
 -- ============ telling the players ============
-local function count(gate: Gate): { number }
-	local votes = table.create(CHOICES, 0)
-	for _, member in gate.members do
-		if member.choice then
-			votes[member.choice] += 1
-		end
-	end
-	return votes
-end
-
 -- times are workspace:GetServerTimeNow(), so every screen counts down together
 local function shared(at: number): number
 	return workspace:GetServerTimeNow() + at - os.clock()
@@ -159,7 +164,7 @@ end
 local function tellGate(gate: Gate)
 	local voters = {}
 	for _, p in gate.order do
-		table.insert(voters, { id = p.UserId, name = p.DisplayName, choice = gate.members[p].choice or 0 })
+		table.insert(voters, { id = p.UserId, name = p.DisplayName, choice = gate.members[p].choice or "" })
 	end
 	for _, p in gate.order do
 		send(p, {
@@ -237,6 +242,9 @@ local function dropFromGate(gate: Gate, player: Player, why: string?)
 		if at then
 			table.remove(gates, at)
 		end
+	elseif not gate.picked and fillOptions(gate) then -- courses that only they had open go with them
+		-- time to vote again
+		gate.endsAt = math.min(math.max(gate.endsAt, os.clock() + LATE_TIME), gate.opened + VOTE_MAX)
 	end
 end
 
@@ -288,16 +296,23 @@ end
 
 local function pick(gate: Gate)
 	fillOptions(gate) -- an unlock may have been switched off since
-	local votes = count(gate)
+	local votes: { [string]: number } = {}
 	local most = 0
-	for i in gate.options do
-		most = math.max(most, votes[i])
+	for _, member in gate.members do
+		local choice = member.choice
+		if choice then
+			votes[choice] = (votes[choice] or 0) + 1
+			most = math.max(most, votes[choice])
+		end
 	end
 	local best = {}
-	for i, id in gate.options do
-		if votes[i] == most then
+	for _, id in gate.options do
+		if (votes[id] or 0) == most then
 			table.insert(best, id)
 		end
+	end
+	if most > 0 and votes[SURPRISE] == most then
+		table.insert(best, SURPRISE)
 	end
 	local why = "votes"
 	if most == 0 then
@@ -305,7 +320,11 @@ local function pick(gate: Gate)
 	elseif #best > 1 then
 		why = "tie"
 	end
-	settle(gate, best[rng:NextInteger(1, #best)], why)
+	local id = best[rng:NextInteger(1, #best)]
+	if id == SURPRISE then
+		id, why = gate.options[rng:NextInteger(1, #gate.options)], "surprise"
+	end
+	settle(gate, id, why)
 end
 
 -- ============ the race ============
@@ -369,7 +388,7 @@ local function start(gate: Gate)
 	local heat = RaceState.startGroup(racers, id)
 	lift(racers) -- before anybody can launch: a lifted run sets no records
 	if #racers > 1 then -- a crew; somebody alone has the normal results buttons
-		crews[heat] = { heat = heat, answers = {}, gone = {}, endsAt = nil, racing = #racers }
+		crews[heat] = { heat = heat, answers = {}, gone = {}, endsAt = nil, firstHome = nil, racing = #racers }
 	end
 	for _, p in racers do
 		spawnKartBus:Fire(p)
@@ -430,16 +449,27 @@ RaceState.onLaunch(function(player)
 	end
 end)
 
+-- Somebody who has gone back to the line counts as racing for a while: they are about to go
+-- again, and the others shouldn't leave without them. Once the heat is over nobody is waited
+-- for: somebody who has walked away from the controls would keep them all for ever.
+local LINING = 20
 local function stillRacing(crew: Crew): number
+	local heat = crew.heat
+	if heat.ended then
+		return 0
+	end
+	local lining = os.clock() - (heat.resetAt or heat.startedAt) < LINING
 	local n = 0
-	for p in crew.heat.members do
-		if not crew.gone[p] and RaceState.isRacing(p) then
+	for p in heat.members do
+		if not crew.gone[p] and (RaceState.isRacing(p) or (lining and crew.answers[p] == nil)) then
 			n += 1
 		end
 	end
 	return n
 end
 
+-- Takes along those who said so. Anybody still on the road isn't among them: they keep their
+-- run and this heat, and have the normal results at the end of it.
 local function decide(crew: Crew)
 	crews[crew.heat] = nil
 	local staying: { Player } = {}
@@ -461,7 +491,7 @@ local function decide(crew: Crew)
 		local now = os.clock()
 		local gate: Gate = { members = {}, order = staying, options = { last }, last = nil, opened = now, endsAt = now, picked = nil, why = nil }
 		for _, p in staying do
-			gate.members[p] = { heat = crew.heat, choice = 1 }
+			gate.members[p] = { heat = crew.heat, choice = last }
 		end
 		table.insert(gates, gate)
 		settle(gate, last, "rematch")
@@ -471,23 +501,29 @@ local function decide(crew: Crew)
 end
 
 -- ============ what clients ask for ============
-local lastAsk: { [Player]: number } = {}
+local ASKS = 6 -- at once, and that many more each second
+local asks: { [Player]: { left: number, at: number } } = {}
 local lastLeft: { [Player]: number } = {}
 local function tooSoon(player: Player): boolean
 	local now = os.clock()
-	if now - (lastAsk[player] or 0) < 0.12 then
+	local own = asks[player] or { left = ASKS, at = now }
+	asks[player] = own
+	own.left = math.min(own.left + (now - own.at) * ASKS, ASKS)
+	own.at = now
+	if own.left < 1 then
 		return true
 	end
-	lastAsk[player] = now
+	own.left -= 1
 	return false
 end
 
-joinQueueRemote.OnServerEvent:Connect(function(player)
+-- `pressed`: with a button, not by walking into the gate
+joinQueueRemote.OnServerEvent:Connect(function(player, pressed)
 	-- only on foot: at a start line or on the road you are already in a heat
 	if tooSoon(player) or gateOf(player) or RaceState.currentHeat(player) or not player.Character then
 		return
 	end
-	if os.clock() - (lastLeft[player] or 0) < 3 then
+	if pressed ~= true and os.clock() - (lastLeft[player] or 0) < 3 then
 		return -- they have just left and are still standing in the gate
 	end
 	gather({ player })
@@ -499,14 +535,13 @@ voteRemote.OnServerEvent:Connect(function(player, ask, value)
 	end
 	if ask == "vote" then
 		local gate = gateOf(player)
-		if not gate or gate.picked or type(value) ~= "number" then
+		if not gate or gate.picked or type(value) ~= "string" then
 			return
 		end
-		local choice = value :: number
-		if choice % 1 ~= 0 or choice < 1 or choice > #gate.options then
+		if value ~= SURPRISE and not table.find(gate.options, value) then
 			return
 		end
-		gate.members[player].choice = choice
+		gate.members[player].choice = value
 		hurry(gate)
 		tellGate(gate)
 		announce()
@@ -588,12 +623,17 @@ local function runCrew(crew: Crew, now: number)
 		home += 1
 		waiting += answer == false and 1 or 0
 	end
-	if racing == 0 and home > 0 then
-		if not crew.endsAt then
-			crew.endsAt = now + ANSWER_TIME
+	if home > 0 then
+		local first = crew.firstHome or now
+		crew.firstHome = first
+		local latest = first + WAIT_MOST
+		-- all home: a moment for the last one to answer
+		local endsAt = racing > 0 and latest or (crew.endsAt and crew.endsAt ~= latest and crew.endsAt or now + ANSWER_TIME)
+		if endsAt ~= crew.endsAt then
+			crew.endsAt = endsAt
 			changed = true
 		end
-		if waiting == 0 or now >= crew.endsAt :: number then
+		if (racing == 0 and waiting == 0) or now >= endsAt then
 			decide(crew)
 			return
 		end
@@ -607,7 +647,7 @@ local function runCrew(crew: Crew, now: number)
 end
 
 Players.PlayerRemoving:Connect(function(p)
-	lastAsk[p], lastLeft[p] = nil, nil
+	asks[p], lastLeft[p] = nil, nil
 	-- the clock below clears them from gates and crews
 end)
 

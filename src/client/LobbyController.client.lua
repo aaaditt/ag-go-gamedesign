@@ -194,7 +194,7 @@ entry("friend", "people", "RACE A FRIEND", "FRIEND", K.INK2, function()
 end, function()
 	local joinQueue = remotes:FindFirstChild("JoinMpQueue")
 	if joinQueue and joinQueue:IsA("RemoteEvent") then
-		joinQueue:FireServer()
+		joinQueue:FireServer(true) -- a button, not a step into the gate: no wait after leaving
 	end
 end)
 entry("invite", "people", "INVITE +10%", "INVITE", K.INK2, function()
