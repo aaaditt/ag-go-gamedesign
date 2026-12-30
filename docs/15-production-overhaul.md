@@ -534,3 +534,10 @@ centre-line dashes, or reduce `BOT_COUNT`.
   Upgrades: every slot has its own effect and knacks at levels 3 and 5 (`Knacks.lua`, `tools/test_upgrades.py`). Cards redrawn.
   Offline checks pass; the group bugs were reproduced and then passed with a fake clock. Not yet in Studio: anything of this, above all the
   launch with two or three real clients, loops at 182 studs/s, new part pieces, a phone, the course pictures. packsim: pace 1.28 wins 80% (target 75).
+- 2026-12-30 09:39 UTC: **2c77e7f published** (branch `human-play`, everything in the entry above, now live). Course pictures are in, and
+  holding the button from before the rig appears counts. Three simulated clients in Studio: 7 launches of 7 (one holding early, one mashing,
+  one 5 s late), 1st and 2nd right 0.1 s apart, a rematch, an AFK racer holds the rest up 60 s only. A maxed rig finished all 12 courses.
+  Screens seen on desktop; map, pictures, vote and start line also at phone size. No script errors; all 71 sounds load (the "Asset type
+  does not match" console lines are noise and older than this). Yard, back to back on a busy PC: 29-31 fps, the version before 31-35.
+  Not tested: two homes over a real connection, a real phone.
+- Audience: Roblox still shows the game to ages 16+ only. All steps are done except 100 highly engaged players in 60 days (0 so far).
