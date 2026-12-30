@@ -421,12 +421,22 @@ end)
 
 -- The rider's screen already thinks it launched; a fresh rig puts it back at the start.
 local lastRefusal: { [Player]: number } = {}
+local refusing: { [Player]: boolean } = {}
 local function refuseLaunch(player: Player, why: string?)
-	local now = os.clock()
-	if now - (lastRefusal[player] or 0) < 1 then
-		return
+	if refusing[player] then
+		return -- the answer to this one is already on its way
 	end
-	lastRefusal[player] = now
+	-- never leave one unanswered: that screen would show a race on a rig that stands still
+	local wait = 1 - (os.clock() - (lastRefusal[player] or 0))
+	if wait > 0 then
+		refusing[player] = true
+		task.wait(wait)
+		refusing[player] = nil
+		if not player.Parent or not kartsByPlayer[player] or RaceState.isRacing(player) then
+			return
+		end
+	end
+	lastRefusal[player] = os.clock()
 	local ui = remotes:FindFirstChild("LobbyUi") :: RemoteEvent?
 	if ui and why then
 		ui:FireClient(player, { action = "toast", text = why })
@@ -436,7 +446,7 @@ local function refuseLaunch(player: Player, why: string?)
 	end
 end
 Players.PlayerRemoving:Connect(function(player)
-	lastRefusal[player] = nil
+	lastRefusal[player], refusing[player] = nil, nil
 end)
 
 -- Launch: only the server may unanchor; then physics ownership goes to the rider.

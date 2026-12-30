@@ -26,7 +26,7 @@ Extras.TOPPERS = {
 	{ id = "crane", kind = "topper", name = "Toy Crane", text = "Swings its little crate about all the way down the hill.", coins = 6500 },
 	{ id = "mirrorball", kind = "topper", name = "Mirror Ball", text = "Every race is a party with this on board.", coins = 9000 },
 	{ id = "rocket", kind = "topper", name = "Toy Rocket", text = "Shakes as if it will take off any second. A gift for reaching rank 14.", rank = 14 },
-	{ id = "foreman", kind = "topper", name = "Golden Foreman", text = "The little boss of the Works, in solid gold. Win your first week bonus and he rides with you.", week = 1 },
+	{ id = "foreman", kind = "topper", name = "Golden Foreman", text = "The little boss of the yard, in solid gold. Win your first week bonus and he rides with you.", week = 1 },
 } :: { Extra }
 
 Extras.TRAILS = {

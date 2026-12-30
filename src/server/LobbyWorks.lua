@@ -81,7 +81,7 @@ local function bridge(lobby: Folder)
 
 	local title = part(lobby, "Title", v(54, 8, 1.4), at(0, 44, FRONT + 1.6), Kit.INK, M.Metal)
 	part(lobby, "TitleTrim", v(55.4, 9.4, 1), at(0, 44, FRONT + 1.4), Kit.BRASS, M.Metal)
-	Kit.label(title, Enum.NormalId.Back, "TUMBLEDOWN WORKS", Kit.BRASS)
+	Kit.label(title, Enum.NormalId.Back, "ANGRY BLOCKS GO!", Kit.BRASS)
 	for i = 0, 17 do
 		for _, y in { 39, 49 } do
 			part(lobby, "TitleBulb", Vector3.one * 0.9, at(-27 + i * 54 / 17, y, FRONT + 2), Kit.GLOW, M.Neon, Kit.BALL)

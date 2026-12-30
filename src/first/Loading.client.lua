@@ -108,11 +108,11 @@ new("UIStroke", { Color = Wipe.BRASS, Thickness = 8 }, sign)
 local function words(parent: Instance, text: string, size: number, x: number, y: number, w: number, h: number, color: Color3, font: Font): TextLabel
 	return new("TextLabel", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(w, h), BackgroundTransparency = 1, Text = text, TextSize = size, TextColor3 = color, FontFace = font, TextXAlignment = CENTRE, TextWrapped = true }, parent)
 end
-words(sign, "TUMBLEDOWN", 100, SIGN_W / 2 + 4, 88, SIGN_W, 120, rgb(14, 74, 76), Wipe.DISPLAY) -- its shadow
-words(sign, "TUMBLEDOWN", 100, SIGN_W / 2, 83, SIGN_W, 120, Wipe.CREAM, Wipe.DISPLAY)
+words(sign, "ANGRY BLOCKS", 92, SIGN_W / 2 + 4, 88, SIGN_W, 120, rgb(14, 74, 76), Wipe.DISPLAY) -- its shadow
+words(sign, "ANGRY BLOCKS", 92, SIGN_W / 2, 83, SIGN_W, 120, Wipe.CREAM, Wipe.DISPLAY)
 local ribbon = shape(sign, SIGN_W / 2, 180, 300, 66, Wipe.CORAL, 8)
 new("UIStroke", { Color = Wipe.CREAM, Thickness = 3 }, ribbon)
-words(ribbon, "WORKS", 50, 150, 31, 300, 60, Wipe.CREAM, Wipe.DISPLAY)
+words(ribbon, "GO!", 50, 150, 31, 300, 60, Wipe.CREAM, Wipe.DISPLAY)
 local LIT, UNLIT = rgb(255, 236, 170), rgb(150, 106, 62)
 local bulbs: { Frame } = {}
 for i = 0, 15 do

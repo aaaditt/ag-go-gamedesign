@@ -267,6 +267,7 @@ end
 
 -- ============ what the server says ============
 local lockToken = 0
+local LOCK_MOST = 20 -- longer than the server ever waits: 8 s for the slowest course, then 3-2-1
 local function unlock()
 	lockToken += 1
 	Bus.fire("launchLock", false)
@@ -277,7 +278,7 @@ local function lock()
 	lockToken += 1
 	local mine = lockToken
 	Bus.fire("launchLock", true)
-	task.delay(9, function()
+	task.delay(LOCK_MOST, function()
 		if lockToken == mine then
 			unlock()
 		end

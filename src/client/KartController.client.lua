@@ -23,6 +23,7 @@ local RaceLine = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("
 local SplineUtil = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("SplineUtil"))
 local Course = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Course"))
 local Masks = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Masks"))
+local LaunchGate = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("LaunchGate"))
 local MaskFlight = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("MaskFlight"))
 local Hud = require(script.Parent:WaitForChild("DriveHud"))
 
@@ -37,6 +38,7 @@ local mover: LinearVelocity? = nil
 local aligner: AlignOrientation? = nil
 
 local launched = false
+local gate = LaunchGate.new() -- when the launch button counts
 local charging = false
 local charge = 0
 local speed = 0
@@ -195,6 +197,7 @@ local function findKart()
 	mover = chassis:WaitForChild("Mover") :: LinearVelocity
 	aligner = chassis:WaitForChild("Aligner") :: AlignOrientation
 	launched, charging, charge, speed = false, false, 0, 0
+	LaunchGate.reset(gate)
 	boostTimer, driftTime, driftStage, lastNodeIdx = 0, 0, 0, 1
 	boostCap, drifting, raceOver, lastNodeY, offTrackTime = 0, false, false, nil, 0
 	shove, inLoop = Vector3.zero, false
@@ -272,6 +275,7 @@ local function resetToStart()
 	unsquat()
 	respawnRemote:FireServer(1)
 	launched, charging, charge, speed = false, false, 0, 0
+	LaunchGate.reset(gate)
 	drifting, driftTime, driftStage = false, 0, 0
 	boostTimer, boostCap, regain = 0, 0, 0
 	lastNodeIdx = 1
@@ -486,7 +490,6 @@ local function releaseDrift()
 end
 
 -- ============ input (keyboard + touch merged; edge-detected per frame) ============
-local prevLaunchHeld = false
 local prevDriftHeld = false
 local launchLocked = false
 local surgeTo, surgeUntil = 0, 0 -- the shove off the launcher
@@ -789,17 +792,19 @@ local function readInputs(): (boolean, boolean, boolean, boolean)
 		releaseDrift()
 	end
 	prevDriftHeld = driftHeld
-	-- launch charge edges (locked during multiplayer countdowns)
-	if not launched and not launchLocked then
-		if launchHeld and not prevLaunchHeld then
-			charging = true
-			charge = 0
-			Bus.fire("chargeStart")
-		elseif prevLaunchHeld and not launchHeld and charging then
-			doLaunch()
-		end
+	-- locked during multiplayer countdowns; held through one, steam builds from GO
+	local said = LaunchGate.step(gate, launchHeld, launchLocked, launched)
+	if said == "start" then
+		charging = true
+		charge = 0
+		Bus.fire("chargeStart")
+	elseif said == "go" then
+		doLaunch()
+	elseif said == "cancel" then
+		charging, charge = false, 0
+		State.charging, State.charge = false, 0
+		unsquat()
 	end
-	prevLaunchHeld = launchHeld
 	return throttle, braking, glideHeld, driftHeld
 end
 

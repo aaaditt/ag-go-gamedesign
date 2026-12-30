@@ -138,12 +138,14 @@ end
 
 -- a group race is the course's Grand Race; bots fill the empty places
 local GRID = 8
+local guests: { [Player]: string } = {} -- the course a group race brought them to
 RaceState.onGroup(function(heat)
 	local def = Challenges.byId[heat.courseId .. "_race"]
 	local racers = 0
 	for player in heat.members do
 		racers += 1
 		player:SetAttribute("ChallengeId", def.id)
+		guests[player] = heat.courseId
 	end
 	layOut(heat, def, math.max(GRID - racers, 0))
 end)
@@ -166,7 +168,11 @@ local function eligible(player: Player, def: Challenges.ChallengeDef?): (boolean
 	if player:GetAttribute("AdminUnlockAll") then -- admin bypass (docs/15 P16)
 		return true, nil
 	end
-	-- a group race can bring you to a course you haven't opened yet
+	-- a group race can bring you to a course you haven't opened yet. Its own race stays
+	-- open to you while you are there: going again must not be refused at the line
+	if guests[player] == def.trackId and def.id == def.trackId .. "_race" then
+		return true, nil
+	end
 	if not Tracks.openTo(def.trackId, (player:GetAttribute("TotalStars") :: number?) or 0) then
 		return false, "You haven't opened this course yet. Pick another from the map."
 	end
@@ -262,7 +268,7 @@ RunService.Heartbeat:Connect(function()
 end)
 
 Players.PlayerRemoving:Connect(function(p)
-	passed[p], lastSeen[p], laying[p] = nil, nil, nil
+	passed[p], lastSeen[p], laying[p], guests[p] = nil, nil, nil, nil
 end)
 
 -- ============ pickups (client reports, server validates distance) ============
