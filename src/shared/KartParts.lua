@@ -4,6 +4,7 @@
 -- Design rule: past the starter set, every part gives something up. Upgrading a
 -- part grows its STRENGTHS only; its weaknesses stay fixed. So there is no single
 -- best rig, only rigs that suit a course and a driver.
+-- What a level does besides these numbers, slot by slot, is in Knacks.lua.
 --
 -- SHOWPIECES (5,000 coins and up) are paid for in looks: their strengths add up to no more,
 -- and they are rated no higher, than the best ordinary parts of the same slot.
@@ -108,12 +109,46 @@ local DEFAULT_LOADOUT: { [string]: string } =
 	{ frame = "crate", engine = "windup", wheels = "spools", nose = "bare", wing = "hoop", block = "sandbag" }
 local MAX_LEVEL = 5
 local LEVEL_MOD_BONUS = 0.2 -- each level past 1 adds this share to a part's strengths
-local LEVEL_FLAT = 0.006 -- and this much of every stat, so starter parts improve too
+local LEVEL_FLAT = 0.006 -- and this much of every stat
+-- What a part is best at grows at least this much a level: a fifth of a small strength was too
+-- little to feel, and an upgraded starter part used to overtake the one you paid for.
+local LEVEL_GROWTH = 0.045
 -- a starter part has no strengths to grow, so each level gives it one
-local STARTER_GROWTH = 0.045
 local STARTER_STAT: { [string]: string } =
 	{ crate = "drift", windup = "accel", spools = "handling", bare = "topSpeed", hoop = "air", sandbag = "tough" }
 local LEVEL_RATING = 0.35
+
+-- How far a stat goes: it counts in full up to `full`, and from there it creeps towards `most`.
+-- There used to be a wall at 1.7. A rig built for speed hit it with its first upgrades, and the
+-- rest of them did nothing.
+local REACH: { [string]: { full: number, most: number } } = {
+	topSpeed = { full = 1.63, most = 1.78 }, -- RaceState.MAX_AVERAGE_SPEED: see tools/test_upgrades.py
+	handling = { full = 1.63, most = 1.78 },
+	accel = { full = 1.7, most = 2.1 },
+	drift = { full = 1.7, most = 1.9 },
+	air = { full = 1.7, most = 1.9 },
+	tough = { full = 1.7, most = 2.1 },
+}
+local LEAST = 0.7
+local function within(s: string, x: number): number
+	local reach = REACH[s]
+	if x <= reach.full then
+		return math.max(x, LEAST)
+	end
+	local room = reach.most - reach.full
+	return reach.full + room * (1 - math.exp(-(x - reach.full) / room))
+end
+
+local mainOf: { [string]: string } = {} -- the stat each part is best at
+for _, p in list do
+	local best = 0
+	for _, s in STATS do
+		if (p.mods[s] or 0) > best then
+			mainOf[p.id], best = s, p.mods[s]
+		end
+	end
+	mainOf[p.id] = mainOf[p.id] or STARTER_STAT[p.id]
+end
 
 -- a showpiece is upgraded at the price of the dearest ordinary part, not of its looks
 local UPGRADE_CAP = 2200
@@ -142,18 +177,16 @@ local function computeStats(loadout: { [string]: string }, levels: { [string]: n
 		local level = math.clamp(levels[part.id] or 1, 1, MAX_LEVEL)
 		for _, s in STATS do
 			local m = part.mods[s] or 0
-			if m > 0 then
-				m *= 1 + (level - 1) * LEVEL_MOD_BONUS
+			local grow = math.max(m, 0) * LEVEL_MOD_BONUS
+			if mainOf[part.id] == s then
+				grow = math.max(grow, LEVEL_GROWTH)
 			end
-			if STARTER_STAT[part.id] == s then
-				m += (level - 1) * STARTER_GROWTH
-			end
-			out[s] += m + (level - 1) * LEVEL_FLAT
+			out[s] += m + (level - 1) * (grow + LEVEL_FLAT)
 		end
 		out.rating += part.rating * (1 + (level - 1) * LEVEL_RATING)
 	end
 	for _, s in STATS do
-		out[s] = math.clamp(out[s], 0.7, 1.7)
+		out[s] = within(s, out[s])
 	end
 	out.rating = math.floor(out.rating + 0.5)
 	return (out :: any) :: Stats
@@ -184,6 +217,7 @@ return {
 	SLOT_LABELS = SLOT_LABELS,
 	DEFAULT_LOADOUT = DEFAULT_LOADOUT,
 	MAX_LEVEL = MAX_LEVEL,
+	mainOf = mainOf,
 	CARD_COUNT = 3,
 	upgradeCost = upgradeCost,
 	computeStats = computeStats,

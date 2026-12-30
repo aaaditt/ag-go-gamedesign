@@ -9,6 +9,8 @@
 -- one made only of showpieces (Showpieces.lua) comes to about 180 and 60. A mask on the driver
 -- adds up to 14, or 11; a topper (TopperModel) up to 12.
 -- Metal trim follows each part's level: iron, steel, brass, gold, then gold with a glow.
+-- A player's own rig also gets the FITTINGS its levels have earned: at most 50 pieces more, and
+-- none on the light one.
 --
 -- The rig faces -Z. Origin = centre of the 6x2x9 chassis; road is at y = -3.5.
 
@@ -385,7 +387,16 @@ local WHEEL: { [string]: WheelSpec } = {
 	wire = { r = 2, w = 0.8 },
 	lantern = { r = 1.95, w = 1.5 },
 }
-local function buildWheels(k: Kit, id: string, c: Color3, layout: Layout)
+-- the ring that level 2 puts round each hub: how far it stands out of the wheel, how wide
+local RING: { [string]: { number } } = {
+	spools = { 0.25, 1.05 },
+	slicks = { 0.07, 1.5 },
+	casters = { 0.05, 1.7 },
+	tractor = { 0.14, 1.4 },
+	wire = { 0.06, 1.8 },
+	lantern = { 0.2, 0.85 },
+}
+local function buildWheels(k: Kit, id: string, c: Color3, layout: Layout, earned: number)
 	local spec = WHEEL[id] or WHEEL.spools
 	local w = spec.w
 	local rim, rimM = k.hot(c, M.SmoothPlastic)
@@ -401,6 +412,10 @@ local function buildWheels(k: Kit, id: string, c: Color3, layout: Layout)
 			if id == "casters" then -- the fork stays still while the wheel turns
 				k.fine(v(w + 0.7, 0.4, r * 1.3), pivot * at(0, r + 0.2, 0), c, M.Metal)
 				k.fine(v(0.25, r + 0.4, r * 0.8), pivot * at(s * (w / 2 + 0.25), r * 0.4, 0), k.trim, M.Metal)
+			end
+			if earned >= 3 and front then -- Rail Rollers, lying on their sides
+				k.fine(v(0.5, 1.5, 1.5), pivot * at(s * (w / 2 + 0.35), 0, 0) * UPRIGHT, INK, M.Rubber, CYL)
+				k.fine(v(0.62, 0.7, 0.7), pivot * at(s * (w / 2 + 0.45), 0, 0) * UPRIGHT, k.trim, M.Metal, CYL)
 			end
 			k.mover("wheel", pivot, function(hub)
 				hub.Shape = CYL -- the hub cap is the piece everything turns on
@@ -442,6 +457,13 @@ local function buildWheels(k: Kit, id: string, c: Color3, layout: Layout)
 					k.fine(v(w + 0.05, r * 1.62, r * 1.62), CFrame.new(), CREAM, M.SmoothPlastic, CYL) -- whitewall
 					k.add(v(w + 0.1, r * 1.35, r * 1.35), CFrame.new(), rim, rimM, CYL)
 					k.fine(v(w + 0.18, r * 1.2, 0.42), CFrame.new(), INK, M.Metal)
+				end
+				if earned >= 2 then
+					local ring = RING[id] or RING.slicks
+					k.fine(v(w + ring[1], r * ring[2], r * ring[2]), CFrame.new(), k.trim, M.Metal, CYL)
+				end
+				if earned >= 4 then -- a knock-off star, to see it turn by
+					k.fine(v(w + 0.56, r * 1.15, r * 0.24), CFrame.new(), k.L, M.Metal)
 				end
 			end, r, front)
 		end
@@ -623,6 +645,116 @@ local blocks: { [string]: Builder } = {
 	end,
 }
 
+-- ============ FITTINGS: what a part's level bolts on ============
+-- New pieces for every level, each about what that level does on the road (Knacks), and never a
+-- bigger part. They hang on the same mount as the part itself. The wheels' are in buildWheels.
+-- tools/test_upgrades.py counts them and keeps them out of a topper's way.
+local TIP: { [string]: Vector3 } = { -- the outer end of each wing
+	hoop = v(2.1, 5.3, 2.5),
+	plank = v(3.7, 5.7, 6.2),
+	kite = v(3.2, 7.3, 6.2),
+	fins = v(3, 5.2, 6.5),
+	biplane = v(4.4, 4.6, 6.1),
+	stainedglass = v(0.9, 2.7, 5.9),
+}
+local fittings: { [string]: (k: Kit, id: string, layout: Layout) -> () } = {
+	frame = function(k, _id, layout)
+		-- runners to slide on, low down between the wheels
+		local x = math.min(layout.halfFront, layout.halfRear) + 0.35
+		local from, to = layout.front + 2, layout.rear - 1.8
+		local hot, hotM = k.hot(k.L, M.Metal)
+		for _, s in { -1, 1 } do
+			k.fineBar(v(s * x, -2.2, from), v(s * x, -2.2, to), 0.4, k.trim)
+			if k.level >= 3 then -- skid plates: they glow when a short skid pays double
+				k.fine(v(0.3, 0.9, 1.7), at(s * x, -2.3, to - 0.6), hot, hotM, "Wedge")
+			end
+		end
+		if k.level >= 4 then -- a whip aerial with a pennant
+			local foot = v(layout.tail.X * 0.8, layout.tail.Y + 0.2, layout.tail.Z - 0.7)
+			k.fineBar(foot, foot + v(0, 4.2, 0.5), 0.14, k.trim)
+			k.mover("flap", CFrame.new(foot + v(0, 4, 0.5)), function(ring)
+				ring.Size = v(0.28, 0.5, 0.28)
+				ring.Color, ring.Material = k.trim, M.Metal
+				k.add(v(0.1, 1.5, 0.8), at(0, 0, 0.9) * rot(90, 0, 0), k.L, M.Fabric, "Wedge")
+			end)
+		end
+	end,
+	engine = function(k)
+		for _, s in { -1, 1 } do -- side pipes, sweeping back
+			k.fineBar(v(s * 1.4, 1.5, 4.4), v(s * 2.3, 1.7, 6.9), 0.5, k.trim)
+			if k.level >= 5 then
+				k.fine(v(0.3, 0.42, 0.42), at(s * 2.38, 1.72, 7.12) * ALONG_Z, EMBER, M.Neon, CYL)
+				k.puff(v(s * 2.4, 1.8, 7.3), "smoke")
+			end
+		end
+		if k.level >= 3 then -- a long-legged flywheel
+			k.mover("spinX", at(2.25, 2.7, 4.3), function(wheel)
+				wheel.Shape = CYL
+				wheel.Size = v(0.28, 2, 2)
+				wheel.Color, wheel.Material = k.trim, M.Metal
+				k.add(v(0.36, 1.6, 0.4), CFrame.new(), INK, M.Metal)
+			end)
+		end
+		if k.level >= 4 then -- a stack with a cap
+			k.fineBar(v(-1.7, 1.7, 3.3), v(-1.9, 4.9, 3.4), 0.5, INK)
+			k.fine(v(0.3, 0.85, 0.85), at(-1.9, 5, 3.4) * UPRIGHT, k.trim, M.Metal, CYL)
+		end
+	end,
+	nose = function(k)
+		local hot, hotM = k.hot(k.L, M.Metal)
+		for _, s in { -1, 1 } do -- little planes that part the wind
+			k.fine(v(1.7, 0.16, 1.2), at(s * 2.9, 0.5, -5.2) * rot(-10, s * 16, s * 8), hot, hotM)
+			if k.level >= 4 then
+				k.fine(v(0.16, 0.9, 1.3), at(s * 3.7, 0.7, -5.05) * rot(0, s * 16, 0), k.trim, M.Metal)
+			end
+		end
+		if k.level >= 3 then -- a wind wheel, to find the calm air by
+			k.fineBar(v(2.1, 0.6, -5), v(2.3, 2.5, -4.9), 0.18, k.trim)
+			k.mover("spinZ", at(2.3, 2.5, -5.1), function(blade)
+				blade.Size = v(1.5, 0.3, 0.12)
+				blade.Color, blade.Material = k.L, M.Metal
+				k.add(v(0.3, 1.5, 0.12), CFrame.new(), k.trim, M.Metal)
+			end)
+		end
+	end,
+	wing = function(k, id)
+		local tip = TIP[id] or TIP.hoop
+		local hot, hotM = k.hot(k.trim, M.Metal)
+		for _, s in { -1, 1 } do
+			local there = v(s * tip.X, tip.Y, tip.Z)
+			k.mover("flap", CFrame.new(there), function(knot) -- streamers: they lift with the wind
+				knot.Size = v(0.35, 0.35, 0.35)
+				knot.Color, knot.Material = k.trim, M.Metal
+				k.add(v(0.32, 0.08, 1.9), at(0, 0, 1), k.L, M.Fabric)
+			end)
+			if k.level >= 3 then
+				k.fine(v(0.75, 0.75, 0.75), CFrame.new(there + v(0, 0.35, 0)), hot, hotM, BALL)
+			end
+			if k.level >= 4 then
+				k.mover("spinZ", CFrame.new(there + v(0, 0.35, 0.5)), function(blade)
+					blade.Size = v(1.5, 0.26, 0.1)
+					blade.Color, blade.Material = k.L, M.Metal
+				end)
+			end
+		end
+	end,
+	block = function(k)
+		for _, s in { -1, 1 } do -- irons round the board that carries it
+			k.fine(v(2.3, 0.42, 0.2), at(BX, -0.2, s * 1.35), k.trim, M.Metal)
+			if k.level >= 3 then -- ballast, slung under it
+				k.fine(v(1.5, 0.75, 0.75), at(BX, -0.7, s * 0.6), INK, M.Metal, CYL)
+			end
+		end
+		if k.level >= 4 then
+			k.fineBar(v(BX - 1.3, 0.1, -1.3), v(BX - 1.3, 0.1, 1.3), 0.34, k.trim)
+		end
+		if k.level >= 5 then -- the battering ram
+			k.fineBar(v(BX, 0.1, -1.4), v(BX, 0.1, -2.6), 0.55, k.trim)
+			k.fine(v(1.1, 0.95, 0.8), at(BX, 0.1, -2.8), EMBER, M.Neon, "Egg")
+		end
+	end,
+}
+
 -- where the rider sits on this frame, from the chassis centre
 function KartModel.seat(loadout: { [string]: string }): Vector3
 	return LAYOUT[KartParts.sanitize(loadout).frame].seat
@@ -679,15 +811,19 @@ function KartModel.Build(model: Model, root: BasePart, look: Look, welded: boole
 			build(KartParts.byId[lo[slot]].color)
 		end)
 	end
+	local ownLevels = look.levels ~= nil and not k.lite -- somebody's upgrades, not just a rig to look at
 	local function mount(slot: string, where: Vector3, builders: { [string]: Builder })
 		fit(slot, where, function(color)
 			builders[lo[slot]](k, color)
+			if ownLevels and k.level >= 2 then
+				fittings[slot](k, lo[slot], layout)
+			end
 		end)
 	end
 
 	root.Transparency = 1 -- the physics box; the frame is what you see
 	fit("wheels", Vector3.zero, function(color)
-		buildWheels(k, lo.wheels, color, layout)
+		buildWheels(k, lo.wheels, color, layout, ownLevels and k.level or 0)
 	end)
 	k.mover("body", CFrame.new(), function(hub)
 		hub.Transparency = 1

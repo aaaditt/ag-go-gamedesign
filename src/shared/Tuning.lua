@@ -20,6 +20,9 @@ return {
 	SlopeCeiling = { 0.95, 1.13 }, -- times it, on gentle road and on steep
 	PlungeLift = 0.55, -- added to that where the road drops straight down
 	SlopeRange = { 0.06, 0.26 }, -- what counts as gentle and steep (how far the nose points down)
+	-- No boost goes past this while the whole run averages more. RaceState refuses a finish that
+	-- averages 135, and a faultless driver in the fastest rig could get there. (Gold is about 95.)
+	PaceMost = 120, -- studs/s
 	BoostFade = 22, -- studs/s^2: how a spent boost runs out, instead of hitting a wall
 	RegainRate = 45, -- studs/s^2 back up to speed after a stall
 	ExcessDecay = 5, -- studs/s^2 bleed when above your current cap (kept momentum)
@@ -96,6 +99,7 @@ return {
 
 	-- Airborne (not gliding)
 	AirControlDeg = 25,
+	AirControlMost = 110, -- deg/s, gliding, with everything there is
 	LevelOutRate = 2.5,
 	CannonAside = 16, -- studs/s you can drift sideways while fired from a cannon
 	CannonReach = 20, -- and how far off its middle
@@ -113,6 +117,38 @@ return {
 	MaskGrip = 1.5, -- times the usual grip
 	-- how hard the camera and the flames kick as each ability starts, 0 to 1
 	MaskKick = { dash = 0.8, twin = 0.6, hop = 0.35, float = 0.15, charge = 0.6, pull = 0.45, grip = 0.3, boil = 0.35 } :: { [string]: number },
+
+	-- What the level of the part in each slot does (docs/17; words and sums in Knacks.lua).
+	-- Lists are by level, 1 to 5. The single numbers come with a level 3 or 5 part.
+	-- None of it raises a top speed: a boost lasts longer or comes sooner, never higher.
+	Work = {
+		-- frame
+		SkidLasts = { 1, 1.1, 1.2, 1.3, 1.4 }, -- times a skid boost's seconds
+		LooseCharge = 1.1, -- 3: a skid charges at least this fast however the stick is held
+		SparkUp = 0.4, -- 5: a one-spark skid pays as two, for this share of the time
+		-- engine
+		Pickup = { 1, 1.25, 1.5, 1.8, 2.1 }, -- times EngineAccel, CatchUpAccel and RegainRate
+		GentleCeiling = 0.99, -- 3: for SlopeCeiling[1]
+		WindRescue = 0.9, -- 5: for RespawnSpeedFraction; and a stall ends in a boost
+		-- wheels
+		TurnFade = { 0.35, 0.32, 0.29, 0.26, 0.23 }, -- SteerHighSpeedPenalty
+		Bite = { 1, 1.1, 1.2, 1.3, 1.4 }, -- times Grip
+		RailCost = 0.35, -- 3: times what scraping along a rail costs
+		ClawTurn = 1.2, -- 5: times how tight a skid turns in; and ice is only road
+		-- nose
+		PadLasts = { 1, 1.1, 1.2, 1.3, 1.4 }, -- times the seconds of a pad or a loop
+		Tow = 2, -- 3: times the slipstream
+		Fade = 0.75, -- 5: times BoostFade
+		-- wing
+		AirTurn = { 1, 1.25, 1.5, 1.75, 2 }, -- times AirControlDeg
+		TrickLasts = { 1, 1.2, 1.4, 1.7, 2 }, -- times a trick boost's seconds
+		-- 3: a trick pays one step more. 5: one cut short costs nothing and still pays
+		-- block
+		Shrug = { 1, 0.85, 0.7, 0.6, 0.5 }, -- share of a stall, and of what a stack costs
+		Ballast = 0.3, -- 3: share of a bump
+		-- 5: a stack flings you on
+		LiftBehind = 0, -- a rig that gets the group race's lift works as if each part were this many levels behind the best one there
+	},
 
 	-- Recovery (docs/15 P12)
 	FallBelowNode = 70, -- airborne this far below your last checkpoint = respawn there

@@ -1,7 +1,9 @@
 --!strict
 -- The Workshop. A lit turntable with your rig on it, a tray of parts, and one ticket that
 -- says what the chosen part does and what to press. Point at a part (or tap it) and the
--- rig wears it and the stat bars show the difference before you pay.
+-- rig wears it and the stat bars show the difference before you pay. For a part that is on the
+-- rig the same plate shows the PLAN: what the next level changes on the road, before and after,
+-- and the knacks that come at levels 3 and 5.
 -- Built once; everything after that only changes colours, words and sizes.
 
 local GuiService = game:GetService("GuiService")
@@ -12,6 +14,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local KartParts = require(Shared:WaitForChild("KartParts"))
+local Knacks = require(Shared:WaitForChild("Knacks"))
 local KartModel = require(Shared:WaitForChild("KartModel"))
 local PartPicture = require(Shared:WaitForChild("PartPicture"))
 local Goals = require(Shared:WaitForChild("Goals"))
@@ -51,6 +54,7 @@ end
 local slot = "frame" -- a part slot, or "paint"
 local picked: string? = nil -- part or paint id; nil = whatever is on the rig
 local hovered: string? = nil
+local flipped = false -- ALL STATS instead of the plan, or the other way round
 local upgradeFocus = false -- pointing at UPGRADE: show what the next level gives
 local refresh: () -> ()
 local pick: (id: string) -> ()
@@ -102,7 +106,7 @@ table.insert(SLOT_IDS, "paint")
 for i, id in SLOT_IDS do
 	local b = K.button(panel, "", UDim2.fromOffset(150, 74), UDim2.fromOffset(0, TOP + 4 + (i - 1) * 82), K.INK2, function()
 		if slot ~= id then
-			slot, picked, hovered = id, nil, nil
+			slot, picked, hovered, flipped = id, nil, nil, false
 			refresh()
 		end
 	end)
@@ -267,22 +271,30 @@ end)
 
 -- ============ stat bars ============
 local statBox = K.panel(panel, UDim2.fromOffset(STAGE_W, 196), UDim2.fromOffset(166, H - 196))
-local statTitle = K.text(statBox, "", 22, { Position = UDim2.fromOffset(26, 8), Size = UDim2.new(1, -52, 0, 28), FontFace = K.DISPLAY, TextColor3 = K.BRASS, TextTruncate = Enum.TextTruncate.AtEnd })
+local statTitle = K.text(statBox, "", 22, { Position = UDim2.fromOffset(26, 8), Size = UDim2.new(1, -190, 0, 28), FontFace = K.DISPLAY, TextColor3 = K.BRASS, TextTruncate = Enum.TextTruncate.AtEnd })
+local flip = K.button(statBox, "", UDim2.fromOffset(128, 38), UDim2.new(1, -146, 0, 5), K.INK3, function()
+	flipped = not flipped
+	refresh()
+end)
+flip.TextSize = 21
+local barPage = K.frame(statBox, UDim2.fromScale(1, 1), UDim2.new())
+local planPage = K.frame(statBox, UDim2.fromScale(1, 1), UDim2.new())
+planPage.Visible = false
 type Bar = { base: Frame, diff: Frame, value: TextLabel }
 local bars: { [string]: Bar } = {}
 for i, s in KartParts.STATS do
 	local x = (i - 1) % 2 * 252 + 26
 	local y = (i - 1) // 2 * 49 + 38
-	K.text(statBox, KartParts.STAT_LABELS[s], 21, { Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(150, 28) })
-	local value = K.text(statBox, "", 23, { Position = UDim2.fromOffset(x + 130, y), Size = UDim2.fromOffset(104, 28), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Right })
-	local track = K.frame(statBox, UDim2.fromOffset(234, 12), UDim2.fromOffset(x, y + 29), Color3.fromRGB(12, 16, 28), 6)
+	K.text(barPage, KartParts.STAT_LABELS[s], 21, { Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(150, 28) })
+	local value = K.text(barPage, "", 23, { Position = UDim2.fromOffset(x + 130, y), Size = UDim2.fromOffset(104, 28), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Right })
+	local track = K.frame(barPage, UDim2.fromOffset(234, 12), UDim2.fromOffset(x, y + 29), Color3.fromRGB(12, 16, 28), 6)
 	local diff = K.frame(track, UDim2.fromScale(0, 1), UDim2.new(), K.GOOD, 6)
 	local base = K.frame(track, UDim2.fromScale(0, 1), UDim2.new(), K.CREAM, 6)
 	base.ZIndex = 2
 	bars[s] = { base = base, diff = diff, value = value }
 end
 local function frac(x: number): number
-	return math.clamp((x - 0.7) / 0.95, 0.02, 1)
+	return math.clamp((x - 0.7) / 1.4, 0.02, 1) -- the furthest any stat goes is 2.1
 end
 local function drawStats(now: KartParts.Stats, would: KartParts.Stats?)
 	for _, s in KartParts.STATS do
@@ -303,6 +315,81 @@ local function drawStats(now: KartParts.Stats, would: KartParts.Stats?)
 	local d = would and would.rating - now.rating or 0
 	ratingDiff.Text = d == 0 and "" or ("%+d"):format(d)
 	ratingDiff.TextColor3 = d >= 0 and K.GOOD or K.BAD
+end
+
+-- ============ the plan: what a level changes on the road ============
+type PlanRow = { label: TextLabel, base: Frame, diff: Frame, value: TextLabel }
+local planRows: { PlanRow } = {}
+for i = 1, 2 do
+	local y = 16 + i * 30
+	local label = K.text(planPage, "", 21, { Position = UDim2.fromOffset(26, y), Size = UDim2.fromOffset(206, 28) })
+	local track = K.frame(planPage, UDim2.fromOffset(104, 14), UDim2.fromOffset(236, y + 8), Color3.fromRGB(12, 16, 28), 7)
+	local diff = K.frame(track, UDim2.fromScale(0, 1), UDim2.new(), K.GOOD, 7)
+	local base = K.frame(track, UDim2.fromScale(0, 1), UDim2.new(), K.CREAM, 7)
+	base.ZIndex = 2
+	local value = K.text(planPage, "", 23, { Position = UDim2.fromOffset(346, y), Size = UDim2.fromOffset(170, 28), RichText = true, FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Right })
+	planRows[i] = { label = label, base = base, diff = diff, value = value }
+end
+-- five steps along a brass rail; the two that bring a knack carry its name
+type Step = { lamp: Frame, number: TextLabel, plate: Frame?, name: TextLabel? }
+local steps: { Step } = {}
+K.shape(planPage, 270, 124, 480, 4, Color3.fromRGB(134, 86, 34), 2)
+for i, x in { 38, 78, 104, 294, 320 } do
+	local plate, name: TextLabel? = nil :: Frame?, nil
+	if Knacks.of("frame", i) then
+		plate = K.frame(planPage, UDim2.fromOffset(172, 30), UDim2.fromOffset(x, 109), K.INK2, 15)
+		name = K.text(plate :: Frame, "", 20, { Position = UDim2.fromOffset(34, 0), Size = UDim2.new(1, -40, 1, -1), FontFace = K.DISPLAY, TextTruncate = Enum.TextTruncate.AtEnd })
+		x += 15
+	end
+	local lamp = K.shape(planPage, x, 124, 26, 26, K.INK2, 13)
+	lamp.ZIndex = 2
+	K.new("UIStroke", { Color = Color3.fromRGB(214, 160, 70), Thickness = 2 }, lamp)
+	local number = K.text(lamp, tostring(i), 19, { Size = UDim2.new(1, 0, 1, -1), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center })
+	steps[i] = { lamp = lamp, number = number, plate = plate, name = name }
+end
+local planNote = K.text(planPage, "", 21, { Position = UDim2.fromOffset(26, 142), Size = UDim2.new(1, -52, 0, 50), RichText = true, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, LineHeight = 0.92 })
+
+type Fitting = { loadout: { [string]: string }, levels: { [string]: number } }
+local function factsOf(rig: Fitting): { Knacks.Fact }
+	return Knacks.facts(slot, KartParts.computeStats(rig.loadout, rig.levels), Knacks.work(rig.loadout, rig.levels))
+end
+-- `level` is the part's own, before anything is paid; `coming` is one more, or nil
+local function drawPlan(before: Fitting, after: Fitting, level: number, coming: number?)
+	local a, b = factsOf(before), factsOf(after)
+	-- the bars are full at what a top level part does here
+	local full = table.clone(after.levels)
+	full[after.loadout[slot]] = KartParts.MAX_LEVEL
+	local best = factsOf({ loadout = after.loadout, levels = full })
+	for i, row in planRows do
+		local was, is, top = a[i], b[i], best[i]
+		local function share(f: Knacks.Fact): number
+			return math.clamp(f.less and top.value / f.value or f.value / top.value, 0.04, 1)
+		end
+		local x, y = share(was), share(is)
+		row.label.Text = is.label
+		K.tween(row.base, 0.2, { Size = UDim2.fromScale(math.min(x, y), 1) })
+		K.tween(row.diff, 0.2, { Size = UDim2.fromScale(math.max(x, y), 1) })
+		local color = (is.value < was.value) == (is.less == true) and K.GOOD or K.BAD
+		row.diff.BackgroundColor3 = color
+		row.value.Text = was.words == is.words and is.words or ('<font color="#%s">%s →</font> <font color="#%s">%s</font>'):format(K.SAND:ToHex(), was.words, color:ToHex(), is.words)
+	end
+	for i, step in steps do
+		local lit, next = i <= level, i == coming
+		step.lamp.BackgroundColor3 = lit and K.BRASS or next and K.GOOD or K.INK2
+		step.number.TextColor3 = (lit or next) and K.INK or K.SAND
+		local knack = Knacks.of(slot, i)
+		if step.plate and step.name and knack then
+			step.plate.BackgroundColor3 = lit and Color3.fromRGB(116, 74, 30) or next and Color3.fromRGB(34, 92, 70) or K.INK2
+			step.name.Text = knack.name
+			step.name.TextColor3 = (lit or next) and K.CREAM or K.SAND
+		end
+	end
+	local knack, at = Knacks.ahead(slot, level)
+	local lead = knack and (at == coming and "NEW" or ("At level %d"):format(at)) or "Yours"
+	knack = knack or Knacks.of(slot, Knacks.SECOND)
+	if knack then
+		planNote.Text = ('<font color="#%s">%s: %s.</font> %s'):format((at == coming and K.GOOD or K.BRASS):ToHex(), lead, knack.name, knack.text)
+	end
 end
 
 -- ============ trays: one per slot, built the first time it is opened ============
@@ -597,7 +684,9 @@ local function noticeNews(levels: { [string]: number })
 			celebrate(part and part.showpiece and "SHOWPIECE!" or "NEW PART!", id)
 		elseif level > was then
 			Bus.fire("bought")
-			celebrate(level >= KartParts.MAX_LEVEL and "TOP LEVEL!" or ("LEVEL %d!"):format(level), id)
+			local part = KartParts.byId[id]
+			local knack = part and Knacks.of(part.slot, level)
+			celebrate(knack and knack.name:upper() .. "!" or ("LEVEL %d!"):format(level), id)
 		end
 	end
 end
@@ -800,6 +889,7 @@ refresh = function()
 		drawPreview(card.loadout, id, levels)
 		drawStats(now, nil)
 		statTitle.Text = "Your rig"
+		barPage.Visible, planPage.Visible, flip.Visible = true, false, false
 		return
 	end
 	local part = KartParts.byId[id]
@@ -820,6 +910,30 @@ refresh = function()
 	drawPreview(shown, card.paint, wouldLevels)
 	drawStats(now, (ahead or not fitted) and KartParts.computeStats(shown, wouldLevels) or nil)
 	statTitle.Text = ahead and ("With the %s at level %d"):format(part.name, level + 1) or fitted and "Your rig" or ("With the %s"):format(part.name)
+
+	-- a part on the rig (or one whose UPGRADE is pointed at) shows its plan, any other the six stats
+	local plan = (fitted or ahead) ~= flipped
+	barPage.Visible, planPage.Visible, flip.Visible = not plan, plan, true
+	flip.Text = plan and "ALL STATS" or fitted and "UPGRADES" or "ON THE ROAD"
+	if plan then
+		local own = level or 1
+		local coming = (fitted or ahead) and own < KartParts.MAX_LEVEL and own + 1 or nil
+		local after = levels
+		if coming then
+			after = table.clone(levels)
+			after[id] = coming
+			statTitle.Text = ("%s: level %d to %d"):format(part.name, own, coming)
+		elseif fitted then
+			statTitle.Text = part.name .. ": top level"
+		end
+		drawPlan({ loadout = coming and shown or card.loadout, levels = levels }, { loadout = shown, levels = after }, own, coming)
+	elseif not fitted then
+		-- a knack belongs to the part that earned it
+		local worn = Knacks.of(slot, (levels[card.loadout[slot]] or 1) >= Knacks.SECOND and Knacks.SECOND or Knacks.FIRST)
+		if worn and (levels[card.loadout[slot]] or 1) >= Knacks.FIRST and (level or 1) < Knacks.FIRST then
+			statTitle.Text ..= (", no %s yet"):format(worn.name)
+		end
+	end
 end
 
 -- a press picks the part; on a gamepad it also moves on to the button that acts

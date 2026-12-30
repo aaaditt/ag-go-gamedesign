@@ -25,12 +25,21 @@ local Course = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Co
 local Masks = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Masks"))
 local LaunchGate = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("LaunchGate"))
 local MaskFlight = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("MaskFlight"))
+local Knacks = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Knacks"))
 local Hud = require(script.Parent:WaitForChild("DriveHud"))
 
 local player = Players.LocalPlayer
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
 local respawnRemote = remotes:WaitForChild("RequestRespawn") :: RemoteEvent
 local launchRemote = remotes:WaitForChild("RequestLaunch") :: RemoteEvent
+
+-- what the levels of the fitted parts do (Knacks)
+local work = Knacks.ofPlayer(player)
+for _, name in { "OwnedJson", "CardsJson", "ActiveCard", "LiftTop" } do
+	player:GetAttributeChangedSignal(name):Connect(function()
+		work = Knacks.ofPlayer(player)
+	end)
+end
 
 -- ============ state ============
 local chassis: Part? = nil
@@ -54,6 +63,7 @@ local driftStage = 0
 local boostTimer = 0 -- time left at raised cap
 local boostCap = 0 -- cap while boosting (pad or drift release)
 local frozenUntil = 0 -- stalled by a rival gadget
+local windDue = false -- and a second wind is coming when that is over
 local regain = 0 -- the speed to climb back to after a stall
 local prevOnBoostPad = false -- rising-edge detector for the boost-pad SFX
 local prevGrounded = false -- rising-edge detector for landing dust/shake
@@ -193,9 +203,12 @@ local function findKart()
 	if not kart then
 		return
 	end
-	chassis = kart:WaitForChild("Chassis") :: Part
-	mover = chassis:WaitForChild("Mover") :: LinearVelocity
-	aligner = chassis:WaitForChild("Aligner") :: AlignOrientation
+	local body = kart:WaitForChild("Chassis", 30)
+	local pushes, turns = body and body:WaitForChild("Mover", 30), body and body:WaitForChild("Aligner", 30)
+	if not (body and pushes and turns) or kart.Parent ~= workspace or chassis == body then
+		return -- replaced while we waited, or set up already: a second time would wipe a tap
+	end
+	chassis, mover, aligner = body :: Part, pushes :: LinearVelocity, turns :: AlignOrientation
 	launched, charging, charge, speed = false, false, 0, 0
 	LaunchGate.reset(gate)
 	boostTimer, driftTime, driftStage, lastNodeIdx = 0, 0, 0, 1
@@ -264,6 +277,7 @@ local function faceNode(idx: number)
 	boostTimer, boostCap, regain = 0, 0, 0
 	shove, inLoop = Vector3.zero, false
 	drifting, driftTime, driftStage = false, 0, 0
+	windDue = false
 	quiet()
 	noTricks()
 	if aligner then
@@ -303,8 +317,12 @@ local function topStat(): number
 	return math.max((player:GetAttribute("StatTopSpeed") :: number?) or 1, (player:GetAttribute("LiftTop") :: number?) or 0)
 end
 local function ceiling(): number
-	local top = topStat()
-	return Tuning.DownhillMaxSpeed * (1 + (top - 1) * Tuning.DownhillStatShare)
+	return Knacks.ceiling(topStat())
+end
+-- see Tuning.PaceMost
+local function paced(cap: number): number
+	local over = roadDist > Tuning.PaceMost * math.max(os.clock() - launchedAt, 10)
+	return over and math.min(cap, Tuning.PaceMost) or cap
 end
 -- fixed boosts are written for a starter rig; a faster one gets more in proportion
 local function scaled(boost: number): number
@@ -322,7 +340,7 @@ local function fallRespawn()
 		respawnRemote:FireServer(lastNodeIdx)
 		Bus.fire("recovered")
 		local was = math.max(speed, Tuning.DownhillMaxSpeed * 0.9)
-		speed *= Tuning.RespawnSpeedFraction
+		speed *= work.secondWind and Tuning.Work.WindRescue or Tuning.RespawnSpeedFraction
 		faceNode(lastNodeIdx)
 		regain = was -- and soon back up to it
 	end
@@ -354,6 +372,7 @@ local function recoverUp()
 end
 Bus.on("finished", function()
 	raceOver = true
+	recoverPress = nil -- held across the line, it would throw the results away
 	State.phase, State.wrongWay = "over", false
 	boostTimer, boostCap, regain = 0, 0, 0
 	endMask()
@@ -387,14 +406,14 @@ end)
 
 -- self powers (boosts) arrive from PowerController via the bus
 Bus.on("powerBoost", function(cap: number, duration: number)
-	boostCap = math.max(scaled(cap), boostTimer > 0 and boostCap or 0) -- never less than what is already burning
+	boostCap = math.max(paced(scaled(cap)), boostTimer > 0 and boostCap or 0) -- never less than what is already burning
 	boostTimer = math.max(boostTimer, duration)
 	State.boostStage = 0
 	speed = math.max(speed, boostCap * 0.92)
 end)
 
 Bus.on("draft", function(lift: number, pull: number)
-	draftLift, draftPull = lift, pull
+	draftLift, draftPull = lift * work.tow, pull * work.tow
 end)
 
 -- side to side with a rival: `away` points from them to us
@@ -408,13 +427,14 @@ Bus.on("bump", function(away: Vector3)
 	if using("charge") then
 		return -- nothing slows a charging ram
 	end
-	shove = away * Tuning.BumpPush
-	if boostTimer <= 0 or os.clock() - launchedAt > 2 then -- bursting out of the grid costs nothing
+	shove = away * Tuning.BumpPush * work.bump
+	if work.bump == 1 and (boostTimer <= 0 or os.clock() - launchedAt > 2) then -- bursting out of the grid costs nothing
 		speed *= Tuning.BumpCost
 	end
 end)
 
 -- through a stack on the road: a boosting rig doesn't feel it
+local stageBoost: (stage: number, lasts: number?) -> ()
 local smashedAt = 0 -- one wall of stacks costs once, however many of them were hit
 Bus.on("smash", function(free: boolean)
 	local r, ram = running, using("charge")
@@ -435,8 +455,12 @@ Bus.on("smash", function(free: boolean)
 		return
 	end
 	smashedAt = os.clock()
-	local tough = (player:GetAttribute("StatTough") :: number?) or 1
-	speed *= math.min(Tuning.SmashCost + (tough - 1) * 0.25, 0.96)
+	if work.ram and os.clock() >= frozenUntil then
+		stageBoost(1)
+		Hud.flash("BATTERING RAM!", 1, Tuning.DriftColors[1])
+		return
+	end
+	speed *= Knacks.smashKeeps((player:GetAttribute("StatTough") :: number?) or 1, work)
 end)
 local laneBoost = false -- crossed a boost strip since the last step
 Bus.on("laneBoost", function()
@@ -454,7 +478,8 @@ end
 -- hit by a rival; tougher rigs shake it off sooner
 Bus.on("playerFrozen", function(duration: number)
 	regain = math.max(regain, speed * 0.8)
-	frozenUntil = os.clock() + duration / ((player:GetAttribute("StatTough") :: number?) or 1)
+	frozenUntil = os.clock() + duration / ((player:GetAttribute("StatTough") :: number?) or 1) * work.shrug
+	windDue = work.secondWind
 	boostTimer = 0
 	boostCap = 0
 	endMask()
@@ -472,18 +497,20 @@ local function currentDriftStage(): number
 end
 
 -- always a kick on top of the speed you carry, up to the stage's ceiling
-local function stageBoost(stage: number)
-	local kicked = math.min(speed + Tuning.DriftBoostKick[stage], scaled(Tuning.DriftBoostCeiling))
-	boostCap = math.max(scaled(Tuning.DriftBoostSpeeds[stage]), kicked, boostTimer > 0 and boostCap or 0)
-	boostTimer = math.max(boostTimer, Tuning.DriftBoostDurations[stage])
+stageBoost = function(stage: number, lasts: number?)
+	local kicked = paced(math.min(speed + Tuning.DriftBoostKick[stage], scaled(Tuning.DriftBoostCeiling)))
+	boostCap = math.max(paced(scaled(Tuning.DriftBoostSpeeds[stage])), kicked, boostTimer > 0 and boostCap or 0)
+	boostTimer = math.max(boostTimer, Tuning.DriftBoostDurations[stage] * (lasts or 1))
 	speed = math.max(speed, boostCap * 0.92, kicked) -- surge
 	State.boostStage = stage
 end
 
 local function releaseDrift()
 	if driftStage > 0 then
-		stageBoost(driftStage)
-		Hud.flash(("SKID BOOST ×%d"):format(driftStage), 1, Tuning.DriftColors[driftStage])
+		local up = work.doubleSpark and driftStage == 1
+		local pays = up and 2 or driftStage
+		stageBoost(pays, work.skidLasts * (up and Tuning.Work.SparkUp or 1))
+		Hud.flash(("SKID BOOST ×%d"):format(pays), 1, Tuning.DriftColors[pays])
 		Bus.fire("skidBoost", driftStage)
 	end
 	drifting, driftTime, driftStage = false, 0, 0
@@ -699,7 +726,7 @@ local function doLaunch()
 	end
 	lurch = power * (perfect and 1.3 or 1)
 	State.phase, State.charging, State.boostStage = "rolling", false, 0
-	launchRemote:FireServer()
+	launchRemote:FireServer(chassis and chassis.Parent) -- the server may have built another meanwhile
 	if mover then
 		mover.MaxForce = math.huge
 	end
@@ -725,6 +752,9 @@ end
 
 -- gamepad: stick steers, R2/L2 gas and brake, A launch/glide, R1 skid, Y restart
 local padState = { steer = 0, down = {} :: { [Enum.KeyCode]: boolean } }
+-- away: the window lost focus. A key that was down then counts again once it is pressed anew,
+-- since its release may never be reported.
+local window = { away = false, dropped = {} :: { [Enum.KeyCode]: boolean } }
 local function onPad(input: InputObject)
 	if input.UserInputType.Name:sub(1, 7) ~= "Gamepad" then
 		return
@@ -745,12 +775,35 @@ UserInputService.InputChanged:Connect(function(input)
 	end
 end)
 UserInputService.InputEnded:Connect(onPad)
+local function dropPad()
+	padState.steer = 0
+	table.clear(padState.down)
+end
+UserInputService.GamepadDisconnected:Connect(dropPad)
+UserInputService.WindowFocusReleased:Connect(function()
+	window.away = true
+	for _, held in UserInputService:GetKeysPressed() do
+		window.dropped[held.KeyCode] = true
+	end
+	dropPad()
+	recoverPress = nil
+	InputState.throttle = InputState.throttle or InputState.brake -- as TouchHUD does when the brake is let go
+	InputState.steer, InputState.brake, InputState.drift = 0, false, false
+	InputState.launchHeld, InputState.glideHeld = false, false
+end)
+UserInputService.WindowFocused:Connect(function()
+	window.away = false
+end)
+UserInputService.InputBegan:Connect(function(input)
+	window.away = false -- whatever we were told, somebody is here
+	window.dropped[input.KeyCode] = nil
+end)
 
 -- typing in the chat must not drive the rig
 local chatBar = game:GetService("TextChatService"):FindFirstChildOfClass("ChatInputBarConfiguration")
 local typing = false
 local function key(code: Enum.KeyCode): boolean
-	return not typing and UserInputService:IsKeyDown(code)
+	return not typing and not window.dropped[code] and UserInputService:IsKeyDown(code)
 end
 
 -- merges keyboard + touch + gamepad each frame; returns held states
@@ -777,6 +830,7 @@ local function readInputs(): (boolean, boolean, boolean, boolean)
 	local spaceDown = key(Enum.KeyCode.Space) or pad.down[Enum.KeyCode.ButtonA]
 	local launchHeld = spaceDown or InputState.launchHeld
 	local glideHeld = spaceDown or InputState.glideHeld
+	InputState.shownGlide = glideHeld
 	local driftHeld = key(Enum.KeyCode.LeftShift) or InputState.drift or pad.down[Enum.KeyCode.ButtonR1]
 	-- drift edges
 	if driftHeld and not prevDriftHeld and launched then
@@ -792,8 +846,11 @@ local function readInputs(): (boolean, boolean, boolean, boolean)
 		releaseDrift()
 	end
 	prevDriftHeld = driftHeld
-	-- locked during multiplayer countdowns; held through one, steam builds from GO
-	local said = LaunchGate.step(gate, launchHeld, launchLocked, launched)
+	-- Locked during multiplayer countdowns; held through one, steam builds from GO. Chat or
+	-- another window opening lets go of the key for us: that calls the launch off.
+	-- Without a rig it only watches the button, so one held since then needs a fresh press.
+	local rigHere = chassis ~= nil and mover ~= nil and aligner ~= nil
+	local said = LaunchGate.step(gate, launchHeld, launchLocked or typing or window.away, launched or not rigHere)
 	if said == "start" then
 		charging = true
 		charge = 0
@@ -935,6 +992,9 @@ local function landTricks()
 	if spinning and os.clock() - State.trickAt >= Tuning.TrickTime * Tuning.TrickNearly then
 		done, spinning = done + 1, false
 	end
+	if spinning and work.catsFeet then -- lands on its feet
+		done, spinning = math.max(done, 1), false
+	end
 	noTricks()
 	if raceOver then
 		return
@@ -943,7 +1003,11 @@ local function landTricks()
 		Bus.fire("trickBailed")
 	elseif done > 0 then
 		if os.clock() >= frozenUntil then
-			stageBoost(State.maskFlight and 1 or math.min(done, 3)) -- a mask's own flight pays the least
+			if State.maskFlight then -- a mask's own flight pays the least
+				stageBoost(1)
+			else
+				stageBoost(math.min(done + (work.showOff and 1 or 0), 3), work.trickLasts)
+			end
 		end
 		Bus.fire("trickLanded", done)
 	end
@@ -1074,7 +1138,7 @@ local function checkRoad(fwd: Vector3, normal: Vector3, dt: number): Vector3
 		speed = math.max(covered, 16, speed - 120 * dt)
 		fwd = turnToward(fwd, ahead, normal, math.rad(200) * dt)
 	elseif math.abs(off) > reach - 1.5 and speed > 36 then
-		speed = math.max(36, speed - 26 * dt) -- scraping along a rail costs speed
+		speed = math.max(36, speed - 26 * work.railCost * dt) -- scraping along a rail costs speed
 	end
 
 	wrongWayFor = fwd:Dot(ahead) < -0.25 and wrongWayFor + dt or 0
@@ -1145,11 +1209,11 @@ end
 
 -- ============ main loop ============
 RunService.Heartbeat:Connect(function(dt)
+	local throttle, braking, glideHeld = readInputs() -- also without a rig: see LaunchGate there
 	if not chassis or not mover or not aligner then
 		return
 	end
 
-	local throttle, braking, glideHeld = readInputs()
 	State.steer, State.braking = steerInput, braking
 	if raceOver then
 		throttle, braking, steerInput = false, false, 0
@@ -1237,9 +1301,9 @@ RunService.Heartbeat:Connect(function(dt)
 	laneBoost = false
 	if onBoostPad then
 		-- a multiple of this rig's own ceiling: a fixed speed did nothing for a fast one
-		boostCap = math.max(boostTimer > 0 and boostCap or 0, ceiling() * Tuning.BoostPadLift)
+		boostCap = math.max(boostTimer > 0 and boostCap or 0, paced(ceiling() * Tuning.BoostPadLift))
 		State.boostStage = 0
-		boostTimer = math.max(boostTimer, Tuning.BoostPadDuration)
+		boostTimer = math.max(boostTimer, Tuning.BoostPadDuration * work.padLasts)
 		speed = math.max(speed, boostCap)
 		if not prevOnBoostPad then
 			Bus.fire("boostPad")
@@ -1273,7 +1337,7 @@ RunService.Heartbeat:Connect(function(dt)
 	local statHandlingPre = (player:GetAttribute("StatHandling") :: number?) or 1
 	local statAir = (player:GetAttribute("StatAir") :: number?) or 1
 	local speedFrac = math.clamp(speed / Tuning.DownhillMaxSpeed, 0, 1)
-	local steerRate = math.rad(Tuning.SteerRateDeg) * statHandlingPre * (1 - Tuning.SteerHighSpeedPenalty * speedFrac)
+	local steerRate = math.rad(Tuning.SteerRateDeg) * statHandlingPre * (1 - work.turnFade * speedFrac)
 	-- past racing speed the road comes faster, so the wheel must answer faster too
 	steerRate *= math.clamp(speed / Tuning.DownhillMaxSpeed, 1, 1.4)
 	local turn = steerInput * steerRate -- rad/s, right is positive
@@ -1286,10 +1350,13 @@ RunService.Heartbeat:Connect(function(dt)
 		local into = steerInput * skidSide
 		if skidSide ~= 0 then
 			local hold, tight, wide = Tuning.DriftTurn[1], Tuning.DriftTurn[2], Tuning.DriftTurn[3]
-			local rate = into >= 0 and hold + (tight - hold) * into or hold + (hold - wide) * into
+			local rate = into >= 0 and hold + (tight * work.claw - hold) * into or hold + (hold - wide) * into
 			turn = skidSide * math.rad(rate) * statHandlingPre * math.clamp(speed / Tuning.DownhillMaxSpeed, 0.6, 1.4)
 		end
 		local chargeRate = skidSide == 0 and 0 or into > -0.25 and 0.85 + (Tuning.DriftChargeSteerBonus - 0.85) * math.max(into, 0) or 0
+		if chargeRate > 0 then
+			chargeRate = math.max(chargeRate, work.charge)
+		end
 		local boil = using("boil")
 		driftTime += dt * chargeRate * ((player:GetAttribute("StatDrift") :: number?) or 1) * (boil and boil.skid or 1)
 		local stage = currentDriftStage()
@@ -1298,9 +1365,9 @@ RunService.Heartbeat:Connect(function(dt)
 			Bus.fire("skidStage", stage)
 		end
 	elseif not grounded then
-		steerRate = math.rad(Tuning.AirControlDeg) * statAir
+		steerRate = math.rad(Tuning.AirControlDeg) * statAir * work.airTurn
 		if glideHeld then
-			steerRate *= Tuning.GlideAirSteerMult
+			steerRate = math.min(steerRate * Tuning.GlideAirSteerMult, math.rad(Tuning.AirControlMost))
 		end
 		if flight then
 			steerRate = math.rad(using("float") and Tuning.SteerRateDeg or Tuning.MaskHopSteerDeg)
@@ -1366,9 +1433,9 @@ RunService.Heartbeat:Connect(function(dt)
 			accel = math.min(accel, 0) - Tuning.BrakeDecel
 		elseif throttle then
 			if speed < engineTop then
-				accel += Tuning.EngineAccel * statAccel
+				accel += Tuning.EngineAccel * statAccel * work.pickup
 			elseif slopeAccel > -3 and speed < ceiling() * slopeLift then
-				accel = math.max(accel, Tuning.CatchUpAccel * statAccel)
+				accel = math.max(accel, Tuning.CatchUpAccel * statAccel * work.pickup)
 			end
 		else
 			if slopeAccel <= 0.5 then -- flat or uphill: coast bleed
@@ -1392,11 +1459,17 @@ RunService.Heartbeat:Connect(function(dt)
 		-- stalled by a rival: crawl until it wears off
 		if os.clock() < frozenUntil and grounded then -- hit in the air, you stall on landing
 			speed = math.max(math.min(speed, 26), speed - 90 * dt)
+		elseif windDue then
+			windDue = false
+			if not raceOver then
+				stageBoost(1)
+				Hud.flash("SECOND WIND!", 1, Tuning.DriftColors[1])
+			end
 		elseif regain > 0 then -- and then the lost speed comes back quickly
 			if braking or speed >= regain then
 				regain = 0
 			else
-				speed = math.min(speed + Tuning.RegainRate * dt, regain)
+				speed = math.min(speed + Tuning.RegainRate * work.pickup * dt, regain)
 			end
 		end
 
@@ -1407,12 +1480,13 @@ RunService.Heartbeat:Connect(function(dt)
 		local steep = math.clamp((-fwdOnSlope.Y - lo) / (hi - lo), 0, 1)
 		-- straight down is another matter altogether
 		local falling = math.clamp((-fwdOnSlope.Y - 0.5) / 0.4, 0, 1)
-		local lift = Tuning.SlopeCeiling[1] + (Tuning.SlopeCeiling[2] - Tuning.SlopeCeiling[1]) * steep + Tuning.PlungeLift * falling
+		local lift = work.gentle + (Tuning.SlopeCeiling[2] - work.gentle) * steep + Tuning.PlungeLift * falling
 		slopeLift += (lift - slopeLift) * (1 - math.exp(-(lift > slopeLift and falling > 0 and 5 or 1.2) * dt))
 		local downhillMax = ceiling() * (slopeLift + draftLift)
+		boostCap = paced(boostCap)
 		local cap = math.max(boostTimer > 0 and boostCap or 0, downhillMax)
 		if speed > cap then -- a boost that has run out fades; nothing else gets past the cap
-			speed = math.max(cap, math.min(speed, before) - (os.clock() - launchedAt < 3.5 and Tuning.LaunchSettle or Tuning.BoostFade) * dt)
+			speed = math.max(cap, math.min(speed, before) - (os.clock() - launchedAt < 3.5 and Tuning.LaunchSettle or Tuning.BoostFade * work.fade) * dt)
 		end
 		-- a boost may only ever raise the limit: a small one mid-descent must not brake
 		local softCap = math.max(boostTimer > 0 and boostCap or 0, slopeAccel > 0.5 and downhillMax or engineTop)
@@ -1434,8 +1508,8 @@ RunService.Heartbeat:Connect(function(dt)
 		elseif inLoop and normal.Y > 0.9 then
 			inLoop = false
 			if not raceOver then
-				boostCap = math.max(boostTimer > 0 and boostCap or 0, ceiling() * (loop.hit and Tuning.LoopPerfectLift or Tuning.LoopExitLift))
-				boostTimer = math.max(boostTimer, loop.hit and Tuning.LoopPerfectDuration or Tuning.LoopExitDuration)
+				boostCap = math.max(boostTimer > 0 and boostCap or 0, paced(ceiling() * (loop.hit and Tuning.LoopPerfectLift or Tuning.LoopExitLift)))
+				boostTimer = math.max(boostTimer, (loop.hit and Tuning.LoopPerfectDuration or Tuning.LoopExitDuration) * work.padLasts)
 				if loop.cued and not loop.hit then
 					loop.chain = 0
 					Bus.fire("loopMissed")
@@ -1448,10 +1522,10 @@ RunService.Heartbeat:Connect(function(dt)
 		end
 
 		-- grip: velocity chases heading (loose in a skid; looser still on ice)
-		local grip = drifting and Tuning.DriftGrip or Tuning.Grip
+		local grip = drifting and Tuning.DriftGrip or Tuning.Grip * work.bite
 		if gripping then -- ice is only road to it
 			grip *= Tuning.MaskGrip
-		elseif onIce then
+		elseif onIce and work.claw == 1 then
 			grip *= 0.5
 		end
 		velDir -= normal * (velDir:Dot(normal) * Tuning.CrestFollow) -- or a fast rig leaves the road at a crest

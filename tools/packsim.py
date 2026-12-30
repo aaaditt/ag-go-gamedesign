@@ -17,7 +17,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SHARED = ROOT / "src/shared"
 WANTED = (40, 75)  # per cent of races won
-PACES = [0.85, 0.95, 1.0, 1.05, 1.1, 1.16, 1.22]
+PACES = [0.85, 0.95, 1.0, 1.05, 1.1, 1.16, 1.22, 1.28, 1.34]
 COURSES = ["e1t1", "e1t3", "e2t1", "e4t3"]
 
 SIM = r"""

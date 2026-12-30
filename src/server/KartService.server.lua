@@ -13,6 +13,7 @@ local Rivals = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Ri
 local DriverModel = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("DriverModel"))
 local MaskModel = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("MaskModel"))
 local RigKit = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("RigKit"))
+local KartParts = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("KartParts"))
 local KartModel = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("KartModel"))
 local Grid = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Grid"))
 local Course = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Course"))
@@ -166,9 +167,25 @@ local function dress(player: Player)
 	end)
 end
 
+-- which parts at which levels: a rig built from anything else is out of date
+local function fittedOf(player: Player): string
+	local ok, words = pcall(function()
+		local cards = HttpService:JSONDecode(player:GetAttribute("CardsJson") :: string)
+		local levels = HttpService:JSONDecode(player:GetAttribute("OwnedJson") :: string)
+		local loadout = KartParts.sanitize(cards[(player:GetAttribute("ActiveCard") :: number?) or 1].loadout)
+		local bits = {}
+		for i, slot in KartParts.SLOTS do
+			bits[i] = loadout[slot] .. tostring(levels[loadout[slot]] or 1)
+		end
+		return table.concat(bits, " ")
+	end)
+	return ok and words or ""
+end
+
 local function buildKart(player: Player): Model
 	local kart = Instance.new("Model")
 	kart.Name = player.Name .. "_Kart"
+	kart:SetAttribute("Fitted", fittedOf(player))
 
 	local chassis = Instance.new("Part")
 	chassis.Name = "Chassis"
@@ -192,7 +209,7 @@ local function buildKart(player: Player): Model
 	KartModel.Build(kart, chassis, {
 		loadout = card and card.loadout or {},
 		paint = Rivals.paintColor(card and card.paint),
-		levels = levels, -- upgrades show as finer metal
+		levels = levels, -- upgrades show as finer metal and more fittings
 		topper = player:GetAttribute("TopperId") :: string?,
 	}, true)
 
@@ -389,6 +406,13 @@ Players.PlayerAdded:Connect(function(player)
 	player.CharacterAppearanceLoaded:Connect(function()
 		dress(player)
 	end)
+	-- an upgrade shows at once on a rig that waits at the line
+	player:GetAttributeChangedSignal("OwnedJson"):Connect(function()
+		local kart, character = kartsByPlayer[player], player.Character
+		if kart and character and not RaceState.isRacing(player) and kart:GetAttribute("Fitted") ~= fittedOf(player) then
+			spawnKartFor(player, character)
+		end
+	end)
 	for _, attr in { "MaskId", "MaskFinish" } do -- written by DataService when the choice changes
 		player:GetAttributeChangedSignal(attr):Connect(function()
 			dress(player)
@@ -421,19 +445,21 @@ end)
 
 -- The rider's screen already thinks it launched; a fresh rig puts it back at the start.
 local lastRefusal: { [Player]: number } = {}
-local refusing: { [Player]: boolean } = {}
-local function refuseLaunch(player: Player, why: string?)
-	if refusing[player] then
+local refusing: { [Player]: Model } = {} -- the rig it is about
+local function refuseLaunch(player: Player, kart: Model, why: string?)
+	if refusing[player] == kart then
 		return -- the answer to this one is already on its way
 	end
 	-- never leave one unanswered: that screen would show a race on a rig that stands still
 	local wait = 1 - (os.clock() - (lastRefusal[player] or 0))
 	if wait > 0 then
-		refusing[player] = true
+		refusing[player] = kart
 		task.wait(wait)
-		refusing[player] = nil
-		if not player.Parent or not kartsByPlayer[player] or RaceState.isRacing(player) then
-			return
+		if refusing[player] == kart then
+			refusing[player] = nil
+		end
+		if not player.Parent or kartsByPlayer[player] ~= kart or RaceState.isRacing(player) then
+			return -- a rig built meanwhile has put that screen back at the line already
 		end
 	end
 	lastRefusal[player] = os.clock()
@@ -450,9 +476,14 @@ Players.PlayerRemoving:Connect(function(player)
 end)
 
 -- Launch: only the server may unanchor; then physics ownership goes to the rider.
-launchRemote.OnServerEvent:Connect(function(player)
+-- `pressed` is the rig they launched: if it has been replaced since, their screen goes back to
+-- the line when the new one arrives, and that one must still be standing there.
+launchRemote.OnServerEvent:Connect(function(player, pressed)
 	local kart = kartsByPlayer[player]
-	local chassis = kart and kart.PrimaryPart
+	if not kart or pressed ~= kart then
+		return
+	end
+	local chassis = kart.PrimaryPart
 	-- only a rig still held at the start line can launch: otherwise repeating the
 	-- request mid-race would refill gadgets and restart the clock
 	if not chassis or not chassis.Anchored or RaceState.isRacing(player) then
@@ -460,11 +491,11 @@ launchRemote.OnServerEvent:Connect(function(player)
 	end
 	local ok, why = RaceState.begin(player) -- everything else that happens at launch hangs off this
 	if not ok then
-		refuseLaunch(player, why)
+		refuseLaunch(player, kart, why)
 		return
 	end
 	chassis.Anchored = false
-	for _, part in (kart :: Model):GetDescendants() do
+	for _, part in kart:GetDescendants() do
 		if part:IsA("BasePart") and not part.Anchored then
 			part:SetNetworkOwner(player)
 		end

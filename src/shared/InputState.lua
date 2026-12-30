@@ -5,6 +5,7 @@
 return {
 	steer = 0, -- -1..1
 	shownSteer = 0, -- what the rig is really doing (keyboard, touch and pad merged)
+	shownGlide = false, -- glide held, on whatever they play with
 	skidding = false, -- tyres sliding on the road right now
 	throttle = false,
 	brake = false,
