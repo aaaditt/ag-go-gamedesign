@@ -848,9 +848,9 @@ local function readInputs(): (boolean, boolean, boolean, boolean)
 	prevDriftHeld = driftHeld
 	-- Locked during multiplayer countdowns; held through one, steam builds from GO. Chat or
 	-- another window opening lets go of the key for us: that calls the launch off.
-	-- Without a rig it only watches the button, so one held since then needs a fresh press.
+	-- Without a rig it only watches the button, and a hold goes on counting once there is one.
 	local rigHere = chassis ~= nil and mover ~= nil and aligner ~= nil
-	local said = LaunchGate.step(gate, launchHeld, launchLocked or typing or window.away, launched or not rigHere)
+	local said = LaunchGate.step(gate, launchHeld, launchLocked or typing or window.away, launched or not rigHere, charge)
 	if said == "start" then
 		charging = true
 		charge = 0

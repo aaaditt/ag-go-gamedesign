@@ -2,16 +2,19 @@
 -- When does holding the launch button build steam, and when does letting go launch?
 -- Pure rules, no Roblox: tools/launch_cases.luau plays them like an impatient human.
 --
--- Holding through a countdown counts: steam builds from GO. A button still held from
--- before (gliding over the line, jumping in the yard) does not: that needs a fresh press.
+-- Whoever holds it when the rig is ready builds steam, however early they pressed: through
+-- the loading, through a countdown (from GO). If the hold began before (gliding over the
+-- line, a jump into the gate) letting go straight away calls it off instead of launching.
 
-export type Gate = { was: boolean, charging: boolean, waiting: boolean }
+export type Gate = { was: boolean, charging: boolean, waiting: boolean, carried: boolean }
 export type Said = "start" | "go" | "cancel" | nil
 
 local LaunchGate = {}
 
+local MEANT = 0.35 -- this much steam, and an old hold was meant for the launch
+
 function LaunchGate.new(): Gate
-	return { was = false, charging = false, waiting = false }
+	return { was = false, charging = false, waiting = false, carried = false }
 end
 
 -- a new rig, or back at the line; what the finger is doing carries on
@@ -19,8 +22,8 @@ function LaunchGate.reset(gate: Gate)
 	gate.charging, gate.waiting = false, false
 end
 
--- once a frame
-function LaunchGate.step(gate: Gate, held: boolean, locked: boolean, launched: boolean): Said
+-- once a frame; `steam` is what has been built up so far
+function LaunchGate.step(gate: Gate, held: boolean, locked: boolean, launched: boolean, steam: number): Said
 	local pressed = held and not gate.was
 	gate.was = held
 	if launched then
@@ -40,14 +43,15 @@ function LaunchGate.step(gate: Gate, held: boolean, locked: boolean, launched: b
 			return nil
 		end
 		gate.charging = false
-		return "go"
+		return gate.carried and steam < MEANT and "cancel" or "go"
 	end
-	local start = held and (pressed or gate.waiting)
-	gate.waiting = false
-	if start then
+	if held then
+		gate.carried = not (pressed or gate.waiting)
+		gate.waiting = false
 		gate.charging = true
 		return "start"
 	end
+	gate.waiting = false
 	return nil
 end
 
