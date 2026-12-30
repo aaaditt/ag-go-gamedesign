@@ -227,9 +227,17 @@ local function label(on: BasePart, place: number, name: string)
 	gui.Parent = on
 	-- on a dark plate: the winner's step shines in the lamp and would swallow its name
 	local tall = on.Size.Y * 24
-	local color = place == 1 and BRASS or CREAM
+	local metal = BLOCKS[place].color
+	local color = place == 1 and BRASS or metal:Lerp(Color3.new(1, 1, 1), 0.3)
 	local stacked = tall > 120 -- a low step has room for one line only
 	local plate = K.frame(gui, UDim2.new(1, -20, 0, stacked and 100 or 44), UDim2.new(0, 10, 1, stacked and -108 or -50), K.INK, 10)
+	K.shade(plate, Color3.new(1, 1, 1), Color3.fromRGB(176, 182, 206))
+	K.light(plate, metal, 0.45, nil, nil, 10)
+	K.rim(plate, color, 4)
+	if stacked then
+		K.rivet(plate, UDim2.fromOffset(16, 16))
+		K.rivet(plate, UDim2.new(1, -16, 0, 16))
+	end
 	if stacked then
 		K.text(plate, tostring(place), 60, { Position = UDim2.fromOffset(0, 2), Size = UDim2.new(1, 0, 0, 60), FontFace = K.DISPLAY, TextColor3 = color, TextXAlignment = Enum.TextXAlignment.Center })
 		K.text(plate, name, 30, { Position = UDim2.new(0, 6, 1, -38), Size = UDim2.new(1, -12, 0, 34), FontFace = K.DISPLAY, TextColor3 = CREAM, TextTruncate = Enum.TextTruncate.AtEnd, TextXAlignment = Enum.TextXAlignment.Center })

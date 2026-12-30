@@ -33,7 +33,8 @@ local CENTER = Enum.TextXAlignment.Center
 local RIGHT = Enum.TextXAlignment.Right
 local PAPER_TRACK = Color3.fromRGB(214, 194, 156)
 local STITCH = Color3.fromRGB(196, 176, 140)
-local DARK_TRACK = Color3.fromRGB(12, 16, 28)
+local DARK_TRACK = K.GROOVE
+local PAPER_DONE = Color3.fromRGB(214, 234, 200) -- a ticket that has been paid
 
 local function number(attr: string, default: number): number
 	local v = player:GetAttribute(attr)
@@ -56,6 +57,7 @@ local shade = K.new("TextButton", { AnchorPoint = Vector2.new(0.5, 0.5), Positio
 local panel = K.frame(shade, UDim2.fromOffset(W, H), UDim2.fromScale(0.5, 0.5))
 panel.AnchorPoint = Vector2.new(0.5, 0.5)
 K.fitIn(panel, W + 28, H + 16)
+K.works(panel, W, H)
 
 local function close()
 	K.close(shade)
@@ -72,7 +74,6 @@ local tabs: { [string]: Tab } = {}
 local tab: TabId = "today"
 local show: (TabId) -> ()
 
-local purse: Frame
 local purseIcon: Frame
 local coinText: TextLabel
 
@@ -109,8 +110,8 @@ type Box = { frame: Frame, lid: Frame, hole: Frame, glow: Frame, parts: { { any 
 local function makeBox(parent: Instance, x: number, y: number, color: Color3): Box
 	local frame = K.shape(parent, x, y, 100, 92, K.INK)
 	frame.BackgroundTransparency = 1
-	local glow = K.shape(frame, 50, 50, 112, 112, K.BRASS, 56)
-	glow.BackgroundTransparency = 0.72
+	local glow = K.light(frame, Color3.fromRGB(255, 222, 130), 0.85, UDim2.fromOffset(148, 130), UDim2.fromOffset(-24, -14))
+	K.shape(frame, 50, 89, 92, 9, DARK_TRACK, 5).BackgroundTransparency = 0.45 -- its shadow on the shelf
 	local parts: { { any } } = {}
 	local function piece(on: Instance, px: number, py: number, w: number, h: number, c: Color3, round: number?, turn: number?): Frame
 		local f = K.shape(on, px, py, w, h, c, round, turn)
@@ -119,19 +120,21 @@ local function makeBox(parent: Instance, x: number, y: number, color: Color3): B
 	end
 	local body = piece(frame, 50, 63, 78, 54, color, 6)
 	K.shade(body, Color3.new(1, 1, 1), Color3.fromRGB(190, 190, 204))
-	piece(body, 39, 27, 14, 54, K.CREAM)
+	K.shade(piece(body, 39, 27, 14, 54, K.CREAM), Color3.new(1, 1, 1), Color3.fromRGB(196, 186, 178))
+	piece(body, 39, 3, 78, 5, color:Lerp(K.INK, 0.4)) -- under the lid
 	local hole = K.shape(frame, 50, 39, 70, 10, DARK_TRACK, 5)
 	local lid = K.shape(frame, 50, 26, 92, 44, K.INK)
 	lid.BackgroundTransparency = 1
-	piece(lid, 46, 33, 92, 20, color:Lerp(Color3.new(1, 1, 1), 0.22), 5)
+	K.shade(piece(lid, 46, 33, 92, 20, color:Lerp(Color3.new(1, 1, 1), 0.3), 5), Color3.new(1, 1, 1), Color3.fromRGB(186, 186, 200))
 	piece(lid, 46, 33, 14, 20, K.CREAM)
 	piece(lid, 33, 15, 28, 14, K.CREAM, 7, 30)
 	piece(lid, 59, 15, 28, 14, K.CREAM, 7, -30)
+	piece(lid, 46, 20, 13, 13, Color3.fromRGB(226, 208, 176), 6) -- the knot
 	local tick = K.icon(frame, "tick", 40, UDim2.fromOffset(30, 44), K.GOOD)
 	tick.ZIndex = 3
 	return { frame = frame, lid = lid, hole = hole, glow = glow, parts = parts, tick = tick }
 end
-local LID_ON, LID_OFF = UDim2.fromOffset(50, 26), UDim2.fromOffset(84, 14)
+local LID_ON, LID_OFF = UDim2.fromOffset(50, 26), UDim2.fromOffset(70, 28) -- off: pushed aside, clear of the words above
 local function setBox(box: Box, state: "waiting" | "ready" | "open")
 	for _, p in box.parts do
 		p[1].BackgroundColor3 = state == "waiting" and (p[2] :: Color3):Lerp(K.INK3, 0.62) or p[2]
@@ -139,7 +142,7 @@ local function setBox(box: Box, state: "waiting" | "ready" | "open")
 	box.glow.Visible = state == "ready"
 	box.hole.Visible, box.tick.Visible = state == "open", state == "open"
 	box.lid.Position = state == "open" and LID_OFF or LID_ON
-	box.lid.Rotation = state == "open" and 38 or 0
+	box.lid.Rotation = state == "open" and 15 or 0
 end
 -- the lid jumps, turns over and comes to rest beside the box
 local function popBox(box: Box)
@@ -152,7 +155,7 @@ local function popBox(box: Box)
 	scale.Scale = 1.24
 	K.spring(scale, 0.4, { Scale = 1 })
 	task.delay(0.2, function()
-		K.spring(box.lid, 0.34, { Position = LID_OFF, Rotation = 38 })
+		K.spring(box.lid, 0.34, { Position = LID_OFF, Rotation = 15 })
 		task.wait(0.15)
 		box.tick.Visible = true
 		K.wiggle(box.tick)
@@ -172,29 +175,32 @@ local function goalRow(parent: Instance, w: number, h: number, y: number, row: a
 	local f = K.ticket(parent, UDim2.fromOffset(w, h), UDim2.fromOffset(0, y), shade.BackgroundColor3)
 	local stub = w - 150
 	K.text(f, text, 23, { Position = UDim2.fromOffset(22, 5), Size = UDim2.fromOffset(stub - 34, 32), FontFace = K.BODY_BOLD, TextColor3 = K.INK, TextTruncate = Enum.TextTruncate.AtEnd })
-	local track = K.frame(f, UDim2.fromOffset(stub - 110, 14), UDim2.fromOffset(22, h - 26), PAPER_TRACK, 7)
-	local bar = K.frame(track, UDim2.fromScale(before / goal, 1), UDim2.new(), done and K.GOOD_INK or K.TEAL, 7)
+	local _, bar = K.track(f, UDim2.fromOffset(stub - 110, 16), UDim2.fromOffset(22, h - 28), done and K.GOOD_INK or K.TEAL, PAPER_TRACK)
+	bar.Size = UDim2.fromScale(before / goal, 1)
 	if before < have then
 		task.delay(0.35, K.tween, bar, 0.6, { Size = UDim2.fromScale(have / goal, 1) })
 	end
 	K.text(f, ("%d/%d"):format(have, goal), 22, { Position = UDim2.fromOffset(stub - 84, h - 34), Size = UDim2.fromOffset(76, 28), FontFace = K.DISPLAY, TextColor3 = K.PAPER_INK, TextXAlignment = CENTER })
 	-- the stub: what it pays, or the stamp
 	K.dashes(f, stub, 2, h - 4, true, STITCH)
-	local pay, paid = K.frame(f, UDim2.fromOffset(134, h), UDim2.fromOffset(stub + 8, 0)), K.shape(f, stub + 73, h / 2, 118, 42, K.PAPER, 6, -5)
+	local pay, paid = K.frame(f, UDim2.fromOffset(134, h), UDim2.fromOffset(stub + 8, 0)), K.shape(f, stub + 73, h / 2, 118, 42, PAPER_DONE, 6, -5)
 	K.icon(pay, "coin", 32, UDim2.new(0, 16, 0.5, -16))
 	K.text(pay, "+" .. K.comma(tonumber(row.coins) or 0), 26, { Position = UDim2.fromOffset(56, 0), Size = UDim2.new(1, -56, 1, 0), FontFace = K.DISPLAY, TextColor3 = K.INK })
 	K.new("UIStroke", { Color = K.GOOD_INK, Thickness = 3 }, paid)
 	K.icon(paid, "tick", 26, UDim2.fromOffset(8, 7), K.GOOD_INK)
 	K.text(paid, "PAID", 24, { Position = UDim2.fromOffset(42, 0), Size = UDim2.new(1, -46, 1, -1), FontFace = K.DISPLAY, TextColor3 = K.GOOD_INK, TextXAlignment = CENTER })
 	pay.Visible, paid.Visible = not done, done
+	f.BackgroundColor3 = done and PAPER_DONE or K.PAPER
 	if done and before < goal then
 		news += 1
 		pay.Visible, paid.Visible = true, false
+		f.BackgroundColor3 = K.PAPER
 		task.delay(0.6 + news * 0.3, function()
 			if not f.Parent then
 				return -- drawn again meanwhile, already stamped
 			end
 			pay.Visible, paid.Visible = false, true
+			f.BackgroundColor3 = PAPER_DONE
 			local scale = K.new("UIScale", { Scale = 2.4 }, paid) :: UIScale
 			K.spring(scale, 0.3, { Scale = 1 })
 			f.Rotation = 1.2
@@ -250,7 +256,7 @@ local function flyCoins(from: GuiObject, count: number)
 end
 
 local function claim()
-	if os.clock() < asking then
+	if os.clock() < asking or not K.isOpen(shade) then
 		return
 	end
 	asking = os.clock() + 4 -- the server's answer opens the boxes, not the press
@@ -265,11 +271,11 @@ end
 
 local function buildGifts(page: Frame)
 	local plate = K.panel(page, UDim2.fromOffset(GIFTS_W, TOP_H), UDim2.new(), K.INK2)
-	K.text(plate, "GIFTS FOR PLAYING", 26, { Position = UDim2.fromOffset(28, 6), Size = UDim2.fromOffset(280, 34), FontFace = K.DISPLAY, TextColor3 = K.BRASS })
-	playedText = K.text(plate, "", 22, { Position = UDim2.fromOffset(300, 7), Size = UDim2.fromOffset(232, 34), FontFace = K.BODY_BOLD, TextXAlignment = RIGHT })
+	K.heading(plate, "gift", "GIFTS FOR PLAYING", 30, 7, K.CORAL)
+	playedText = K.text(plate, "", 22, { Position = UDim2.fromOffset(296, 7), Size = UDim2.fromOffset(232, 34), FontFace = K.BODY_BOLD, TextXAlignment = RIGHT })
 	-- the bar runs under the boxes and reaches each one as it becomes ready
-	local track = K.frame(plate, UDim2.fromOffset(giftX(4) - 14, 10), UDim2.fromOffset(24, 142), DARK_TRACK, 5)
-	giftFill = K.frame(track, UDim2.fromScale(0, 1), UDim2.new(), K.BRASS, 5)
+	local _, fill = K.track(plate, UDim2.fromOffset(giftX(4) - 14, 12), UDim2.fromOffset(24, 141), K.BRASS)
+	giftFill = fill
 	for i, gift in Rewards.GIFTS do
 		local x = giftX(i)
 		local box = makeBox(plate, x, 90, GIFT_COLORS[(i - 1) % #GIFT_COLORS + 1])
@@ -280,7 +286,7 @@ local function buildGifts(page: Frame)
 			coins = K.text(plate, ("+%d"):format(gift.coins), 23, { Position = UDim2.fromOffset(x + 6, 153), Size = UDim2.fromOffset(62, 28), FontFace = K.DISPLAY, TextColor3 = K.BRASS }),
 		}
 	end
-	collect = K.button(plate, "", UDim2.fromOffset(270, PRESS - 2), UDim2.fromOffset(18, 184), K.CORAL, claim)
+	collect = K.button(plate, "", UDim2.fromOffset(264, 80), UDim2.fromOffset(32, 182), K.CORAL, claim)
 	K.edge(collect, 4)
 	K.new("UIScale", {}, collect) -- to pop with
 	K.wiggleOn(collect, K.icon(collect, "coin", 38, UDim2.fromOffset(22, 21)))
@@ -344,8 +350,8 @@ local function drawGifts()
 	local words = next and ("%s %d more %s of play."):format(ready > 0 and "Next one:" or "Next gift:", left, left == 1 and "minute" or "minutes")
 		or ready > 0 and "That's all four!" or "All four are open. Four new ones tomorrow!"
 	giftNote.Text = words
-	giftNote.Position = ready > 0 and UDim2.fromOffset(306, 186) or UDim2.fromOffset(28, 190)
-	giftNote.Size = ready > 0 and UDim2.fromOffset(230, 78) or UDim2.fromOffset(GIFTS_W - 56, 70)
+	giftNote.Position = ready > 0 and UDim2.fromOffset(314, 184) or UDim2.fromOffset(28, 190)
+	giftNote.Size = ready > 0 and UDim2.fromOffset(218, 78) or UDim2.fromOffset(GIFTS_W - 56, 70)
 	giftNote.TextXAlignment = ready > 0 and Enum.TextXAlignment.Left or CENTER
 	if had and ready == 0 and GuiService.SelectedObject == collect then
 		K.select(tabs.today.button) -- the button a gamepad just used is gone
@@ -364,10 +370,10 @@ local function drawJobs()
 	end
 	K.clear(jobsBox)
 	local list = K.json(json) :: { any }
-	K.text(jobsBox, "TODAY'S JOBS", 26, { Position = UDim2.fromOffset(6, 0), Size = UDim2.fromOffset(240, 34), FontFace = K.DISPLAY, TextColor3 = K.BRASS })
+	K.heading(jobsBox, "list", "TODAY'S JOBS", 4, 1, K.TEAL)
 	if new or #list == 0 then -- first the race, then the jobs
 		local note = K.panel(jobsBox, UDim2.fromOffset(JOBS_W, TOP_H - 42), UDim2.fromOffset(0, 42), K.INK2)
-		K.icon(note, "list", 70, UDim2.new(0.5, -35, 0, 36), K.SAND)
+		K.medal(note, "list", 84, UDim2.new(0.5, 0, 0, 72), K.TEAL)
 		K.text(note, "Finish your first race, and three jobs a day wait here.", 24, { Position = UDim2.fromOffset(40, 120), Size = UDim2.new(1, -80, 0, 80), FontFace = K.BODY_BOLD, TextWrapped = true, TextXAlignment = CENTER })
 		return
 	end
@@ -382,6 +388,7 @@ end
 
 -- ============ TODAY: calendar ============
 local CARD_W, CARD_H = 138, 176
+local STAMP_X, STAMP_Y = CARD_W - 20, 98
 local calendarText: TextLabel
 local cardsBox: Frame
 local arrows: { TextButton } = {}
@@ -397,10 +404,10 @@ local function cardOf(day: number): number
 end
 
 local function stamp(parent: Instance): Frame
-	local ring = K.shape(parent, CARD_W - 30, 74, 52, 52, K.PAPER, 26, -12)
+	local ring = K.shape(parent, STAMP_X, STAMP_Y, 42, 42, K.PAPER, 21, -12) -- the picture stays in view
 	ring.ZIndex = 4
-	K.new("UIStroke", { Color = K.GOOD_INK, Thickness = 4 }, ring)
-	K.icon(ring, "tick", 34, UDim2.fromOffset(9, 9), K.GOOD_INK)
+	K.new("UIStroke", { Color = K.GOOD_INK, Thickness = 3 }, ring)
+	K.icon(ring, "tick", 28, UDim2.fromOffset(7, 7), K.GOOD_INK)
 	return ring
 end
 
@@ -458,35 +465,42 @@ local function drawCalendar()
 		local f = K.frame(cardsBox, UDim2.fromOffset(CARD_W, CARD_H), UDim2.fromOffset((i - 1) * (CARD_W + 8), 0), bright and K.PAPER or K.INK2, 8)
 		if n == today or i == 7 then
 			K.edge(f, n == today and 5 or 3)
+		else
+			K.rim(f, bright and Color3.fromRGB(226, 200, 150) or K.INK3, 2)
+		end
+		K.shade(f, Color3.new(1, 1, 1), Color3.fromRGB(226, 216, 208))
+		if n == today then
+			K.glow(f, K.BRASS, 14)
 		end
 		local ink = bright and K.INK or K.CREAM
 		if next then
-			K.ribbon(f, ("NEXT: DAY %d"):format(n), UDim2.fromOffset(CARD_W, 32), UDim2.new(), 22)
+			K.ribbon(f, ("NEXT: DAY %d"):format(n), UDim2.fromOffset(CARD_W, 30), UDim2.new(), 22)
 		else
-			K.text(f, ("DAY %d"):format(n), 22, { Position = UDim2.fromOffset(0, 4), Size = UDim2.new(1, 0, 0, 28), FontFace = K.DISPLAY, TextColor3 = done and K.PAPER_INK or K.SAND, TextXAlignment = CENTER })
+			K.text(f, ("DAY %d"):format(n), 23, { Position = UDim2.fromOffset(0, 2), Size = UDim2.new(1, 0, 0, 28), FontFace = K.DISPLAY, TextColor3 = done and K.PAPER_INK or K.SAND, TextXAlignment = CENTER })
 		end
 		local mask, finish, paint = day.mask and Masks.byId[day.mask], day.finish and Masks.finishById[day.finish], day.paint and Rivals.prizeById[day.paint]
-		local name = ""
+		local wellW, wellH = CARD_W - 14, 80
+		local well = K.well(f, UDim2.fromOffset(wellW, wellH), UDim2.fromOffset(7, 33), K.TIERS[mask and 4 or finish and 3 or paint and 2 or 1])
+		local name = "Coins"
 		if mask then
-			drawMask(f, mask.id, CARD_W / 2, 72, 80)
+			drawMask(well, mask.id, wellW / 2 + (paint and 12 or 0), wellH / 2, 72)
 			name = mask.name
 			if paint then -- both on one day: the paint stands beside the mask
-				drawPaint(f, paint.id, 26, 92, 34)
+				drawPaint(well, paint.id, 24, 46, 32)
 			end
 		elseif finish then
-			drawFinish(f, finish.id, CARD_W / 2, 72, 70)
+			drawFinish(well, finish.id, wellW / 2, wellH / 2, 62)
 			name = finish.name
 		elseif paint then
-			drawPaint(f, paint.id, CARD_W / 2, 68, 70)
+			drawPaint(well, paint.id, wellW / 2, wellH / 2 - 6, 60)
 			name = paint.name
 		else
 			for c = 0, 2 do -- a little pile
-				K.icon(f, "coin", 34, UDim2.fromOffset(CARD_W / 2 - 34 + c * 17, c == 1 and 48 or 64))
+				K.icon(well, "coin", 34, UDim2.fromOffset(wellW / 2 - 34 + c * 17, c == 1 and 14 or 32))
 			end
 		end
-		K.text(f, name, 21, { Position = UDim2.fromOffset(4, 113), Size = UDim2.new(1, -8, 0, 27), FontFace = K.DISPLAY, TextColor3 = ink, TextXAlignment = CENTER, TextTruncate = Enum.TextTruncate.AtEnd })
-		K.icon(f, "coin", 24, UDim2.fromOffset(28, 142))
-		K.text(f, ("+%d"):format(day.coins), 23, { Position = UDim2.fromOffset(58, 139), Size = UDim2.fromOffset(74, 30), FontFace = K.DISPLAY, TextColor3 = ink })
+		K.text(f, name, 22, { Position = UDim2.fromOffset(4, 114), Size = UDim2.new(1, -8, 0, 26), FontFace = K.DISPLAY, TextColor3 = ink, TextXAlignment = CENTER, TextTruncate = Enum.TextTruncate.AtEnd })
+		K.tag(f, UDim2.fromOffset(CARD_W - 20, 28), UDim2.fromOffset(10, 142), 22).set(next and "price" or done and "plain" or "short", ("+%d"):format(day.coins), "coin")
 		if done then
 			local mark = stamp(f)
 			if n == today and stamped < today then -- today's stamp comes down as you watch
@@ -501,7 +515,7 @@ local function drawCalendar()
 					K.spring(scale, 0.32, { Scale = 1 })
 					f.Rotation = 2
 					K.spring(f, 0.45, { Rotation = 0 })
-					K.burst(f, UDim2.fromOffset(CARD_W - 30, 74), 12)
+					K.burst(f, UDim2.fromOffset(STAMP_X, STAMP_Y), 12)
 					Bus.fire("star", 3)
 				end)
 			end
@@ -511,8 +525,8 @@ end
 
 local function buildCalendar(page: Frame)
 	local y = TOP_H + 10
-	K.text(page, "CALENDAR", 26, { Position = UDim2.fromOffset(6, y), Size = UDim2.fromOffset(130, 34), FontFace = K.DISPLAY, TextColor3 = K.BRASS })
-	calendarText = K.text(page, "", 22, { Position = UDim2.fromOffset(134, y + 1), Size = UDim2.fromOffset(W - 410, 34), FontFace = K.BODY_BOLD, TextTruncate = Enum.TextTruncate.AtEnd })
+	K.heading(page, "calendar", "CALENDAR", 4, y, K.TEAL)
+	calendarText = K.text(page, "", 22, { Position = UDim2.fromOffset(166, y + 1), Size = UDim2.fromOffset(W - 440, 34), FontFace = K.BODY_BOLD, TextTruncate = Enum.TextTruncate.AtEnd })
 	K.text(page, "Miss a day and it waits.", 21, { Position = UDim2.fromOffset(W - 266, y + 1), Size = UDim2.fromOffset(260, 34), TextColor3 = K.SAND, TextXAlignment = RIGHT })
 	local cardsY = PAGE_H - CARD_H - 2
 	local span = 7 * CARD_W + 6 * 8
@@ -547,30 +561,31 @@ local weekBonusShown: boolean? = nil
 local ROWS_W = 716
 
 local function buildWeek(page: Frame)
-	K.text(page, "THIS WEEK'S GOALS", 26, { Position = UDim2.fromOffset(6, 0), Size = UDim2.fromOffset(320, 34), FontFace = K.DISPLAY, TextColor3 = K.BRASS })
+	K.heading(page, "calendar", "THIS WEEK'S GOALS", 4, 1, K.TEAL)
 	K.text(page, "Paid as soon as they are done.", 21, { Position = UDim2.fromOffset(326, 1), Size = UDim2.fromOffset(ROWS_W - 332, 34), TextColor3 = K.SAND, TextXAlignment = RIGHT })
 	weekRows = K.frame(page, UDim2.fromOffset(ROWS_W, PAGE_H - 42), UDim2.fromOffset(0, 42))
 	local plate = K.panel(page, UDim2.fromOffset(W - ROWS_W - 16, PAGE_H - 6), UDim2.fromOffset(ROWS_W + 16, 0), K.INK2)
-	K.text(plate, "WEEK BONUS", 30, { Position = UDim2.fromOffset(0, 16), Size = UDim2.new(1, 0, 0, 40), FontFace = K.DISPLAY, TextColor3 = K.BRASS, TextXAlignment = CENTER })
+	K.light(plate, Color3.fromRGB(255, 222, 130), 0.5, UDim2.fromOffset(360, 230), UDim2.fromOffset(34, 14))
+	K.sign(plate, "WEEK BONUS", UDim2.fromOffset(230, 44), UDim2.fromOffset(99, 14), K.CORAL, 28)
 	local big = K.frame(plate, UDim2.fromOffset(100, 92), UDim2.fromOffset(149, 64))
 	K.new("UIScale", { Scale = 1.3 }, big)
 	weekBox = makeBox(big, 50, 46, Color3.fromRGB(214, 146, 40))
 	for _, e in Extras.TOPPERS do
 		if e.week then
 			weekGiftId = e.id
-			local gift = K.frame(plate, UDim2.new(1, -36, 0, 80), UDim2.new(0, 18, 1, -92), K.INK, 8)
+			local gift = K.frame(plate, UDim2.new(1, -56, 0, 78), UDim2.new(0, 28, 1, -104), K.INK, 8)
 			K.edge(gift, 3)
-			ExtraPictures.topper(gift, e.id, 80, false)
-			K.text(gift, "Comes with your first bonus", 21, { Position = UDim2.fromOffset(92, 8), Size = UDim2.new(1, -100, 0, 28), FontFace = K.BODY_BOLD, TextColor3 = K.SAND })
-			K.text(gift, e.name, 28, { Position = UDim2.fromOffset(92, 36), Size = UDim2.new(1, -100, 0, 36), FontFace = K.DISPLAY, TextColor3 = K.BRASS })
+			ExtraPictures.topper(K.well(gift, UDim2.fromOffset(68, 68), UDim2.fromOffset(5, 5), K.TIERS[4]), e.id, 68, false)
+			K.text(gift, "With your first bonus", 21, { Position = UDim2.fromOffset(86, 7), Size = UDim2.new(1, -94, 0, 28), FontFace = K.BODY_BOLD, TextColor3 = K.SAND })
+			K.text(gift, e.name, 28, { Position = UDim2.fromOffset(86, 34), Size = UDim2.new(1, -94, 0, 36), FontFace = K.DISPLAY, TextColor3 = K.BRASS })
 			weekGift = gift
 		end
 	end
 	K.icon(plate, "coin", 44, UDim2.fromOffset(112, 200))
 	K.text(plate, "+" .. K.comma(Rewards.WEEK_BONUS), 46, { Position = UDim2.fromOffset(168, 194), Size = UDim2.fromOffset(180, 56), FontFace = K.DISPLAY })
 	weekLamps = K.frame(plate, UDim2.fromOffset(200, 36), UDim2.new(0.5, -(Rewards.WEEK_NEED * 44 - 4) / 2, 0, 254))
-	weekCount = K.text(plate, "", 24, { Position = UDim2.fromOffset(24, 294), Size = UDim2.new(1, -48, 0, 56), FontFace = K.BODY_BOLD, TextWrapped = true, TextXAlignment = CENTER })
-	weekNote = K.text(plate, "", 21, { Position = UDim2.fromOffset(24, 352), Size = UDim2.new(1, -48, 0, 88), TextColor3 = K.SAND, TextWrapped = true, TextXAlignment = CENTER })
+	weekCount = K.text(plate, "", 24, { Position = UDim2.fromOffset(24, 292), Size = UDim2.new(1, -48, 0, 50), FontFace = K.BODY_BOLD, TextWrapped = true, TextXAlignment = CENTER })
+	weekNote = K.text(plate, "", 21, { Position = UDim2.fromOffset(24, 340), Size = UDim2.new(1, -48, 0, 88), TextColor3 = K.SAND, TextWrapped = true, TextXAlignment = CENTER })
 end
 
 local function drawWeek()
@@ -598,7 +613,7 @@ local function drawWeek()
 	end
 	if weekGift then
 		weekGift.Visible = K.json(player:GetAttribute("ExtrasJson"))[weekGiftId] ~= true
-		weekNote.Size = UDim2.new(1, -48, 0, weekGift.Visible and 52 or 88)
+		weekNote.Size = UDim2.new(1, -48, 0, weekGift.Visible and 50 or 88)
 	end
 	local featured = Tracks.byId[tostring(workspace:GetAttribute("WeeklyCourse"))]
 	weekNote.Text = (featured and ("Double coins this week: %s\n"):format(featured.name) or "") .. "New goals on Monday."
@@ -608,7 +623,7 @@ end
 local VIEW_H = 340
 local ROAD_Y = 226 -- the middle of the road, inside the view
 local STEP_W, BIG_W = 112, 178
-type Post = { step: Rewards.Step, x: number, disc: Frame, number: TextLabel, tick: Frame, coins: TextLabel, card: Frame? }
+type Post = { step: Rewards.Step, x: number, disc: Frame, number: TextLabel, tick: Frame?, coins: TextLabel, card: Frame? }
 local posts: { Post } = {}
 local roadW = 0
 local roadView: ScrollingFrame
@@ -624,11 +639,12 @@ local scrolledBy = 0 -- the last time the player moved the road: it stops moving
 local function buildRoad(page: Frame)
 	local top = K.panel(page, UDim2.fromOffset(W, 104), UDim2.new(), K.INK2)
 	local badge = K.shape(top, 66, 52, 76, 76, K.TEAL, 38)
+	K.shade(badge, Color3.new(1, 1, 1), Color3.fromRGB(176, 176, 194))
 	K.edge(badge, 4)
 	rankBadge = K.text(badge, "", 38, { Size = UDim2.new(1, 0, 1, -2), FontFace = K.DISPLAY, TextXAlignment = CENTER })
 	rankTitle = K.text(top, "", 32, { Position = UDim2.fromOffset(124, 8), Size = UDim2.fromOffset(400, 42), FontFace = K.DISPLAY })
-	local track = K.frame(top, UDim2.fromOffset(330, 16), UDim2.fromOffset(124, 64), DARK_TRACK, 8)
-	xpFill = K.frame(track, UDim2.fromScale(0, 1), UDim2.new(), K.BRASS, 8)
+	local _, fill = K.track(top, UDim2.fromOffset(330, 18), UDim2.fromOffset(124, 63), K.BRASS)
+	xpFill = fill
 	xpText = K.text(top, "", 21, { Position = UDim2.fromOffset(468, 56), Size = UDim2.fromOffset(250, 32), FontFace = K.BODY_BOLD })
 	aheadText = K.text(top, "", 23, { Position = UDim2.fromOffset(720, 10), Size = UDim2.fromOffset(W - 748, 84), FontFace = K.BODY_BOLD, TextColor3 = K.BRASS, TextWrapped = true, TextXAlignment = RIGHT })
 
@@ -638,6 +654,10 @@ local function buildRoad(page: Frame)
 		roadW += (step.mask or step.finish or step.topper or step.title) and BIG_W or STEP_W
 	end
 	roadW += 60
+	-- squared paper that stays where it is while the road runs over it
+	local paper = K.frame(page, UDim2.fromOffset(W, VIEW_H), UDim2.fromOffset(0, 116), K.BLUEPRINT)
+	K.shade(paper, Color3.fromRGB(170, 180, 200), Color3.fromRGB(96, 104, 134))
+	K.blueprint(paper, W, VIEW_H)
 	roadView = K.new("ScrollingFrame", {
 		Position = UDim2.fromOffset(0, 116),
 		Size = UDim2.fromOffset(W, VIEW_H),
@@ -645,7 +665,7 @@ local function buildRoad(page: Frame)
 		ScrollingDirection = Enum.ScrollingDirection.X,
 		ScrollBarThickness = 12,
 		ScrollBarImageColor3 = K.BRASS,
-		BackgroundColor3 = K.BLUEPRINT:Lerp(K.INK, 0.5),
+		BackgroundTransparency = 1,
 		Selectable = false,
 	}, page) :: ScrollingFrame
 	K.edge(K.frame(page, UDim2.fromOffset(W, VIEW_H), UDim2.fromOffset(0, 116)), 4) -- its rim stays put
@@ -661,6 +681,9 @@ local function buildRoad(page: Frame)
 	end)
 
 	local road = K.frame(roadView, UDim2.fromOffset(roadW, 38), UDim2.fromOffset(0, ROAD_Y - 19), K.INK)
+	for y = 0, 1 do -- its kerbs
+		K.frame(road, UDim2.new(1, 0, 0, 3), UDim2.new(0, 0, y, -3 * y), K.INK3)
+	end
 	roadDone = K.frame(road, UDim2.new(0, 0, 1, -8), UDim2.fromOffset(0, 4), K.BRASS:Lerp(K.INK, 0.35))
 	K.sign(roadView, "START", UDim2.fromOffset(112, 40), UDim2.fromOffset(10, ROAD_Y - 72), K.TEAL, 24)
 
@@ -676,22 +699,21 @@ local function buildRoad(page: Frame)
 			local f = K.ticket(roadView, UDim2.fromOffset(BIG_W - 12, 178), UDim2.fromOffset(mid - (BIG_W - 12) / 2, 10))
 			K.edge(f, 3)
 			plate = f
-			local middle = (BIG_W - 12) / 2
+			local wellW, wellH = BIG_W - 32, 88
+			local middle, half = wellW / 2, wellH / 2
+			local well = K.well(f, UDim2.fromOffset(wellW, wellH), UDim2.fromOffset(10, 32), K.TIERS[step.mask and 4 or step.finish and 3 or step.topper and 2 or 1])
 			local kind, name = "NEW TITLE", step.title or ""
 			if step.mask then
 				kind, name = "MASK", Masks.byId[step.mask].name
-				drawMask(f, step.mask, middle, 78, 88)
+				drawMask(well, step.mask, middle, half, 80)
 			elseif step.finish then
 				kind, name = "MASK FINISH", Masks.finishById[step.finish].name
-				drawFinish(f, step.finish, middle, 78, 78)
+				drawFinish(well, step.finish, middle, half, 68)
 			elseif step.topper then
 				kind, name = "RIG TOPPER", Extras.byId[step.topper].name
-				K.shape(f, middle, 78, 88, 88, K.INK3, 44)
-				ExtraPictures.topper(K.frame(f, UDim2.fromOffset(88, 88), UDim2.fromOffset(middle - 44, 34)), step.topper, 88, false)
+				ExtraPictures.topper(K.frame(well, UDim2.fromOffset(86, 86), UDim2.fromOffset(middle - 43, 1)), step.topper, 86, false)
 			else
-				local disc = K.shape(f, middle, 78, 74, 74, K.TEAL, 37)
-				K.edge(disc, 3)
-				K.icon(disc, "wrench", 44, UDim2.fromOffset(15, 15), K.CREAM, K.TEAL)
+				K.medal(well, "wrench", 68, UDim2.fromOffset(middle, half), K.TEAL)
 			end
 			local both = step.title ~= nil and name ~= step.title
 			K.text(f, kind, 21, { Position = UDim2.fromOffset(0, 4), Size = UDim2.new(1, 0, 0, 27), FontFace = K.DISPLAY, TextColor3 = K.PAPER_INK, TextXAlignment = CENTER })
@@ -702,13 +724,11 @@ local function buildRoad(page: Frame)
 		end
 		local disc = K.shape(roadView, mid, ROAD_Y, 52, 52, K.INK3, 26)
 		K.new("UIStroke", { Color = K.CREAM, Thickness = 3 }, disc)
+		K.shade(disc, Color3.new(1, 1, 1), Color3.fromRGB(184, 180, 196))
 		local num = K.text(disc, tostring(step.rank), 26, { Size = UDim2.new(1, 0, 1, -2), FontFace = K.DISPLAY, TextXAlignment = CENTER })
-		local tick = K.shape(disc, 48, 6, 26, 26, K.GOOD_INK, 13)
-		K.new("UIStroke", { Color = K.CREAM, Thickness = 2 }, tick)
-		K.icon(tick, "tick", 18, UDim2.fromOffset(4, 4))
 		K.icon(roadView, "coin", 22, UDim2.fromOffset(mid - 40, ROAD_Y + 33))
 		local coins = K.text(roadView, "+" .. K.comma(step.coins), 22, { Position = UDim2.fromOffset(mid - 14, ROAD_Y + 29), Size = UDim2.fromOffset(74, 30), FontFace = K.DISPLAY })
-		posts[i] = { step = step, x = mid, disc = disc, number = num, tick = tick, coins = coins, card = plate }
+		posts[i] = { step = step, x = mid, disc = disc, number = num, tick = nil, coins = coins, card = plate }
 		x += w
 	end
 	here = K.ribbon(roadView, "YOU ARE HERE", UDim2.fromOffset(132, 30), UDim2.new(), 21)
@@ -754,10 +774,17 @@ local function drawRoad()
 		local mine = passed or (step.mask ~= nil and owned[step.mask] == true)
 		post.disc.BackgroundColor3 = passed and K.BRASS or K.INK3
 		post.number.TextColor3 = passed and K.INK or K.CREAM
-		post.tick.Visible = passed
+		if passed and not post.tick then -- only where it shows: the road is long
+			local tick = K.shape(post.disc, 48, 6, 26, 26, K.GOOD_INK, 13)
+			K.new("UIStroke", { Color = K.CREAM, Thickness = 2 }, tick)
+			K.icon(tick, "tick", 18, UDim2.fromOffset(4, 4))
+			post.tick = tick
+		elseif post.tick then
+			post.tick.Visible = passed
+		end
 		post.coins.TextColor3 = passed and K.SAND or K.BRASS
 		if post.card then
-			post.card.BackgroundColor3 = mine and Color3.fromRGB(206, 232, 196) or K.PAPER
+			post.card.BackgroundColor3 = mine and PAPER_DONE or K.PAPER
 		end
 		if not mine and not ahead and (step.mask or step.finish or step.topper) then
 			local name = step.mask and Masks.byId[step.mask].name .. " mask" or step.finish and Masks.finishById[step.finish].name .. " mask finish" or Extras.byId[step.topper :: string].name
@@ -823,10 +850,8 @@ local function build()
 	end
 	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(pad)
 	pad()
-	purse = K.frame(panel, UDim2.fromOffset(200, 50), UDim2.fromOffset(W - 338, 17), K.INK, 25)
-	K.edge(purse, 2)
-	purseIcon = K.icon(purse, "coin", 34, UDim2.fromOffset(9, 8))
-	coinText = K.text(purse, "", 28, { Position = UDim2.fromOffset(52, 0), Size = UDim2.new(1, -62, 1, -2), FontFace = K.DISPLAY, TextColor3 = K.BRASS })
+	local _, coin, words = K.purse(panel, UDim2.fromOffset(200, 50), UDim2.fromOffset(W - 338, 17))
+	purseIcon, coinText = coin, words
 	K.button(panel, "CLOSE", UDim2.fromOffset(124, PRESS), UDim2.fromOffset(W - 124, 0), K.INK3, close).TextSize = 26
 
 	local today = tabs.today.page

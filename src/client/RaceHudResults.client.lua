@@ -43,81 +43,105 @@ local rankBefore = 0
 local gui = K.screen("Results", 15)
 local CARD_AT = UDim2.new(1, -30, 0.5, 8)
 local card = K.frame(gui, UDim2.fromOffset(540, 488), CARD_AT, K.INK, 20)
+K.shade(card, Color3.new(1, 1, 1), Color3.fromRGB(196, 200, 222))
+K.shadow(card, 10, 4)
+K.edge(card, 4)
 card.AnchorPoint = Vector2.new(1, 0.5)
 card:AddTag("ToastClear")
 HudKit.fit(card, 280)
 local cardGlide = HudKit.glide(card, UDim2.fromScale(0.75, 0))
-local band = K.frame(card, UDim2.new(1, 0, 0, 94), UDim2.new(), K.TEAL, 20)
-local title = K.text(band, "", 48, { AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.new(1, -40, 0, 58), Position = UDim2.new(0.5, 0, 0, 35), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center })
+local band = K.frame(card, UDim2.new(1, -16, 0, 84), UDim2.fromOffset(8, 8), K.TEAL, 13)
+K.stripes(band, K.CREAM, 0.08, 14, 13)
+K.shade(band, Color3.new(1, 1, 1), Color3.fromRGB(178, 178, 198))
+K.bevel(band, 3, 10, 0.45)
+local title = K.text(band, "", 48, { AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.new(1, -40, 0, 58), Position = UDim2.new(0.5, 0, 0, 31), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center })
 local titleScale = HudKit.scaler(title)
-local subtitle = K.text(band, "", 18, { Size = UDim2.new(1, -40, 0, 26), Position = UDim2.fromOffset(20, 62), TextXAlignment = Enum.TextXAlignment.Center })
+local subtitle = K.text(band, "", 21, { Size = UDim2.new(1, -24, 0, 26), Position = UDim2.fromOffset(12, 54), FontFace = K.BODY_BOLD, TextTruncate = Enum.TextTruncate.AtEnd, TextXAlignment = Enum.TextXAlignment.Center })
 
 type Star = { label: TextLabel, scale: UIScale }
 local stars: { Star } = {}
 for i = 1, 3 do
+	-- the socket each star drops into
+	local socket = K.shape(card, 270 + (i - 2) * 66, 126, 58, 58, K.GROOVE, 29)
+	K.new("UIStroke", { Color = K.INK3, Thickness = 2 }, socket)
 	local label = K.text(card, "★", 60, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, (i - 2) * 66, 0, 126), Size = UDim2.fromOffset(66, 64), TextXAlignment = Enum.TextXAlignment.Center })
+	K.new("UIStroke", { Color = K.GROOVE, Thickness = 2 }, label)
 	stars[i] = { label = label, scale = HudKit.scaler(label) }
 end
 
 -- the stamp slams down beside the stars
-local stamp = K.frame(card, UDim2.fromOffset(136, 50), UDim2.new(1, -86, 0, 126), K.CORAL, 7)
+local stamp = K.frame(card, UDim2.fromOffset(136, 54), UDim2.new(1, -84, 0, 126), K.CORAL, 7)
 stamp.AnchorPoint = Vector2.new(0.5, 0.5)
 stamp.Rotation = -9
+stamp.ZIndex = 2 -- over the slots below it
 stamp.Visible = false
 K.new("UIStroke", { Color = K.CREAM, Thickness = 3 }, stamp)
 local stampScale = HudKit.scaler(stamp)
 K.text(stamp, "NEW RECORD", 21, { Size = UDim2.new(1, 0, 0, 27), Position = UDim2.fromOffset(0, 2), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center })
-local stampBy = K.text(stamp, "", 15, { Size = UDim2.new(1, 0, 0, 18), Position = UDim2.fromOffset(0, 28), FontFace = K.BODY_BOLD, TextXAlignment = Enum.TextXAlignment.Center })
+local stampBy = K.text(stamp, "", 20, { Size = UDim2.new(1, 0, 0, 24), Position = UDim2.fromOffset(0, 27), FontFace = K.BODY_BOLD, TextXAlignment = Enum.TextXAlignment.Center })
 
 -- a newly won medal hangs on the other side of them
-local medal = K.frame(card, UDim2.fromOffset(110, 66), UDim2.fromOffset(86, 126))
+local medal = K.frame(card, UDim2.fromOffset(110, 66), UDim2.fromOffset(86, 122))
 medal.AnchorPoint = Vector2.new(0.5, 0.5)
+medal.ZIndex = 2
 medal.Visible = false
 local medalScale = HudKit.scaler(medal)
 K.shape(medal, 45, 12, 12, 30, K.CORAL, 2, -20)
 K.shape(medal, 65, 12, 12, 30, K.CORAL, 2, 20)
 local medalDisc = K.shape(medal, 55, 30, 38, 38, K.BRASS, 19)
 K.new("UIStroke", { Color = K.CREAM, Thickness = 2 }, medalDisc)
-local medalWord = K.text(medal, "", 15, { Size = UDim2.new(1, 0, 0, 18), Position = UDim2.fromOffset(0, 50), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center })
+K.shade(medalDisc, Color3.new(1, 1, 1), Color3.fromRGB(176, 168, 176), 60)
+local medalWord = K.text(medal, "", 20, { Size = UDim2.new(1, 20, 0, 22), Position = UDim2.fromOffset(-10, 49), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center })
 
-local timeLabel = K.text(card, "", 24, { Size = UDim2.fromOffset(230, 32), Position = UDim2.fromOffset(24, 162), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center })
-local coinIcon = K.icon(card, "coin", 26, UDim2.fromOffset(299, 165))
+for _, x in { 24, 276 } do -- slots for the time and the coins
+	local slot = K.frame(card, UDim2.fromOffset(240, 36), UDim2.fromOffset(x, 161), K.GROOVE, 18)
+	K.new("UIStroke", { Color = K.INK3, Thickness = 2 }, slot)
+end
+local timeLabel = K.text(card, "", 24, { Size = UDim2.fromOffset(240, 34), Position = UDim2.fromOffset(24, 161), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center })
+local coinIcon = K.icon(card, "coin", 26, UDim2.fromOffset(292, 166))
 local coinScale = HudKit.scaler(coinIcon)
-local coinLabel = K.text(card, "", 24, { Size = UDim2.fromOffset(200, 32), Position = UDim2.fromOffset(332, 162), FontFace = K.DISPLAY, TextColor3 = K.BRASS })
+local coinLabel = K.text(card, "", 24, { Size = UDim2.fromOffset(180, 34), Position = UDim2.fromOffset(328, 161), FontFace = K.DISPLAY, TextColor3 = K.BRASS })
 
-local rankRow = K.frame(card, UDim2.new(1, -48, 0, 40), UDim2.fromOffset(24, 198))
-local rankLabel = K.text(rankRow, "", 17, { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.fromOffset(0, 12), Size = UDim2.new(1, -90, 0, 24), FontFace = K.BODY_BOLD })
+local rankRow = K.frame(card, UDim2.new(1, -48, 0, 42), UDim2.fromOffset(24, 202))
+local rankLabel = K.text(rankRow, "", 21, { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.fromOffset(0, 12), Size = UDim2.new(1, -90, 0, 26), FontFace = K.BODY_BOLD })
 local rankScale = HudKit.scaler(rankLabel)
-local xpLabel = K.text(rankRow, "", 17, { Size = UDim2.new(1, 0, 0, 24), FontFace = K.DISPLAY, TextColor3 = K.TEAL:Lerp(K.CREAM, 0.4), TextXAlignment = Enum.TextXAlignment.Right })
-local rankTrack = K.frame(rankRow, UDim2.new(1, 0, 0, 10), UDim2.fromOffset(0, 27), K.INK2, 5)
-local rankFill = K.frame(rankTrack, UDim2.fromScale(0, 1), UDim2.new(), K.TEAL, 5)
+local xpLabel = K.text(rankRow, "", 21, { Size = UDim2.new(1, 0, 0, 24), FontFace = K.DISPLAY, TextColor3 = K.TEAL:Lerp(K.CREAM, 0.4), TextXAlignment = Enum.TextXAlignment.Right })
+local _, rankFill = K.track(rankRow, UDim2.new(1, 0, 0, 13), UDim2.fromOffset(0, 28), K.TEAL)
 
 local newsLabels: { TextLabel } = {}
 for i = 1, 2 do
-	newsLabels[i] = K.text(card, "", 18, { Size = UDim2.new(1, -40, 0, 24), Position = UDim2.fromOffset(20, 216 + i * 25), TextTruncate = Enum.TextTruncate.AtEnd, TextXAlignment = Enum.TextXAlignment.Center, TextColor3 = K.GOOD, FontFace = K.BODY_BOLD })
+	newsLabels[i] = K.text(card, "", 21, { Size = UDim2.new(1, -40, 0, 25), Position = UDim2.fromOffset(20, 223 + i * 25), TextTruncate = Enum.TextTruncate.AtEnd, TextScaled = true, TextXAlignment = Enum.TextXAlignment.Center, TextColor3 = K.GOOD, FontFace = K.BODY_BOLD })
+	K.new("UITextSizeConstraint", { MaxTextSize = 21, MinTextSize = 17 }, newsLabels[i]) -- a new paint takes many words
 end
 -- how close the next part is
-local partLabel = K.text(card, "", 16, { Size = UDim2.new(1, -108, 0, 22), Position = UDim2.fromOffset(84, 298), TextXAlignment = Enum.TextXAlignment.Left })
-local partTrack = K.frame(card, UDim2.new(1, -108, 0, 10), UDim2.fromOffset(84, 323), K.INK2, 5)
-local partDisc = K.frame(card, UDim2.fromOffset(48, 48), UDim2.fromOffset(26, 291), K.INK3, 24) -- a picture of it
+local partLabel = K.text(card, "", 21, { Size = UDim2.new(1, -108, 0, 25), Position = UDim2.fromOffset(84, 299), TextXAlignment = Enum.TextXAlignment.Left })
+local partTrack, partFill = K.track(card, UDim2.new(1, -108, 0, 12), UDim2.fromOffset(84, 326), K.BRASS)
+local partDisc = K.frame(card, UDim2.fromOffset(46, 46), UDim2.fromOffset(26, 296), K.INK3, 24) -- a picture of it
 K.new("UIStroke", { Color = K.BRASS, Thickness = 2 }, partDisc)
 local pictured = "" -- the part in the picture
-local partFill = K.frame(partTrack, UDim2.fromScale(0, 1), UDim2.new(), K.BRASS, 4)
 
 -- ============ the board ============
 local board = K.frame(gui, UDim2.fromOffset(290, 468), UDim2.new(0, 24, 0.5, 8), K.INK, 16)
 board.AnchorPoint = Vector2.new(0, 0.5)
 board.BackgroundTransparency = 0.05
+K.shade(board, Color3.new(1, 1, 1), Color3.fromRGB(196, 200, 222))
+K.shadow(board, 8, 3)
+K.edge(board, 3)
 HudKit.fit(board, 440)
 local boardGlide = HudKit.glide(board, UDim2.fromScale(-0.6, 0))
 local boardRows = K.frame(board, UDim2.new(1, -28, 1, -16), UDim2.fromOffset(14, 8))
 K.list(boardRows, 1)
 
 local function boardRow(n: number, left: string, right: string, color: Color3, head: boolean?)
-	local row = K.frame(boardRows, UDim2.new(1, 0, 0, head and 30 or 22), UDim2.new())
+	local mine = color == K.GOOD
+	local row = K.frame(boardRows, UDim2.new(1, 0, 0, head and 32 or 26), UDim2.new(), mine and K.TEAL or nil, 5)
+	row.BackgroundTransparency = mine and 0.6 or 1
 	row.LayoutOrder = n
-	K.text(row, left, head and 20 or 16, { Size = UDim2.new(1, right ~= "" and -66 or 0, 1, 0), TextColor3 = color, FontFace = head and K.DISPLAY or K.BODY_BOLD, TextTruncate = Enum.TextTruncate.AtEnd })
-	K.text(row, right, 16, { Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Right, TextColor3 = color })
+	K.text(row, left, head and 23 or 20, { Position = UDim2.fromOffset(6, 0), Size = UDim2.new(1, right ~= "" and -88 or -12, 1, 0), TextColor3 = color, FontFace = head and K.DISPLAY or K.BODY_BOLD, TextTruncate = Enum.TextTruncate.AtEnd })
+	K.text(row, right, 20, { Size = UDim2.new(1, -6, 1, 0), TextXAlignment = Enum.TextXAlignment.Right, TextColor3 = color, FontFace = K.DISPLAY })
+	if head then
+		K.new("UIGradient", { Transparency = NumberSequence.new(0.2, 1) }, K.frame(row, UDim2.new(1, -6, 0, 2), UDim2.new(0, 6, 1, -2), K.BRASS))
+	end
 end
 
 -- the board is only as tall as its news, so the scene behind stays in view
@@ -175,6 +199,9 @@ end
 
 local nextDef: any = nil
 local function goNext()
+	if not open then
+		return -- a second press, while the card is leaving
+	end
 	local def = nextDef
 	hide()
 	Bus.fire("forceReset")
@@ -199,9 +226,29 @@ end)
 nextButton.TextSize = 25
 HudKit.squash(nextButton)
 nextButton.TextTruncate = Enum.TextTruncate.AtEnd
+-- While others of a group are still racing the server keeps you on this course, so only an
+-- event of this course is offered. If there is none, a line says what NEXT is waiting for.
+local nextWaits = K.text(card, "NEXT COURSE: once the whole group is home", 22, { Position = UDim2.fromOffset(24, 352), Size = UDim2.new(1, -48, 0, 52), FontFace = K.BODY_BOLD, TextColor3 = K.SAND, TextXAlignment = Enum.TextXAlignment.Center, Visible = false })
+local function eventHere(): any
+	local stars = K.json(player:GetAttribute("StarsJson"))
+	local rating = (player:GetAttribute("Rating") :: number?) or 0
+	if Tracks.openTo(Course.idOf(player), (player:GetAttribute("TotalStars") :: number?) or 0) then
+		for _, def in Challenges.ladderFor(Course.idOf(player)) do
+			if (stars[def.id] or 0) < 3 and Challenges.rated(def, rating) and not (challenge and def.id == challenge.id) then
+				return def
+			end
+		end
+	end
+	return nil
+end
 local function drawNext()
 	nextDef = challenge and Goals.nextEvent(player, challenge.id)
+	local held = nextDef ~= nil and nextDef.trackId ~= Course.idOf(player) and player:GetAttribute("InGroupRace") == true
+	if held then
+		nextDef = eventHere()
+	end
 	nextButton.Visible = nextDef ~= nil
+	nextWaits.Visible = held and nextDef == nil
 	if nextDef and challenge and nextDef.id == challenge.id then
 		nextButton.Text = "REMATCH: ONE MORE WIN FOR THE PAINT"
 	elseif nextDef then
@@ -228,20 +275,33 @@ local function drawNext()
 end
 
 local function resultButton(text: string, x: number, event: string?): TextButton
-	local b = K.button(card, text, UDim2.fromOffset(156, 52), UDim2.fromOffset(x, 418), K.INK3, function()
+	local b = K.button(card, text, UDim2.fromOffset(156, 54), UDim2.fromOffset(x, 416), K.INK3, function()
+		if not open then
+			return
+		end
 		hide()
 		Bus.fire("forceReset")
 		if event then
 			Bus.fire(event)
 		end
 	end)
-	b.TextSize = 20
+	b.TextSize = 23
 	HudKit.squash(b)
 	return b
 end
 local again = resultButton("RACE AGAIN", 24)
 resultButton("WORKSHOP", 192, "openGarage")
 resultButton("COURSES", 360, "openMap")
+
+player:GetAttributeChangedSignal("InGroupRace"):Connect(function()
+	if open then -- the others are home: NEXT may name another course now
+		local at = GuiService.SelectedObject
+		drawNext()
+		if cardOut and (at == again or at == nextButton) then
+			K.select(nextButton.Visible and nextButton or again)
+		end
+	end
+end)
 
 -- ============ celebration ============
 -- paper confetti over the rig for a good result
@@ -388,7 +448,7 @@ Bus.on("finished", function(t: number, place: number?, good: boolean, success: b
 	title.TextTransparency = 1
 	if still(mine, HudKit.T.enter) then
 		title.TextTransparency = 0
-		slam(mine, titleScale, good and band.Position + UDim2.new(0.5, 0, 0, 35) or nil)
+		slam(mine, titleScale, good and band.Position + UDim2.new(0.5, 0, 0, 31) or nil)
 	end
 end)
 

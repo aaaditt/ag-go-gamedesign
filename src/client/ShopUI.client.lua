@@ -173,15 +173,13 @@ local shade = K.new("TextButton", { AnchorPoint = Vector2.new(0.5, 0.5), Positio
 local panel = K.frame(shade, UDim2.fromOffset(W, H), UDim2.fromScale(0.5, 0.5))
 panel.AnchorPoint = Vector2.new(0.5, 0.5)
 K.fitIn(panel, W + 28, H + 16)
+K.works(panel, W, H)
 
 local function close()
 	K.close(shade)
 end
 K.sign(panel, "SHOP", UDim2.fromOffset(180, 54), UDim2.fromOffset(0, 14), K.TEAL)
-local purse = K.frame(panel, UDim2.fromOffset(196, 48), UDim2.fromOffset(204, 17), K.INK, 24)
-K.edge(purse, 2)
-local purseCoin = K.icon(purse, "coin", 32, UDim2.fromOffset(9, 8))
-local coinText = K.text(purse, "", 28, { Position = UDim2.fromOffset(50, 0), Size = UDim2.new(1, -60, 1, -2), FontFace = K.DISPLAY, TextColor3 = K.BRASS })
+local purse, purseCoin, coinText = K.purse(panel, UDim2.fromOffset(196, 48), UDim2.fromOffset(204, 17))
 K.button(panel, "CLOSE", UDim2.fromOffset(124, PRESS), UDim2.fromOffset(W - 124, 0), K.INK3, close).TextSize = 26
 K.text(panel, "Everything that makes a rig faster can be earned by racing.", 23, { Position = UDim2.fromOffset(0, H - FOOT), Size = UDim2.fromOffset(W, FOOT), TextXAlignment = CENTER })
 
@@ -218,15 +216,11 @@ local function drawPaint(parent: Instance, id: string, px: number)
 		K.shape(pot, px / 2, px * (0.24 + 0.26 * i), px * 0.72, px * 0.14, color, px // 14, -12)
 	end
 end
--- `px` square: the ware as it would look on this player. On a card the mask hangs in a frame
--- made of the metal on offer, so the metals can be told apart at a glance.
--- Returns what moves it, if anything does.
+-- `px` square: the ware as it would look on this player. Returns what moves it, if anything.
+-- On a card the mask hangs in a frame made of the metal on offer, so the metals can be told
+-- apart at a glance.
 local function drawWare(parent: Instance, ware: Ware, px: number, framed: boolean): ExtraPictures.Step?
 	if ware.extra then
-		if framed then
-			local plate = K.shape(parent, px / 2, px / 2, px, px, K.INK2, 12)
-			K.shade(plate, Color3.new(1, 1, 1), Color3.fromRGB(150, 156, 180))
-		end
 		return ExtraPictures.draw(parent, ware.extra, px, not framed)
 	end
 	if ware.kind == "pack" then
@@ -237,11 +231,9 @@ local function drawWare(parent: Instance, ware: Ware, px: number, framed: boolea
 	local f = ware.finish
 	local inside = px
 	if framed and f then
-		local plate = K.shape(parent, px / 2, px / 2, px, px, K.INK2, 12)
-		K.shade(plate, Color3.new(1, 1, 1), Color3.fromRGB(150, 156, 180))
-		local metal = K.new("UIStroke", { Color = f.color, Thickness = px > 150 and 8 or 5 }, plate)
-		K.shade(metal, Color3.new(1, 1, 1), Color3.fromRGB(150, 146, 160), 65)
-		inside = math.floor(px * 0.8)
+		local disc = K.shape(parent, px / 2, px / 2, px, px, f.color:Lerp(K.INK, 0.7), px // 2)
+		K.rim(disc, f.color, px > 150 and 9 or 5)
+		inside = math.floor(px * 0.74)
 	end
 	local edge = (px - inside) / 2
 	MaskIcons.draw(parent, mask.id, UDim2.fromOffset(inside, inside), UDim2.fromOffset(edge, edge), f and f.id)
@@ -253,6 +245,16 @@ local function drawWare(parent: Instance, ware: Ware, px: number, framed: boolea
 	end
 	return nil
 end
+-- the enamel of its case: by price, and gold for what no coins can buy
+local function tierOf(ware: Ware): K.Tier
+	if ware.kind == "pack" then
+		return K.TIERS[math.clamp(ware.size, 1, #K.TIERS)]
+	elseif ware.kind == "pass" or not forSale(ware) then
+		return K.TIERS[4]
+	end
+	return K.tierOf(ware.coins)
+end
+local KINDS: { [string]: string } = { topper = "TOPPER", trail = "TRAIL", finish = "FINISH", pass = "PASS", pack = "COINS" }
 
 -- ============ the bench ============
 local BENCH_W, SHOWN = 400, 192
@@ -261,23 +263,28 @@ bench.ClipsDescendants = true
 K.shade(bench, Color3.new(1, 1, 1), Color3.fromRGB(112, 122, 154))
 K.blueprint(bench, BENCH_W, BODY)
 K.edge(bench, 4)
-local lamp = K.frame(bench, UDim2.fromOffset(BENCH_W, 300), UDim2.fromOffset(0, -30), Color3.fromRGB(255, 232, 178))
-local lampFade = K.new("UIGradient", {
-	Rotation = 90,
-	Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.45), NumberSequenceKeypoint.new(0.5, 0.78), NumberSequenceKeypoint.new(1, 1) }),
-}, lamp)
-pcall(function() -- a recent addition; without it the light simply falls from above
-	(lampFade :: any).Type = Enum.GradientType.Elliptical
-end)
+K.light(bench, Color3.fromRGB(255, 232, 178), 0.6, UDim2.fromOffset(BENCH_W + 40, 320), UDim2.fromOffset(-20, -40))
 -- a turned wooden stand under whatever is shown
 local stand = K.shape(bench, BENCH_W / 2, 220, 250, 18, Color3.fromRGB(150, 104, 62), 9)
 local standRim = K.shape(bench, BENCH_W / 2, 212, 264, 10, K.BRASS, 5) -- in the metal being shown
+-- what kind of thing it is, on a small plate in the corner
+local kindText: TextLabel
+do
+	local plate = K.frame(bench, UDim2.fromOffset(98, 32), UDim2.fromOffset(10, 10), K.TEAL, 6)
+	K.shade(plate, Color3.new(1, 1, 1), Color3.fromRGB(186, 186, 200))
+	K.edge(plate, 2)
+	kindText = K.text(plate, "", 22, { Size = UDim2.new(1, 0, 1, -1), FontFace = K.DISPLAY, TextXAlignment = CENTER })
+end
 local shown = K.frame(bench, UDim2.fromOffset(SHOWN, SHOWN), UDim2.fromOffset(BENCH_W / 2, 14 + SHOWN / 2))
 shown.AnchorPoint = Vector2.new(0.5, 0.5)
 K.new("UIScale", {}, shown)
 local shownKey = ""
 local animate: ExtraPictures.Step? = nil -- moves what is shown
 
+-- the words stand on a dark plate: the squared paper would run through them
+local card = K.frame(bench, UDim2.fromOffset(BENCH_W - 20, 126), UDim2.fromOffset(10, 234), K.INK, 8)
+card.BackgroundTransparency = 0.25
+K.bevel(card, 2, 7, 0.25)
 local bName = K.text(bench, "", 32, { Position = UDim2.fromOffset(16, 234), Size = UDim2.fromOffset(BENCH_W - 32, 40), FontFace = K.DISPLAY, TextColor3 = K.BRASS, TextXAlignment = CENTER })
 snug(bName, 32)
 local bText = K.text(bench, "", 22, { Position = UDim2.fromOffset(20, 274), Size = UDim2.fromOffset(BENCH_W - 40, 86), TextWrapped = true, TextXAlignment = CENTER })
@@ -325,53 +332,50 @@ local function celebrate()
 end
 
 -- ============ the cards ============
-type Card = { button: TextButton, rim: UIStroke, picture: Frame, px: number, foot: TextLabel, coin: Frame?, priced: UDim2, plain: UDim2, room: number, tab: Frame, drawn: string }
+type Card = { button: TextButton, chosen: { any }, picture: Frame, px: number, tag: K.Tag, drawn: string }
 local cards: { [string]: Card } = {}
 local pick: (key: string) -> ()
 
 local SHELF_X = BENCH_W + 18
 local SHELF_W = W - SHELF_X
-local HEAD, GAP, BETWEEN = 32, 10, 12
+local HEAD, GAP, BETWEEN = 40, 8, 12
 local COLUMNS: { [string]: number } = { topper = 5, trail = 4 }
 
+-- a case with the thing in its window, then its name, what is in it, and the tag
 local function makeCard(shelf: Frame, ware: Ware, x: number, y: number, w: number, h: number)
-	local b = K.new("TextButton", { Name = ware.key, Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(w, h), BackgroundColor3 = K.PAPER, Text = "" }, shelf) :: TextButton
-	K.corner(b, 8)
-	local tall = h > w -- the picture on top, or on the left
-	local small = ware.extra ~= nil -- many to a page, so less air
-	local px = small and math.min(w - 24, h - 90) or tall and math.min(w - 60, h - 168) or math.min(h - 30, ware.kind == "pack" and 64 or 92)
-	local picture = K.frame(b, UDim2.fromOffset(px, px), tall and UDim2.fromOffset((w - px) / 2, small and 10 or 26) or UDim2.fromOffset(14, (h - px) / 2))
-	local left = tall and 8 or px + 28
-	local room = w - left - 8
-	local nameY = small and h - 78 or tall and h - 120 or ware.note ~= "" and h / 2 - 47 or h / 2 - 34
-	local align = tall and CENTER or Enum.TextXAlignment.Left
-	local name = K.text(b, ware.name, 26, { Position = UDim2.fromOffset(left, nameY), Size = UDim2.fromOffset(room, 32), FontFace = K.DISPLAY, TextColor3 = K.INK, TextXAlignment = align })
-	snug(name, 26)
+	local tier = tierOf(ware)
+	local b = K.new("TextButton", { Name = ware.key, Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(w, h), BackgroundColor3 = tier.body, Text = "" }, shelf) :: TextButton
+	K.corner(b, 10)
+	K.shadow(b, 4)
+	K.dress(b, 10)
+	K.rim(b, tier.rim, 3)
+	local beside = w > h * 1.4 -- a wide one has its window on the left
+	local tagH = h < 210 and 32 or 34
+	local below = 30 + (ware.note ~= "" and 26 or 0) + tagH + 22 -- the words and the tag
+	local wellW, wellH = beside and h - 28 or w - 14, beside and h - 28 or h - 7 - below
+	local well = K.well(b, UDim2.fromOffset(wellW, wellH), UDim2.fromOffset(beside and 10 or 7, beside and 10 or 7), tier)
+	local px = math.floor(math.min(wellW, wellH) * (ware.extra and 0.98 or ware.kind == "pack" and 1.3 or 0.8))
+	local picture = K.frame(well, UDim2.fromOffset(px, px), UDim2.new(0.5, -px / 2, 0.5, -px / 2))
+
+	local left = beside and wellW + 22 or 7
+	local room = w - left - (beside and 12 or 7)
+	local nameY = beside and h / 2 - (ware.note ~= "" and 52 or 38) or 7 + wellH + 4
+	local align = beside and Enum.TextXAlignment.Left or CENTER
+	local name = K.text(b, ware.name, 25, { Position = UDim2.fromOffset(left, nameY), Size = UDim2.fromOffset(room, 30), FontFace = K.DISPLAY, TextXAlignment = align })
+	snug(name, 25)
 	if ware.note ~= "" then
-		K.text(b, ware.note, 21, { Position = UDim2.fromOffset(left, nameY + 32), Size = UDim2.fromOffset(room, 26), TextColor3 = K.PAPER_INK, TextXAlignment = align })
+		local words = K.text(b, ware.note, 21, { Position = UDim2.fromOffset(left, nameY + 28), Size = UDim2.fromOffset(room, 26), FontFace = K.BODY_BOLD, TextColor3 = tier.light:Lerp(K.CREAM, 0.5), TextXAlignment = align })
+		snug(words, 21)
 	end
-	local footY = nameY + (ware.note ~= "" and 60 or 36)
-	local coin: Frame? = nil
-	local plain = UDim2.fromOffset(left, footY)
-	local priced = plain
-	if forCoins(ware) and forSale(ware) then
-		if tall then -- coin and number share the middle
-			coin = K.icon(b, "coin", 26, UDim2.fromOffset(w / 2 - 50, footY + 3))
-			priced = UDim2.fromOffset(left + 16, footY)
-		else
-			coin = K.icon(b, "coin", 26, UDim2.fromOffset(left, footY + 3))
-			priced = UDim2.fromOffset(left + 33, footY)
-		end
-	end
-	local foot = K.text(b, "", 24, { Position = plain, Size = UDim2.fromOffset(room, 32), FontFace = K.DISPLAY, TextColor3 = K.INK, TextXAlignment = align })
-	snug(foot, 24)
-	K.dress(b, 8)
+	local tag = K.tag(b, UDim2.fromOffset(room - (beside and 0 or 8), tagH), UDim2.fromOffset(left + (beside and 0 or 4), beside and nameY + (ware.note ~= "" and 62 or 38) or h - tagH - 15), 22)
+
+	-- brass round the one on the bench, and a light behind it
 	local rim = K.edge(b, 5)
-	rim.Enabled = false
-	local tab = K.shape(b, w - 20, 20, 30, 30, K.TEAL, 15)
-	K.icon(tab, "tick", 20, UDim2.fromOffset(5, 5))
-	tab.ZIndex = 3
-	cards[ware.key] = { button = b, rim = rim, picture = picture, px = px, foot = foot, coin = coin, priced = priced, plain = plain, room = room, tab = tab, drawn = "" }
+	local chosen = { rim, K.glow(b, K.BRASS) }
+	for _, piece in chosen do
+		piece.Enabled = false
+	end
+	cards[ware.key] = { button = b, chosen = chosen, picture = picture, px = px, tag = tag, drawn = "" }
 
 	-- A gamepad picks by moving, so the button next to it always means the card just left.
 	-- There is no preview on pointing with a mouse, for the same reason.
@@ -419,7 +423,9 @@ for n, page in pages do
 	local each = (BODY - #page.rows * head - (#page.rows - 1) * GAP) / #page.rows
 	local y = 0
 	for _, row in page.rows do
-		K.text(shelf, row.title, 24, { Position = UDim2.fromOffset(2, y - 3), Size = UDim2.fromOffset(SHELF_W, HEAD - 2), FontFace = K.DISPLAY, TextColor3 = K.BRASS })
+		if head > 0 then
+			K.heading(shelf, row.title == "COINS" and "coin" or "cart", row.title, 0, y - 6, K.TEAL)
+		end
 		-- a row with one thing in it does not stretch it across the whole shelf
 		local w = (SHELF_W - BETWEEN * (math.max(#row.wares, 2) - 1)) / math.max(#row.wares, 2)
 		for i, ware in row.wares do
@@ -442,8 +448,8 @@ local actedAt = 0
 local lastPressed: Vector2? = nil -- where bought coins fly from
 mainAction = function()
 	local ware = wares[picked]
-	if not ware then
-		return
+	if not ware or not K.isOpen(shade) then
+		return -- a press on its way out buys nothing
 	end
 	lastPressed = main.AbsolutePosition + main.AbsoluteSize / 2
 	if forCoins(ware) then
@@ -477,6 +483,10 @@ mainAction = function()
 		Bus.fire("toast", "Your save isn't loaded, so nothing can be bought right now. Rejoin and try again.")
 		return
 	end
+	if os.clock() - actedAt < AGAIN then
+		return -- one press, one question from Roblox
+	end
+	actedAt = os.clock()
 	local ok, err = pcall(function()
 		if ware.kind == "pass" then
 			MarketplaceService:PromptGamePassPurchase(player, ware.id)
@@ -549,6 +559,7 @@ local function noticeNews()
 			local ware = wares[id]
 			if not before[id] and ware and forCoins(ware) then
 				celebrate()
+				actedAt = os.clock() -- BUY has just turned into TAKE OFF under the finger
 				break
 			end
 		end
@@ -584,6 +595,22 @@ local function priceWords(ware: Ware): string
 	end
 	return price.state == "known" and K.comma(price.robux) .. " Robux" or "Not available"
 end
+local function drawTag(tag: K.Tag, ware: Ware)
+	if owns(ware) then
+		if isWorn(ware) then
+			tag.set("worn", "WORN", "tick")
+		else
+			tag.set("yours", "YOURS", "tick")
+		end
+	elseif not forSale(ware) then
+		tag.set("locked", priceWords(ware), "lock")
+	elseif forCoins(ware) then
+		tag.set(coinsNow() >= ware.coins and "price" or "short", priceWords(ware), "coin")
+	else
+		local price = prices[ware.key]
+		tag.set(price and price.state == "known" and "price" or "plain", priceWords(ware))
+	end
+end
 
 -- one button or one plain line, never both
 local function setMain(title: string?, words: string?, coin: boolean, color: Color3, says: string?)
@@ -608,6 +635,7 @@ local function drawBench(ware: Ware)
 		standRim.BackgroundColor3 = ware.finish and ware.finish.color or K.BRASS
 		K.pop(shown)
 	end
+	kindText.Text = KINDS[ware.kind]
 	bName.Text = ware.finish and ware.kind == "finish" and ("%s in %s"):format(mask.name, ware.name) or ware.name
 	bText.Text = ware.kind == "finish" and not theirs and ("%s is your first mask. It comes after 3 events, and the new metal waits for it."):format(mask.name) or ware.text
 
@@ -659,18 +687,10 @@ refresh = function()
 			K.clear(card.picture)
 			drawWare(card.picture, ware, card.px, true)
 		end
-		local mine = owns(ware)
-		local reach = mine or not forCoins(ware) or forSale(ware) and coinsNow() >= ware.coins
-		card.button.BackgroundColor3 = mine and K.PAPER or reach and Color3.fromRGB(236, 218, 182) or Color3.fromRGB(206, 192, 170)
-		card.foot.Text = mine and (isWorn(ware) and "Worn" or "Yours") or priceWords(ware)
-		if card.coin then
-			local at = mine and card.plain or card.priced
-			card.coin.Visible = not mine
-			card.foot.Position = at
-			card.foot.Size = UDim2.fromOffset(card.room - (at.X.Offset - card.plain.X.Offset), 32)
+		drawTag(card.tag, ware)
+		for _, piece in card.chosen do
+			piece.Enabled = key == picked
 		end
-		card.tab.Visible = mine
-		card.rim.Enabled = key == picked
 	end
 	local ware = wares[picked]
 	if ware then
@@ -795,4 +815,6 @@ Bus.on("openShop", function()
 		end
 	end
 end)
-Bus.on("launch", close)
+for _, event in { "launch", "travel", "playMode" } do -- it must not lie over a race
+	Bus.on(event, close)
+end

@@ -3,6 +3,7 @@
 -- print on the right, and the finishes for its metal below. The server decides what may be
 -- worn or bought (DataService); this only asks.
 
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -20,6 +21,7 @@ local remotes = ReplicatedStorage:WaitForChild("Remotes")
 local CENTER = Enum.TextXAlignment.Center
 local MIDDLE = Vector2.new(0.5, 0.5)
 local SURE = 4 -- seconds in which the second press of a price buys
+local THINK = 0.5 -- but not sooner than this: a double tap is one press
 
 local function worn(): string
 	return (player:GetAttribute("MaskId") :: string?) or ""
@@ -91,7 +93,11 @@ local sureUntil = 0
 local redraw: () -> ()
 
 -- ============ the cards ============
-type Card = { button: TextButton, stroke: UIStroke, tag: TextLabel, face: Frame, picture: Frame?, drawnAs: string }
+-- each mask hangs in a case of its own colours
+local function wellOf(m: Masks.MaskDef): K.Tier
+	return { rim = m.color, body = m.base:Lerp(K.INK, 0.5), light = m.color }
+end
+type Card = { button: TextButton, chosen: { any }, tag: K.Tag, face: Frame, picture: Frame?, drawnAs: string }
 local cards: { [string]: Card } = {}
 for i, m in Masks.list do
 	local col, row = (i - 1) % 4, (i - 1) // 4
@@ -99,16 +105,14 @@ for i, m in Masks.list do
 		looking, trying = m.id, nil
 		redraw()
 	end)
-	local stroke = K.new("UIStroke", { Color = K.BRASS, Thickness = 4, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, K.frame(b, UDim2.new(1, -8, 1, -8), UDim2.fromOffset(4, 4), nil, 6)) :: UIStroke
-	local face = K.frame(b, UDim2.fromOffset(CARD_W, 90), UDim2.fromOffset(0, 8))
-	K.text(b, m.name, 23, { Position = UDim2.fromOffset(6, 98), Size = UDim2.new(1, -12, 0, 30), FontFace = K.DISPLAY, TextXAlignment = CENTER })
-	local tag = K.text(b, "", 21, { Position = UDim2.fromOffset(6, 128), Size = UDim2.new(1, -12, 0, 28), TextXAlignment = CENTER, TextScaled = true })
-	K.new("UITextSizeConstraint", { MaxTextSize = 21 }, tag) -- one rival's name is long
+	K.rim(b, K.INK3:Lerp(K.CREAM, 0.15), 3)
+	local face = K.well(b, UDim2.fromOffset(CARD_W - 16, 88), UDim2.fromOffset(8, 8), wellOf(m))
+	K.text(b, m.name, 23, { Position = UDim2.fromOffset(6, 97), Size = UDim2.new(1, -12, 0, 30), FontFace = K.DISPLAY, TextXAlignment = CENTER })
 	cards[m.id] = {
 		button = b,
-		stroke = stroke,
+		chosen = { K.edge(b, 5), K.glow(b, K.BRASS) },
 		face = face,
-		tag = tag,
+		tag = K.tag(b, UDim2.fromOffset(CARD_W - 16, 28), UDim2.fromOffset(8, 127), 22),
 		picture = nil,
 		drawnAs = "",
 	}
@@ -126,10 +130,10 @@ local function drawCards()
 		local m = Masks.byId[id]
 		local open, mine = maskOpen(id), worn() == id
 		card.button.BackgroundColor3 = id == looking and K.INK3:Lerp(K.CREAM, 0.12) or K.INK2
-		card.stroke.Color = id == looking and K.CREAM or K.BRASS
-		card.stroke.Transparency = (id == looking or mine) and 0 or 1
-		card.tag.Text = mine and "WEARING" or open and m.ability or waysTo(m)[1]
-		card.tag.TextColor3 = mine and K.BRASS or open and K.CREAM or K.SAND
+		for _, piece in card.chosen do
+			piece.Enabled = id == looking
+		end
+		card.tag.set(mine and "worn" or open and "yours" or "locked", mine and "WEARING" or open and m.ability or waysTo(m)[1])
 		local as = finish .. tostring(open)
 		if card.drawnAs ~= as then
 			card.drawnAs = as
@@ -142,6 +146,20 @@ local function drawCards()
 end
 
 -- ============ the large one ============
+-- what can be done with it, at the foot. These stay: a button made afresh at every change
+-- would drop the gamepad standing on it.
+local FOOT, FOOT_AT = UDim2.new(1, -56, 0, 68), UDim2.new(0, 28, 1, -98)
+local held = K.frame(detail, FOOT, FOOT_AT, K.INK, 8)
+K.edge(held, 2)
+K.text(held, "WEARING THIS", 26, { Size = UDim2.fromScale(1, 1), FontFace = K.DISPLAY, TextColor3 = K.BRASS, TextXAlignment = CENTER })
+local wear = K.button(detail, "WEAR", FOOT, FOOT_AT, K.CORAL, function()
+	(remotes:WaitForChild("SelectMask") :: RemoteEvent):FireServer(looking)
+end)
+wear.TextSize = 28
+local locked = K.frame(detail, FOOT, FOOT_AT, K.GROOVE, 8)
+K.new("UIStroke", { Color = K.INK3, Thickness = 2 }, locked)
+K.icon(locked, "lock", 34, UDim2.fromOffset(12, 17), K.SAND, K.GROOVE)
+local lockedText = K.text(locked, "", 23, { Position = UDim2.fromOffset(58, 0), Size = UDim2.new(1, -66, 1, 0), FontFace = K.BODY_BOLD, TextWrapped = true })
 local function drawDetail()
 	for _, c in detail:GetChildren() do -- everything but the plate's own trimmings
 		if c.Name == "Content" then
@@ -150,12 +168,12 @@ local function drawDetail()
 	end
 	local m = Masks.byId[looking]
 	local open, mine = maskOpen(m.id), worn() == m.id
-	local box = K.frame(detail, UDim2.new(1, -44, 1, -32), UDim2.fromOffset(22, 16))
+	local box = K.frame(detail, UDim2.new(1, -56, 1, -128), UDim2.fromOffset(28, 20))
 	box.Name = "Content"
-	picture(box, m.id, 120, UDim2.fromOffset(62, 60), trying or finishOn(), not open)
-	K.text(box, m.name, 32, { Position = UDim2.fromOffset(134, 10), Size = UDim2.new(1, -134, 0, 66), FontFace = K.DISPLAY, TextWrapped = true, TextColor3 = K.BRASS })
-	K.text(box, m.ability, 25, { Position = UDim2.fromOffset(134, 78), Size = UDim2.new(1, -134, 0, 32), FontFace = K.BODY_BOLD })
-	local words = K.frame(box, UDim2.new(1, 0, 0, 230), UDim2.fromOffset(0, 130))
+	picture(K.well(box, UDim2.fromOffset(122, 122), UDim2.new(), wellOf(m)), m.id, 108, UDim2.fromScale(0.5, 0.5), trying or finishOn(), not open)
+	K.text(box, m.name, 32, { Position = UDim2.fromOffset(136, 6), Size = UDim2.new(1, -136, 0, 70), FontFace = K.DISPLAY, TextWrapped = true, TextColor3 = K.BRASS })
+	K.text(box, m.ability, 25, { Position = UDim2.fromOffset(136, 80), Size = UDim2.new(1, -136, 0, 32), FontFace = K.BODY_BOLD, TextColor3 = m.color:Lerp(K.CREAM, 0.35) })
+	local words = K.frame(box, UDim2.new(1, 0, 0, 220), UDim2.fromOffset(0, 134))
 	K.list(words, 10)
 	local function line(text: string, size: number, color: Color3)
 		K.text(words, text, size, { Size = UDim2.fromScale(1, 0), AutomaticSize = Enum.AutomaticSize.Y, TextWrapped = true, TextColor3 = color, LayoutOrder = #words:GetChildren() })
@@ -165,18 +183,10 @@ local function drawDetail()
 		line(m.passive, 23, K.BRASS)
 	end
 	line("Skids, tricks, loops and near misses fill its Nerve. Use it when the ring is full.", 22, K.SAND)
-	if mine then
-		local held = K.frame(box, UDim2.new(1, 0, 0, 64), UDim2.new(0, 0, 1, -64), K.INK, 8)
-		K.edge(held, 2)
-		K.text(held, "WEARING THIS", 26, { Size = UDim2.fromScale(1, 1), FontFace = K.DISPLAY, TextColor3 = K.BRASS, TextXAlignment = CENTER })
-	elseif open then
-		K.button(box, "WEAR", UDim2.new(1, 0, 0, 64), UDim2.new(0, 0, 1, -64), K.CORAL, function()
-			(remotes:WaitForChild("SelectMask") :: RemoteEvent):FireServer(m.id)
-		end).TextSize = 28
-	else
-		local ways = waysTo(m)
-		K.icon(box, "lock", 34, UDim2.new(0, 4, 1, -52), K.SAND, K.INK2)
-		K.text(box, table.concat(ways, " or "), 25, { Position = UDim2.new(0, 50, 1, -70), Size = UDim2.new(1, -50, 0, 68), FontFace = K.BODY_BOLD, TextWrapped = true })
+	held.Visible, wear.Visible, locked.Visible = mine, open and not mine, not open and not mine
+	lockedText.Text = table.concat(waysTo(m), " or ")
+	if not wear.Visible and GuiService.SelectedObject == wear then
+		K.select(cards[looking].button) -- a gamepad never stands on nothing
 	end
 end
 
@@ -192,7 +202,7 @@ local rail = K.new("ScrollingFrame", {
 	ScrollBarImageColor3 = K.BRASS,
 	BackgroundTransparency = 1,
 }, panel) :: ScrollingFrame
-type Swatch = { button: TextButton, tin: Frame, ring: UIStroke, tag: TextLabel }
+type Swatch = { button: TextButton, tin: Frame, ring: UIStroke, tag: K.Tag }
 local swatches: { [string]: Swatch } = {}
 
 local function pressFinish(f: Masks.Finish)
@@ -202,6 +212,9 @@ local function pressFinish(f: Masks.Finish)
 			(remotes:WaitForChild("SelectFinish") :: RemoteEvent):FireServer(f.id)
 		end
 	elseif trying == f.id and f.coins and os.clock() < sureUntil then
+		if sureUntil - os.clock() > SURE - THINK then
+			return -- nobody has read the price yet
+		end
 		if ((player:GetAttribute("Coins") :: number?) or 0) >= f.coins then
 			(remotes:WaitForChild("BuyFinish") :: RemoteEvent):FireServer(f.id)
 			trying = nil
@@ -225,13 +238,14 @@ for i, f in Masks.FINISHES do
 	local b = K.button(rail, "", UDim2.fromOffset(CELL_W - 8, CELL_H - 4), UDim2.fromOffset((i - 1) * CELL_W, 0), K.INK2, function()
 		pressFinish(f)
 	end)
-	local tin = K.shape(b, (CELL_W - 8) / 2, 34, 50, 50, f.color, 25)
+	K.shape(b, (CELL_W - 8) / 2, 33, 56, 56, K.GROOVE, 28) -- the hole it lies in
+	local tin = K.shape(b, (CELL_W - 8) / 2, 33, 46, 46, f.color, 23)
 	K.shade(tin, Color3.new(1, 1, 1), Color3.fromRGB(150, 150, 160), 60)
 	swatches[f.id] = {
 		button = b,
 		tin = tin,
 		ring = K.new("UIStroke", { Color = K.BRASS, Thickness = 4 }, tin) :: UIStroke,
-		tag = K.text(b, "", 21, { Position = UDim2.fromOffset(0, 62), Size = UDim2.new(1, 0, 0, 28), TextXAlignment = CENTER }),
+		tag = K.tag(b, UDim2.fromOffset(CELL_W - 14, 25), UDim2.fromOffset(3, 63), 22),
 	}
 end
 
@@ -245,8 +259,9 @@ local function drawFinishes()
 		s.ring.Transparency = (id == on or id == trying) and 0 or 1
 		s.ring.Color = id == trying and K.CREAM or K.BRASS
 		s.tin.BackgroundTransparency = open and 0 or 0.45
-		s.tag.Text = id == on and "ON" or open and "" or id == trying and f.coins and asking and coins >= f.coins and "BUY?" or priceOf(f)
-		s.tag.TextColor3 = id == on and K.BRASS or open and K.CREAM or K.SAND
+		local buying = id == trying and asking and f.coins ~= nil and coins >= f.coins
+		s.tag.frame.Visible = id == on or not open
+		s.tag.set(id == on and "worn" or f.coins and (coins >= f.coins and "price" or "short") or "locked", id == on and "ON" or buying and "BUY?" or priceOf(f))
 	end
 	local f = Masks.finishById[trying or on] or Masks.FINISHES[1]
 	local words = ("Finish: %s"):format(f.name)

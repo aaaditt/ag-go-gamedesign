@@ -43,7 +43,8 @@ end
 local function draw(data: any)
 	K.clear(body)
 	local day = data.daily :: number
-	local y = line(8, 42, ("DAY %d"):format(day), 34, K.BRASS)
+	K.sign(body, ("DAY %d"):format(day), UDim2.fromOffset(190, 44), UDim2.fromOffset(W / 2 - 95, 14), K.TEAL, 30)
+	local y = 64
 	-- the coin sits just before the number
 	local row = K.frame(body, UDim2.new(1, 0, 0, 38), UDim2.fromOffset(0, y))
 	local list = K.list(row, 8, Enum.FillDirection.Horizontal)
@@ -67,13 +68,17 @@ local function draw(data: any)
 	y = line(y, 34, soon and "TOMORROW" or ("DAY %d"):format(ahead.day), 27, K.SAND)
 	local middle = y + PICTURE / 2 + 2
 	local name, kind
+	local shine = mask and mask.color or paint and paint.color or finish and finish.color or K.BRASS
+	K.light(body, shine:Lerp(Color3.new(1, 1, 1), 0.3), 0.6, UDim2.fromOffset(W - 60, PICTURE + 70), UDim2.fromOffset(30, middle - PICTURE / 2 - 35))
 	if mask then
 		local disc = K.shape(body, W / 2, middle, PICTURE, PICTURE, mask.base:Lerp(K.INK, 0.35), PICTURE / 2)
+		K.shade(disc, Color3.new(1, 1, 1), Color3.fromRGB(150, 150, 176))
 		K.edge(disc, 4)
 		MaskIcons.draw(body, mask.id, UDim2.fromOffset(90, 90), UDim2.fromOffset(W / 2 - 45, middle - 45)).ZIndex = 2
 		name, kind = mask.name, paint and ("A new mask, and %s paint"):format(paint.name) or "A new mask"
 	elseif paint then -- a painted plate with the two colours of its ribbon
 		local plate = K.shape(body, W / 2, middle, PICTURE + 30, PICTURE - 8, paint.color, 14)
+		K.shade(plate, Color3.new(1, 1, 1), Color3.fromRGB(186, 182, 200))
 		K.edge(plate, 4)
 		for i, color in paint.ribbon do
 			K.shape(plate, (PICTURE + 30) / 2, PICTURE / 2 - 25 + i * 14, PICTURE + 30, 14, color)
@@ -96,7 +101,7 @@ local function draw(data: any)
 		y = line(y + 4, 28, "Come back tomorrow for it.", 23, K.BRASS, K.BODY_BOLD)
 	end
 	y = line(y, 27, "Miss a day and it waits.", 21, K.SAND, K.BODY_BOLD)
-	card.Size = UDim2.fromOffset(W, y + 12)
+	card.Size = UDim2.fromOffset(W, y + 14)
 end
 
 -- ============ when ============

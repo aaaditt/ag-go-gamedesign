@@ -71,7 +71,7 @@ gear = K.button(gui, "", UDim2.fromOffset(44, 44), UDim2.new(1, -54, 0, 8), K.IN
 	show(not shown)
 end)
 K.wiggleOn(gear, K.icon(gear, "gear", 28, UDim2.fromOffset(8, 7)))
-K.text(panel, "SETTINGS", 32, { Position = UDim2.fromOffset(28, 10), Size = UDim2.fromOffset(240, 44), FontFace = K.DISPLAY, TextColor3 = K.BRASS })
+K.heading(panel, "gear", "SETTINGS", 28, 16, K.TEAL)
 K.button(panel, "CLOSE", UDim2.fromOffset(104, 42), UDim2.fromOffset(W - 130, 14), K.INK3, function()
 	show(false)
 end)
@@ -85,6 +85,7 @@ end
 
 -- ============ volumes: drag the bar, or press - and + ============
 local dragging: ((x: number) -> ())? = nil
+local heldBy: InputObject? = nil -- the finger or button that took hold; no other moves it
 local function slider(y: number, name: string, key: string, first: boolean?)
 	K.text(panel, name, 23, { Position = UDim2.fromOffset(28, y), Size = UDim2.fromOffset(200, 30), FontFace = K.DISPLAY })
 	local value = K.text(panel, "", 23, { Position = UDim2.fromOffset(W - 128, y), Size = UDim2.fromOffset(100, 30), FontFace = K.DISPLAY, TextColor3 = K.BRASS, TextXAlignment = Enum.TextXAlignment.Right })
@@ -104,10 +105,11 @@ local function slider(y: number, name: string, key: string, first: boolean?)
 
 	-- a tall invisible strip to grab, with a slim groove drawn inside
 	local grab = K.new("TextButton", { Position = UDim2.fromOffset(94, y + 32), Size = UDim2.fromOffset(W - 188, 42), BackgroundTransparency = 1, Text = "", AutoButtonColor = false, Selectable = false }, panel) :: TextButton
-	local groove = K.frame(grab, UDim2.new(1, 0, 0, 14), UDim2.new(0, 0, 0.5, -7), Color3.fromRGB(12, 16, 28), 7)
-	local fill = K.frame(groove, UDim2.fromScale(0, 1), UDim2.new(), K.TEAL, 7)
+	local groove, fill = K.track(grab, UDim2.new(1, 0, 0, 16), UDim2.new(0, 0, 0.5, -8), K.TEAL)
 	local knob = K.frame(groove, UDim2.fromOffset(28, 28), UDim2.fromScale(0, 0.5), K.CREAM, 14)
 	knob.AnchorPoint = Vector2.new(0.5, 0.5)
+	K.shade(knob, Color3.new(1, 1, 1), Color3.fromRGB(206, 190, 178))
+	K.shadow(knob, 2)
 	K.edge(knob, 4)
 	table.insert(redraws, function()
 		fill.Size = UDim2.fromScale(settings[key], 1)
@@ -120,19 +122,19 @@ local function slider(y: number, name: string, key: string, first: boolean?)
 				settings[key] = math.clamp((x - grab.AbsolutePosition.X) / math.max(grab.AbsoluteSize.X, 1), 0, 1)
 				redraw()
 			end
-			dragging = to
+			dragging, heldBy = to, input
 			to(input.Position.X)
 		end
 	end)
 end
 UserInputService.InputChanged:Connect(function(input)
-	if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+	if dragging and heldBy and (input == heldBy or (input.UserInputType == Enum.UserInputType.MouseMovement and heldBy.UserInputType == Enum.UserInputType.MouseButton1)) then
 		dragging(input.Position.X)
 	end
 end)
 UserInputService.InputEnded:Connect(function(input)
-	if dragging and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
-		dragging = nil
+	if dragging and heldBy and (input == heldBy or (input.UserInputType == Enum.UserInputType.MouseButton1 and heldBy.UserInputType == Enum.UserInputType.MouseButton1)) then
+		dragging, heldBy = nil, nil
 		push()
 	end
 end)
@@ -147,12 +149,14 @@ local function switch(y: number, name: string, isOn: () -> boolean, flip: (on: b
 	K.text(row, name, 23, { Position = UDim2.fromOffset(16, 0), Size = UDim2.new(1, -170, 1, -3), FontFace = K.DISPLAY })
 	local word = K.text(row, "", 22, { Position = UDim2.new(1, -140, 0, 0), Size = UDim2.new(0, 46, 1, -3), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Right })
 	local slot = K.frame(row, UDim2.fromOffset(66, 30), UDim2.new(1, -80, 0.5, -16), K.TEAL, 15)
+	K.new("UIStroke", { Color = K.GROOVE, Thickness = 2 }, slot)
 	local knob = K.frame(slot, UDim2.fromOffset(24, 24), UDim2.fromOffset(3, 3), K.CREAM, 12)
+	K.shade(knob, Color3.new(1, 1, 1), Color3.fromRGB(206, 190, 178))
 	table.insert(redraws, function()
 		local on = isOn()
 		word.Text = on and "On" or "Off"
 		word.TextColor3 = on and K.CREAM or K.SAND
-		K.tween(slot, 0.12, { BackgroundColor3 = on and K.TEAL or Color3.fromRGB(12, 16, 28) })
+		K.tween(slot, 0.12, { BackgroundColor3 = on and K.TEAL or K.GROOVE })
 		K.tween(knob, 0.12, { Position = UDim2.fromOffset(on and 39 or 3, 3) })
 	end)
 end

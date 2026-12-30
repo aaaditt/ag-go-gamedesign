@@ -123,18 +123,28 @@ local halo = K.frame(race, UDim2.new(1, 14, 1, 14), UDim2.fromOffset(-7, -7))
 K.corner(halo, 14)
 local glow = K.new("UIStroke", { Color = Color3.fromRGB(255, 214, 130), Thickness = 2, Transparency = 0.25 }, halo) :: UIStroke
 TweenService:Create(glow, TweenInfo.new(1.1, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Thickness = 12, Transparency = 0.85 }):Play()
-K.wiggleOn(race, K.icon(race, "flag", 42, UDim2.fromOffset(28, 26)))
-local raceText = K.text(race, "", 34, { Position = UDim2.fromOffset(84, 15), Size = UDim2.new(1, -102, 0, 38), FontFace = K.DISPLAY })
-local raceWhere = K.text(race, "", 22, { Position = UDim2.fromOffset(84, 51), Size = UDim2.new(1, -102, 0, 26), FontFace = K.BODY_BOLD, TextTruncate = Enum.TextTruncate.AtEnd })
+K.stripes(race, K.CREAM, 0.07, 12, 8)
+K.wiggleOn(race, K.medal(race, "flag", 62, UDim2.fromOffset(52, 47), K.TEAL))
+do -- where to, on a dark strip
+	local strip = K.frame(race, UDim2.new(1, -110, 0, 28), UDim2.fromOffset(92, 51), K.CORAL:Lerp(K.INK, 0.65), 6)
+	strip.BackgroundTransparency = 0.25
+end
+local raceText = K.text(race, "", 34, { Position = UDim2.fromOffset(98, 14), Size = UDim2.new(1, -116, 0, 38), FontFace = K.DISPLAY })
+local raceWhere = K.text(race, "", 22, { Position = UDim2.fromOffset(100, 51), Size = UDim2.new(1, -126, 0, 27), FontFace = K.BODY_BOLD, TextTruncate = Enum.TextTruncate.AtEnd })
 -- What to aim for, just above the sign. When it is a part you can pay for, the line is a
 -- button to the Workshop (which opens at that same part), with a small arrow to say so.
-local GOAL_H, FINGER = 30, 44 -- the line itself, and the least a thumb can hit on the screen
+local GOAL_H, FINGER = 36, 44 -- the line itself, and the least a thumb can hit on the screen
 local buyable = false
 local goal = K.new("TextButton", { AnchorPoint = Vector2.new(0.5, 1), Size = UDim2.fromOffset(0, GOAL_H), AutomaticSize = Enum.AutomaticSize.X, BackgroundTransparency = 1, Text = "", AutoButtonColor = false, Active = false, Selectable = false }, gui) :: TextButton
-local goalRow = K.list(goal, 12, Enum.FillDirection.Horizontal)
+local goalRow = K.list(goal, 10, Enum.FillDirection.Horizontal)
 goalRow.VerticalAlignment = Enum.VerticalAlignment.Bottom
-local goalText = K.text(goal, "", 22, { Size = UDim2.fromOffset(0, GOAL_H), AutomaticSize = Enum.AutomaticSize.X, FontFace = K.BODY_BOLD, TextXAlignment = Enum.TextXAlignment.Center })
-local goalEdge = K.new("UIStroke", { Color = K.INK, Thickness = 3 }, goalText) :: UIStroke
+-- the words stand on a dark plate of their own; the button may reach higher, for a thumb
+local PLAQUE = 0.12
+local goalText = K.text(goal, "", 22, { Size = UDim2.fromOffset(0, GOAL_H), AutomaticSize = Enum.AutomaticSize.X, FontFace = K.BODY_BOLD, TextXAlignment = Enum.TextXAlignment.Center, BackgroundColor3 = K.INK, BackgroundTransparency = PLAQUE })
+K.corner(goalText, 9)
+K.new("UIPadding", { PaddingLeft = UDim.new(0, 16), PaddingRight = UDim.new(0, 16) }, goalText)
+local plaqueRim = K.new("UIStroke", { Color = K.BRASS, Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, goalText) :: UIStroke
+local goalEdge = K.new("UIStroke", { Color = K.INK, Thickness = 2 }, goalText) :: UIStroke
 local goalArrow = K.frame(goal, UDim2.fromOffset(18, GOAL_H), UDim2.new())
 goalArrow.LayoutOrder = 1
 goalArrow.Visible = false
@@ -214,8 +224,10 @@ local function update()
 		race.Position = RACE_AT + UDim2.fromOffset(0, 190)
 		K.spring(race, 0.45, { Position = RACE_AT })
 		goalText.TextTransparency, goalEdge.Transparency = 1, 1
-		K.tween(goalText, 0.6, { TextTransparency = 0 })
+		goalText.BackgroundTransparency, plaqueRim.Transparency = 1, 1
+		K.tween(goalText, 0.6, { TextTransparency = 0, BackgroundTransparency = PLAQUE })
 		K.tween(goalEdge, 0.6, { Transparency = 0 })
+		K.tween(plaqueRim, 0.6, { Transparency = 0 })
 	end
 end
 Bus.on("playMode", function(on: boolean)

@@ -2,6 +2,8 @@
 -- The interface kit: one look for every screen. An inventors' fair: enamel signs with
 -- brass edges and rivets, paper tickets, blueprint walls. Brass means value, coral is
 -- the one thing to press. Everything is drawn from plain UI objects, no images.
+-- How a thing is built, from the back: soft shadow, body, light on its top edge and shade on
+-- its bottom one, brass rim, rivets. Things for sale lie in a `well`, a lit display case.
 -- Panels are authored in pixels for a 1280x720 screen and scaled to fit; a phone shows
 -- them at about 0.57, so text below 21 px is hard to read there.
 
@@ -29,6 +31,20 @@ K.PAPER_INK = Color3.fromRGB(94, 82, 78)
 K.GOOD_INK = Color3.fromRGB(24, 118, 72)
 K.BAD_INK = Color3.fromRGB(184, 52, 38)
 K.BLUEPRINT = Color3.fromRGB(34, 78, 124)
+K.GROOVE = Color3.fromRGB(12, 16, 28) -- what is cut into a dark plate: bars, slots, price tags
+
+-- The enamel of a display case, plainest first. It goes by the price, or by how rare the
+-- thing is to earn; it is never left to luck and the words on the card never call it that.
+export type Tier = { rim: Color3, body: Color3, light: Color3 }
+K.TIERS = {
+	{ rim = Color3.fromRGB(158, 174, 200), body = Color3.fromRGB(52, 68, 102), light = Color3.fromRGB(150, 180, 226) }, -- steel
+	{ rim = Color3.fromRGB(92, 206, 188), body = Color3.fromRGB(22, 88, 92), light = Color3.fromRGB(110, 226, 206) }, -- verdigris
+	{ rim = Color3.fromRGB(184, 144, 238), body = Color3.fromRGB(72, 52, 122), light = Color3.fromRGB(190, 156, 246) }, -- violet
+	{ rim = Color3.fromRGB(250, 196, 84), body = Color3.fromRGB(128, 76, 30), light = Color3.fromRGB(255, 212, 122) }, -- gold
+} :: { Tier }
+function K.tierOf(coins: number): Tier
+	return K.TIERS[coins < 1500 and 1 or coins < 4000 and 2 or coins < 9000 and 3 or 4]
+end
 
 K.DISPLAY = Font.new("rbxasset://fonts/families/Oswald.json", Enum.FontWeight.Bold)
 K.BODY = Font.new("rbxasset://fonts/families/Nunito.json", Enum.FontWeight.SemiBold)
@@ -150,6 +166,88 @@ function K.shade(target: Instance, top: Color3, bottom: Color3, rotation: number
 	return K.new("UIGradient", { Color = ColorSequence.new(top, bottom), Rotation = rotation or 90 }, target)
 end
 
+-- UIShadow and the round gradients are recent. Where a client hasn't got them, the thing they
+-- would have lit is simply left as it is.
+local shadows = true
+local function shadow(target: GuiObject, props: Props): any
+	if not shadows then
+		return nil
+	end
+	local ok, made = pcall(K.new, "UIShadow", props, nil)
+	if not ok then
+		shadows = false
+		return nil
+	end
+	made.Parent = target
+	return made
+end
+-- the soft shade under something that stands `height` pixels proud of what is behind it
+function K.shadow(target: GuiObject, height: number, spread: number?): any
+	return shadow(target, { Color = Color3.fromRGB(6, 8, 18), Transparency = 0.5, BlurRadius = UDim.new(0, height * 2), Offset = UDim2.fromOffset(0, height), Spread = UDim2.fromOffset(spread or 0, spread or 0) })
+end
+-- light round something that is chosen or ready. Its `Enabled` turns it on and off
+function K.glow(target: GuiObject, color: Color3, size: number?): any
+	return shadow(target, { Color = color, Transparency = 0.25, BlurRadius = UDim.new(0, size or 18), Spread = UDim2.fromOffset(4, 4) })
+end
+
+-- a lamp behind something: bright in the middle, gone at the edges
+function K.light(parent: Instance, color: Color3, strength: number, size: UDim2?, pos: UDim2?, radius: number?): Frame
+	local f = K.frame(parent, size or UDim2.fromScale(1, 1), pos or UDim2.new(), color, radius)
+	f.Name = "Light"
+	local fade = K.new("UIGradient", {
+		Rotation = 90,
+		Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1 - strength), NumberSequenceKeypoint.new(0.5, 1 - strength * 0.5), NumberSequenceKeypoint.new(1, 1) }),
+	}, f)
+	pcall(function() -- without it the light simply falls from above
+		fade.Type = (Enum :: any).GradientType.Elliptical
+	end)
+	return f
+end
+
+-- a pattern made of one repeated gradient; nil where gradients can't repeat
+local function pattern(parent: Instance, color: Color3, strength: number, count: number, kind: string, radius: number?): Frame?
+	local f = K.frame(parent, UDim2.fromScale(1, 1), UDim2.new(), color, radius)
+	f.Name = "Pattern"
+	local ok = pcall(function()
+		local g = K.new("UIGradient", {
+			Rotation = 45,
+			Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 1 - strength),
+				NumberSequenceKeypoint.new(0.46, 1 - strength),
+				NumberSequenceKeypoint.new(0.5, 1),
+				NumberSequenceKeypoint.new(0.96, 1),
+				NumberSequenceKeypoint.new(1, 1 - strength),
+			}),
+		}, f)
+		g.Type = (Enum :: any).GradientType[kind]
+		g.TileMode = (Enum :: any).GradientTileMode.Repeat
+		g.Scale = 1 / count
+	end)
+	if not ok then
+		f:Destroy()
+		return nil
+	end
+	return f
+end
+-- slanting stripes, for painted bands
+function K.stripes(parent: Instance, color: Color3, strength: number, count: number, radius: number?): Frame?
+	return pattern(parent, color, strength, count, "Linear", radius)
+end
+-- sunbeams behind a prize. Turning its gradient turns them
+function K.rays(parent: Instance, color: Color3, strength: number, radius: number?): Frame?
+	return pattern(parent, color, strength, 12, "Conical", radius)
+end
+
+-- A thin line just inside the edge, lit from above: what makes a plate look thick. `inset` is
+-- how far in, `radius` that of the line itself.
+function K.bevel(target: GuiObject, inset: number, radius: number, strength: number?): Frame
+	local f = K.frame(target, UDim2.new(1, -2 * inset, 1, -2 * inset), UDim2.fromOffset(inset, inset), nil, radius)
+	f.Name = "Bevel"
+	local line = K.new("UIStroke", { Color = Color3.new(1, 1, 1), Thickness = 2, Transparency = 1 - (strength or 0.4) }, f)
+	K.new("UIGradient", { Rotation = 90, Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(10, 14, 30)), Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.5, 0.75), NumberSequenceKeypoint.new(1, 0) }) }, line)
+	return f
+end
+
 local METAL = ColorSequence.new({
 	ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 230, 164)),
 	ColorSequenceKeypoint.new(0.35, Color3.fromRGB(222, 158, 62)),
@@ -160,6 +258,13 @@ local METAL = ColorSequence.new({
 function K.edge(target: GuiObject, thickness: number?): UIStroke
 	local stroke = K.new("UIStroke", { Color = Color3.new(1, 1, 1), Thickness = thickness or 4, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, target)
 	K.new("UIGradient", { Color = METAL, Rotation = 65 }, stroke)
+	return stroke
+end
+
+-- the same in another metal
+function K.rim(target: GuiObject, color: Color3, thickness: number): UIStroke
+	local stroke = K.new("UIStroke", { Color = color, Thickness = thickness, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, target)
+	K.new("UIGradient", { Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, Color3.new(1, 1, 1)), ColorSequenceKeypoint.new(0.55, Color3.fromRGB(140, 136, 156)), ColorSequenceKeypoint.new(1, Color3.fromRGB(226, 222, 236)) }), Rotation = 65 }, stroke)
 	return stroke
 end
 
@@ -178,15 +283,31 @@ function K.rivet(parent: Instance, pos: UDim2)
 	K.shade(r, Color3.fromRGB(255, 232, 170), Color3.fromRGB(140, 90, 36), 60)
 end
 
+local BRASS_LIGHT, BRASS_DARK = Color3.fromRGB(255, 224, 150), Color3.fromRGB(160, 106, 44)
 -- the big riveted plate behind a menu
 function K.panel(parent: Instance, size: UDim2, pos: UDim2, color: Color3?): Frame
 	local f = K.frame(parent, size, pos, color or K.INK, 12)
 	f.Active = true
-	K.shade(f, Color3.new(1, 1, 1), Color3.fromRGB(196, 200, 216))
+	K.shade(f, Color3.new(1, 1, 1), Color3.fromRGB(176, 182, 206))
+	K.shadow(f, 8, 5)
 	K.edge(f, 4)
+	-- a plate of any size gets a second line and brass corners; a small one has no room
+	local big = size.Y.Offset >= 150 and size.X.Offset >= 240
+	if big then
+		K.bevel(f, 6, 8, 0.3)
+	end
 	for _, x in { 0, 1 } do
 		for _, y in { 0, 1 } do
-			K.rivet(f, UDim2.new(x, 13 - 26 * x, y, 13 - 26 * y))
+			if big then
+				local corner = K.new("Frame", { Name = "Corner", AnchorPoint = Vector2.new(x, y), Position = UDim2.fromScale(x, y), Size = UDim2.fromOffset(25, 25), BackgroundColor3 = Color3.new(1, 1, 1) }, f)
+				K.corner(corner, 11)
+				K.shade(corner, BRASS_LIGHT, BRASS_DARK, 65)
+			end
+			local at = UDim2.new(x, 13 - 26 * x, y, 13 - 26 * y)
+			if big then -- its hole, or brass on brass would not show
+				K.corner(K.new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = at, Size = UDim2.fromOffset(12, 12), BackgroundColor3 = Color3.fromRGB(104, 64, 24) }, f), 6)
+			end
+			K.rivet(f, at)
 		end
 	end
 	return f
@@ -195,10 +316,12 @@ end
 -- an enamel name plate
 function K.sign(parent: Instance, text: string, size: UDim2, pos: UDim2, color: Color3, textSize: number?): (Frame, TextLabel)
 	local f = K.frame(parent, size, pos, color, 8)
-	K.shade(f, Color3.new(1, 1, 1), Color3.fromRGB(206, 206, 214))
+	K.shade(f, Color3.new(1, 1, 1), Color3.fromRGB(186, 186, 200))
+	K.shadow(f, 4)
 	K.edge(f, 3)
-	K.rivet(f, UDim2.new(0, 12, 0.5, 0))
-	K.rivet(f, UDim2.new(1, -12, 0.5, 0))
+	K.bevel(f, 4, 5, 0.45)
+	K.rivet(f, UDim2.new(0, 13, 0.5, 0))
+	K.rivet(f, UDim2.new(1, -13, 0.5, 0))
 	local t = K.text(f, text, textSize or 32, { Size = UDim2.new(1, -44, 1, -2), Position = UDim2.fromOffset(22, 0), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center })
 	return f, t
 end
@@ -206,14 +329,130 @@ end
 -- a paper ticket. `behind` is the colour around it: the punched notches are drawn in it
 function K.ticket(parent: Instance, size: UDim2, pos: UDim2, behind: Color3?): Frame
 	local f = K.frame(parent, size, pos, K.PAPER, 6)
-	K.shade(f, Color3.new(1, 1, 1), Color3.fromRGB(236, 226, 214))
+	K.shade(f, Color3.new(1, 1, 1), Color3.fromRGB(232, 218, 200))
+	if size.Y.Offset >= 60 then -- the printed frame every real ticket has
+		K.new("UIStroke", { Color = Color3.fromRGB(196, 160, 104), Thickness = 1.5, Transparency = 0.45 }, K.frame(f, UDim2.new(1, -10, 1, -10), UDim2.fromOffset(5, 5), nil, 4))
+	end
 	if behind then
 		for x = 0, 1 do
 			local notch = K.new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(x, 0.5), Size = UDim2.fromOffset(20, 20), BackgroundColor3 = behind }, f)
 			K.corner(notch, 10)
 		end
+	else
+		K.shadow(f, 4)
 	end
 	return f
+end
+
+-- ============ pieces of a card ============
+-- a lit display case, for the picture of a thing
+function K.well(parent: Instance, size: UDim2, pos: UDim2, tier: Tier, radius: number?): Frame
+	local r = radius or 7
+	local f = K.frame(parent, size, pos, tier.body:Lerp(K.GROOVE, 0.55), r)
+	f.Name = "Well"
+	K.light(f, tier.light, 0.72, nil, nil, r)
+	K.new("UIStroke", { Color = K.GROOVE, Thickness = 2, Transparency = 0.25 }, f)
+	return f
+end
+
+-- a groove with a bar in it. Set the bar's Size to fromScale(share, 1)
+function K.track(parent: Instance, size: UDim2, pos: UDim2, color: Color3, groove: Color3?): (Frame, Frame)
+	local r = math.max(math.floor(size.Y.Offset / 2), 1)
+	local track = K.frame(parent, size, pos, groove or K.GROOVE, r)
+	K.new("UIStroke", { Color = groove and groove:Lerp(K.INK, 0.35) or K.INK3, Thickness = 1.5, Transparency = 0.2 }, track)
+	local fill = K.frame(track, UDim2.fromScale(0, 1), UDim2.new(), color, r)
+	-- the light along the top of a glass tube
+	K.new("UIGradient", { Rotation = 90, Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, Color3.new(1, 1, 1)), ColorSequenceKeypoint.new(0.45, Color3.fromRGB(236, 236, 240)), ColorSequenceKeypoint.new(1, Color3.fromRGB(158, 154, 172)) }) }, fill)
+	return track, fill
+end
+
+-- a round enamel badge with a drawing on it; `pos` is its middle
+function K.medal(parent: Instance, icon: string, px: number, pos: UDim2, color: Color3, ink: Color3?): Frame
+	local disc = K.new("Frame", { Name = "Medal", AnchorPoint = Vector2.new(0.5, 0.5), Position = pos, Size = UDim2.fromOffset(px, px), BackgroundColor3 = color }, parent) :: Frame
+	K.corner(disc, math.ceil(px / 2))
+	K.shade(disc, Color3.new(1, 1, 1), Color3.fromRGB(176, 176, 194))
+	K.edge(disc, math.max(math.floor(px / 14), 2))
+	local inside = math.floor(px * 0.58)
+	K.icon(disc, icon, inside, UDim2.fromOffset((px - inside) / 2, (px - inside) / 2), ink or K.CREAM, color)
+	return disc
+end
+
+-- The heading of a part of a screen, 34 high: a badge, the words, and a brass line that runs
+-- out to `width`. Leave the line out (nil) where something stands beside the words.
+function K.heading(parent: Instance, icon: string, text: string, x: number, y: number, color: Color3, width: number?): TextLabel
+	K.medal(parent, icon, 34, UDim2.fromOffset(x + 17, y + 17), color)
+	local t = K.text(parent, text, 26, { Position = UDim2.fromOffset(x + 44, y), Size = UDim2.fromOffset(0, 34), AutomaticSize = Enum.AutomaticSize.X, FontFace = K.DISPLAY, TextColor3 = K.BRASS })
+	if width then
+		local line = K.frame(parent, UDim2.fromOffset(width, 3), UDim2.fromOffset(x, y + 38), K.BRASS, 2)
+		K.new("UIGradient", { Transparency = NumberSequence.new(0.2, 1) }, line)
+	end
+	return t
+end
+
+-- A tag with a few words and perhaps an icon, both in its middle: a price, or what has become
+-- of the thing. The same looks mean the same on every screen.
+export type Look = "price" | "short" | "yours" | "worn" | "locked" | "plain"
+export type Tag = { frame: Frame, set: (look: Look, words: string, icon: string?) -> () }
+local LOOKS: { [string]: { body: Color3, words: Color3, rim: Color3 } } = {
+	price = { body = K.BRASS, words = K.INK, rim = Color3.fromRGB(255, 226, 150) }, -- within reach
+	short = { body = K.GROOVE, words = Color3.fromRGB(240, 206, 140), rim = Color3.fromRGB(150, 112, 56) }, -- not yet
+	yours = { body = K.TEAL:Lerp(K.INK, 0.25), words = K.CREAM, rim = Color3.fromRGB(104, 208, 194) },
+	worn = { body = K.CREAM, words = K.GOOD_INK, rim = K.GOOD },
+	locked = { body = K.GROOVE, words = K.SAND, rim = K.INK3 },
+	plain = { body = K.INK, words = K.CREAM, rim = K.INK3 },
+}
+function K.tag(parent: Instance, size: UDim2, pos: UDim2, textSize: number): Tag
+	local f = K.frame(parent, size, pos, K.INK, math.floor(size.Y.Offset / 2))
+	f.Name = "Tag"
+	K.shade(f, Color3.new(1, 1, 1), Color3.fromRGB(206, 202, 212))
+	local rim = K.new("UIStroke", { Thickness = 2 }, f)
+	local row = K.frame(f, UDim2.new(1, 0, 1, -1), UDim2.new())
+	local list = K.list(row, 6, Enum.FillDirection.Horizontal)
+	list.HorizontalAlignment, list.VerticalAlignment = Enum.HorizontalAlignment.Center, Enum.VerticalAlignment.Center
+	local label = K.text(row, "", textSize, { LayoutOrder = 2, Size = UDim2.fromScale(0, 1), AutomaticSize = Enum.AutomaticSize.X, FontFace = K.DISPLAY })
+	local drawn: Frame? = nil
+	local as = ""
+	local function set(look: Look, words: string, icon: string?)
+		local l = LOOKS[look]
+		f.BackgroundColor3, rim.Color, label.TextColor3, label.Text = l.body, l.rim, l.words, words
+		local key = icon and icon .. look or ""
+		if key ~= as then
+			as = key
+			if drawn then
+				drawn:Destroy()
+				drawn = nil
+			end
+			if icon then
+				local px = math.floor(size.Y.Offset * (icon == "coin" and 0.72 or 0.6))
+				local made = K.icon(row, icon, px, UDim2.new(), l.words, l.body)
+				made.LayoutOrder = 1
+				drawn = made
+			end
+		end
+	end
+	return { frame = f, set = set }
+end
+
+-- what is in the wallet: a slot with a coin and the number. Give the number to K.count
+function K.purse(parent: Instance, size: UDim2, pos: UDim2): (Frame, Frame, TextLabel)
+	local h = size.Y.Offset
+	local f = K.frame(parent, size, pos, K.GROOVE, math.floor(h / 2))
+	K.shade(f, Color3.fromRGB(190, 190, 206), Color3.new(1, 1, 1))
+	K.shadow(f, 3)
+	K.edge(f, 3)
+	local coin = K.icon(f, "coin", h - 12, UDim2.fromOffset(6, 6))
+	local t = K.text(f, "", 28, { Position = UDim2.fromOffset(h + 6, 0), Size = UDim2.new(1, -h - 20, 1, -2), FontFace = K.DISPLAY, TextColor3 = K.BRASS })
+	return f, coin, t
+end
+
+-- great dim cogs behind a menu that has no plate of its own; `w` by `h` is the menu
+function K.works(parent: Instance, w: number, h: number)
+	for _, cog in { { 40, h - 40, 420, 12 }, { w - 60, 60, 340, 30 }, { w - 330, h + 30, 220, 5 } } do
+		local x, y, px, turn = cog[1], cog[2], cog[3], cog[4]
+		local g = K.icon(parent, "gear", px, UDim2.fromOffset(x - px / 2, y - px / 2), Color3.fromRGB(28, 36, 60), Color3.fromRGB(20, 26, 44))
+		g.Rotation = turn
+		g.ZIndex = 0
+	end
 end
 
 -- a line of stitches or perforations, `length` pixels long
@@ -239,6 +478,10 @@ function K.ribbon(parent: Instance, text: string, size: UDim2, pos: UDim2, textS
 	local f = K.frame(parent, size, pos, K.CORAL, 3)
 	K.shade(f, Color3.new(1, 1, 1), Color3.fromRGB(222, 206, 206))
 	K.new("UIStroke", { Color = K.CREAM, Thickness = 2 }, f)
+	K.shadow(f, 3)
+	for y = 0, 1 do -- its hem
+		K.frame(f, UDim2.new(1, 0, 0, 1), UDim2.new(0, 0, y, 3 - 7 * y), K.CREAM).BackgroundTransparency = 0.6
+	end
 	local t = K.text(f, text, textSize, { Size = UDim2.new(1, -12, 1, 0), Position = UDim2.fromOffset(6, 0), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center })
 	return f, t
 end
@@ -426,14 +669,17 @@ local LIT = ColorSequence.new({
 	ColorSequenceKeypoint.new(1, Color3.new()),
 })
 local function edges(height: number): NumberSequence
-	local lip = height > 100 and 12 / height or 0.12 -- a tall card is no thicker than a tall button
+	-- a tall card is no thicker than a tall button
+	local lip = height > 100 and 10 / height or 0.12
 	return NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.66),
-		NumberSequenceKeypoint.new(lip / 2, 0.72),
-		NumberSequenceKeypoint.new(lip / 2 + 0.001, 1),
-		NumberSequenceKeypoint.new(1 - lip, 1),
-		NumberSequenceKeypoint.new(1 - lip + 0.001, 0.7),
-		NumberSequenceKeypoint.new(1, 0.62),
+		NumberSequenceKeypoint.new(0, 0.42), -- a bright edge
+		NumberSequenceKeypoint.new(lip / 3, 0.5),
+		NumberSequenceKeypoint.new(lip / 3 + 0.001, 0.78), -- the gloss, gone by the middle
+		NumberSequenceKeypoint.new(0.46, 0.97),
+		NumberSequenceKeypoint.new(0.5, 1),
+		NumberSequenceKeypoint.new(1 - lip, 0.84), -- and shade towards the lip
+		NumberSequenceKeypoint.new(1 - lip + 0.001, 0.58),
+		NumberSequenceKeypoint.new(1, 0.5),
 	})
 end
 -- Makes any button look like a raised enamel key: light on the top edge, a dark lip below.
@@ -442,6 +688,7 @@ function K.dress(b: TextButton, radius: number)
 	b.AutoButtonColor = false
 	local depth = K.frame(b, UDim2.fromScale(1, 1), UDim2.new(), Color3.new(1, 1, 1), radius)
 	depth.Name = "Depth"
+	depth.ZIndex = 0 -- under whatever is on the button, so that a picture keeps its colours
 	local light = K.new("UIGradient", { Color = LIT, Transparency = edges(b.Size.Y.Offset), Rotation = 90 }, depth) :: UIGradient
 	local glow = K.frame(b, UDim2.fromScale(1, 1), UDim2.new(), Color3.new(1, 1, 1), radius)
 	glow.Name = "Glow"
@@ -483,7 +730,8 @@ function K.button(parent: Instance, text: string, size: UDim2, pos: UDim2, color
 	}, parent) :: TextButton
 	K.corner(b, 8)
 	K.dress(b, 8)
-	K.new("UIStroke", { Color = Color3.fromRGB(12, 16, 28), Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, b)
+	K.new("UIStroke", { Color = K.GROOVE, Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, b)
+	K.shadow(b, 3)
 	b.Activated:Connect(function()
 		Bus.fire("uiClick")
 		onClick()

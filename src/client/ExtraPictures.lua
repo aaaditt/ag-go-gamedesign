@@ -192,6 +192,25 @@ local function lightning(holder: Frame, px: number): Step
 	end
 end
 
+-- the rig that leaves the trail, `px` wide, facing right
+local function drawRig(parent: Instance, px: number, x: number, y: number)
+	local rig = K.frame(parent, UDim2.fromOffset(px, px), UDim2.fromOffset(x, y))
+	rig.ZIndex = 5
+	local function bit(bx: number, by: number, w: number, h: number, color: Color3, round: number, turn: number?): Frame
+		return K.shape(rig, bx * px, by * px, w * px, h * px, color, math.ceil(round * px), turn)
+	end
+	bit(0.2, 0.34, 0.08, 0.26, rgb(120, 78, 36), 0.02, -14) -- its chimney
+	bit(0.36, 0.38, 0.3, 0.2, K.INK2, 0.06) -- the seat
+	local body = bit(0.52, 0.53, 0.92, 0.26, K.CORAL, 0.09)
+	K.shade(body, Color3.new(1, 1, 1), rgb(176, 160, 170))
+	bit(0.54, 0.51, 0.9, 0.05, K.BRASS, 0.02)
+	bit(0.95, 0.5, 0.09, 0.13, rgb(255, 240, 180), 0.05) -- the headlamp
+	for _, wheel in { 0.27, 0.77 } do
+		bit(wheel, 0.71, 0.32, 0.32, K.INK, 0.16)
+		bit(wheel, 0.71, 0.18, 0.18, K.BRASS, 0.09)
+	end
+end
+
 -- a small rig on the right, driving off with its trail behind it
 function Pictures.trail(parent: Instance, id: string, px: number): Step
 	local holder = K.frame(parent, UDim2.fromOffset(px, px), UDim2.new())
@@ -225,7 +244,7 @@ function Pictures.trail(parent: Instance, id: string, px: number): Step
 			end
 		end
 	end
-	K.icon(holder, "frame", math.floor(px * 0.36), UDim2.fromOffset(px * 0.64, px * 0.34)).ZIndex = 5
+	drawRig(holder, math.floor(px * 0.4), px * 0.62, px * 0.29)
 	step(0.37)
 	return step
 end

@@ -526,3 +526,11 @@ centre-line dashes, or reduce `BOT_COUNT`.
   Raced in Studio: the pace is learned and saved after each race (autopilot 1st, 1st, 3rd); against rivals set for a quick racer (1.18)
   it came 6th and 5th, in the pack all the way. Three-player race and rematch passed on the second try; on the first, player 3 never
   reported a finish (PC at 97% load, Roblox's own scripts had failed in that window; cause not proven, watch for it).
+- 2026-12-30: **Angry Blocks Go** (the public name since today; branch `human-play`). Content questionnaire corrected: rating Mild, no
+  regional limits, so the UAE is open. Written after a two-player session in which a friend could often not launch. NOT LIVE.
+  Launch: holding the button through 3-2-1 counts, a refusal always answers, chat and alt-tab call a charge off, the server checks the rig.
+  Group races: one winner in a close finish, the first one home is free to go on, an idle racer holds the rest up for 60 s at most, votes
+  survive somebody leaving. Map and vote with picture cards (`CoursePictures.lua`, ids still empty), up to six courses to vote on.
+  Upgrades: every slot has its own effect and knacks at levels 3 and 5 (`Knacks.lua`, `tools/test_upgrades.py`). Cards redrawn.
+  Offline checks pass; the group bugs were reproduced and then passed with a fake clock. Not yet in Studio: anything of this, above all the
+  launch with two or three real clients, loops at 182 studs/s, new part pieces, a phone, the course pictures. packsim: pace 1.28 wins 80% (target 75).

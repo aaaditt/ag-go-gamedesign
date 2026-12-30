@@ -29,12 +29,13 @@ local player = Players.LocalPlayer
 
 local gui = K.screen("RankUp", 16)
 local RANK_W = 372
-local plate = K.frame(gui, UDim2.fromOffset(RANK_W, 128), UDim2.new(), K.INK, 16)
+local plate = K.panel(gui, UDim2.fromOffset(RANK_W, 128), UDim2.new())
+plate.Active = false -- what is behind it still gets every press
 plate.AnchorPoint = Vector2.new(0.5, 0)
 K.fit(plate)
 local glide = HudKit.glide(plate, UDim2.fromOffset(0, -290))
 plate:AddTag("ToastClear")
-K.new("UIStroke", { Color = K.BRASS, Thickness = 3, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, plate)
+K.light(plate, Color3.fromRGB(255, 222, 130), 0.4, UDim2.fromOffset(176, 122), UDim2.fromOffset(-14, 3))
 
 -- a cog with the rank in the middle
 local cog = K.frame(plate, UDim2.fromOffset(92, 92), UDim2.fromOffset(64, 64))
@@ -43,16 +44,18 @@ for i = 0, 3 do
 	local teeth = K.frame(cog, UDim2.fromOffset(94, 22), UDim2.fromScale(0.5, 0.5), K.BRASS, 5)
 	teeth.AnchorPoint = Vector2.new(0.5, 0.5)
 	teeth.Rotation = i * 45
+	K.shade(teeth, Color3.new(1, 1, 1), Color3.fromRGB(214, 190, 160), -i * 45)
 end
 local face = K.frame(plate, UDim2.fromOffset(72, 72), UDim2.fromOffset(64, 64), K.INK2, 36)
 face.AnchorPoint = Vector2.new(0.5, 0.5)
+K.shade(face, Color3.new(1, 1, 1), Color3.fromRGB(170, 174, 200))
 K.new("UIStroke", { Color = K.BRASS, Thickness = 6 }, face)
 local number = K.text(face, "", 38, { Size = UDim2.fromScale(1, 1), FontFace = K.DISPLAY, TextXAlignment = Enum.TextXAlignment.Center })
 
-local head = K.text(plate, "", 18, { Position = UDim2.fromOffset(128, 12), Size = UDim2.new(1, -144, 0, 24), FontFace = K.BODY_BOLD, TextColor3 = K.SAND })
-local title = K.text(plate, "", 28, { Position = UDim2.fromOffset(128, 34), Size = UDim2.new(1, -144, 0, 40), FontFace = K.DISPLAY, TextScaled = true })
+local head = K.text(plate, "", 22, { Position = UDim2.fromOffset(128, 12), Size = UDim2.new(1, -150, 0, 26), FontFace = K.BODY_BOLD, TextColor3 = K.SAND })
+local title = K.text(plate, "", 28, { Position = UDim2.fromOffset(128, 38), Size = UDim2.new(1, -150, 0, 38), FontFace = K.DISPLAY, TextScaled = true })
 K.new("UITextSizeConstraint", { MaxTextSize = 30, MinTextSize = 16 }, title)
-local ahead = K.text(plate, "", 20, { Position = UDim2.fromOffset(128, 78), Size = UDim2.new(1, -144, 0, 30), FontFace = K.DISPLAY, TextColor3 = K.SAND })
+local ahead = K.text(plate, "", 21, { Position = UDim2.fromOffset(128, 80), Size = UDim2.new(1, -150, 0, 30), FontFace = K.DISPLAY, TextColor3 = K.SAND })
 
 -- ============ the mask plate ============
 local MASK_W, MASK_H, RANK_H = 440, 466, 36
@@ -99,8 +102,12 @@ Prompts.watch(drawHow)
 local token = 0
 local onCourse, racing = false, false
 
+local up = false
 local leave: () -> ()
 local function seeMasks()
+	if not up then
+		return -- a second press: the plate is already leaving
+	end
 	leave()
 	if onCourse then -- off the results card first, as its WORKSHOP button does
 		Bus.fire("forceReset")
@@ -155,7 +162,7 @@ mainButton = K.button(maskPlate, "", UDim2.fromOffset(300, 78), UDim2.fromOffset
 	end
 end)
 mainButton.TextSize = 27
-local allButton = K.button(maskPlate, "ALL MASKS", UDim2.fromOffset(132, 58), UDim2.fromOffset(290, MAIN_Y + 10), K.INK3, seeMasks)
+local allButton = K.button(maskPlate, "ALL MASKS", UDim2.fromOffset(128, 58), UDim2.fromOffset(284, MAIN_Y + 10), K.INK3, seeMasks)
 
 local function setUse(to: string, id: string)
 	use, offered = to, id
@@ -163,8 +170,8 @@ local function setUse(to: string, id: string)
 	mainButton.BackgroundColor3 = to == "see" and K.TEAL or K.CORAL
 	local beside = to == "wear"
 	allButton.Visible = beside
-	mainButton.Size = UDim2.fromOffset(beside and 254 or 300, 78)
-	mainButton.Position = UDim2.fromOffset(beside and 20 or (MASK_W - 300) / 2, MAIN_Y)
+	mainButton.Size = UDim2.fromOffset(beside and 246 or 300, 78)
+	mainButton.Position = UDim2.fromOffset(beside and 28 or (MASK_W - 300) / 2, MAIN_Y)
 end
 local function onPlate(target: Instance?): boolean
 	return target ~= nil and target:IsDescendantOf(maskPlate)
@@ -182,12 +189,14 @@ local function drawPicture(ids: { string })
 	K.clear(picture)
 	local main = Masks.byId[ids[1]]
 	local x = #ids > 1 and 134 or MASK_W / 2
+	K.light(picture, main.color, 0.55, UDim2.fromOffset(330, 200), UDim2.fromOffset(x - 165, -27))
 	local rays = K.shape(picture, x, 73, 10, 10, K.INK)
 	rays.BackgroundTransparency = 1
 	for i = 0, 3 do
-		K.shape(rays, 5, 5, 176, 20, main.color, 10, i * 45).BackgroundTransparency = 0.78
+		K.shape(rays, 5, 5, 190, 26, main.color, 3, i * 45).BackgroundTransparency = 0.78
 	end
 	local disc = K.shape(picture, x, 73, 138, 138, main.base:Lerp(K.INK, 0.35), 69)
+	K.shade(disc, Color3.new(1, 1, 1), Color3.fromRGB(150, 150, 176))
 	K.edge(disc, 4)
 	local mask = MaskIcons.draw(picture, main.id, UDim2.fromOffset(112, 112), UDim2.fromOffset(x - 56, 17))
 	mask.ZIndex = 2
@@ -207,7 +216,6 @@ end
 -- mask waits, because nothing else shows it.
 type News = { rank: number?, masks: { string }, fitted: boolean }
 local owed: News = { rank = nil, masks = {}, fitted = false }
-local up = false
 local function flag()
 	player:SetAttribute("PlateUp", (up or owed.rank ~= nil or #owed.masks > 0) or nil)
 end
